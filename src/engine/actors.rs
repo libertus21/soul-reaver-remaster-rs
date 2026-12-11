@@ -621,6 +621,59 @@ pub struct SectionPlan {
     pub walk_anim: Option<MonsterAnim>,
     /// Behaviour 0's weighted idles, each played once, then chosen again.
     pub idle_rotation: Vec<([usize; 3], MonsterAnim, u8)>,
+    /// Further states with a fixed switch: per-section clips, the record
+    /// (speed, start frame, interpolation frames) and the play mode.
+    pub switches: Vec<([usize; 3], MonsterAnim, PlaybackLoop)>,
+}
+
+/// Raziel's animation sections (bones `0..=13`, `14..=49`, `50..=65`), as the
+/// player's section ranges are set when the player instance is created.
+pub const RAZIEL_SECTIONS: [std::ops::RangeInclusive<usize>; 3] = [0..=13, 14..=49, 50..=65];
+
+/// Raziel's confirmed state switches (`docs/notes/raziel-animation.md`):
+/// `(animation, interpolation frames, mode)` for the idle, jump-up and fall
+/// states, from the constant switch calls of those state handlers.
+pub const RAZIEL_SWITCHES: [(usize, u8, PlaybackLoop); 3] = [
+    (55, 6, PlaybackLoop::Loop),
+    (35, 0, PlaybackLoop::Once),
+    (36, 4, PlaybackLoop::Once),
+];
+
+impl SectionPlan {
+    /// Raziel's plan: three sections all playing the state's animation, with
+    /// the confirmed switch parameters.
+    pub fn raziel(slots: usize) -> Option<Self> {
+        if slots != 66 {
+            return None;
+        }
+        let switches = RAZIEL_SWITCHES
+            .iter()
+            .map(|&(anim, interp_frames, mode)| {
+                let record = MonsterAnim {
+                    speed: 0x1000,
+                    interp_frames,
+                    start_frame: 0,
+                    alpha: 0,
+                    clips: [anim as i8, -1, -1],
+                };
+                ([anim; 3], record, mode)
+            })
+            .collect();
+        Some(Self {
+            ranges: RAZIEL_SECTIONS.to_vec(),
+            idle: None,
+            walk: None,
+            idle_anim: None,
+            walk_anim: None,
+            idle_rotation: Vec::new(),
+            switches,
+        })
+    }
+
+    /// The play mode a fixed switch sets for the state whose clip is `clip`.
+    fn mode_for(&self, clip: usize) -> Option<PlaybackLoop> {
+        self.switches.iter().find(|entry| entry.0[0] == clip).map(|entry| entry.2)
+    }
 }
 
 /// The C runtime `rand()` step the original draws idles with.
@@ -646,7 +699,11 @@ fn pick_weighted(weights: &[u8], roll: u32) -> usize {
 impl SectionPlan {
     /// Per-section clips for the state whose section-0 clip is `clip`.
     fn clips_for(&self, clip: usize) -> Option<[usize; 3]> {
-        [self.idle, self.walk].into_iter().flatten().find(|clips| clips[0] == clip)
+        [self.idle, self.walk]
+            .into_iter()
+            .flatten()
+            .chain(self.switches.iter().map(|entry| entry.0))
+            .find(|clips| clips[0] == clip)
     }
 
     /// The animation record for the state whose section-0 clip is `clip`.
@@ -654,6 +711,9 @@ impl SectionPlan {
         [(self.idle, self.idle_anim), (self.walk, self.walk_anim)]
             .into_iter()
             .find_map(|(clips, record)| (clips?[0] == clip).then_some(record).flatten())
+            .or_else(|| {
+                self.switches.iter().find(|entry| entry.0[0] == clip).map(|entry| entry.1)
+            })
     }
 }
 
@@ -865,7 +925,8 @@ impl ActorAnimation {
             None => {
                 let plan = self.sections.as_ref();
                 let clips = plan.and_then(|plan| plan.clips_for(state_clip));
-                (clips, plan.and_then(|plan| plan.record_for(state_clip)), state_start, policy)
+                let mode = plan.and_then(|plan| plan.mode_for(state_clip)).unwrap_or(policy);
+                (clips, plan.and_then(|plan| plan.record_for(state_clip)), state_start, mode)
             }
         };
         let clip = clips.map_or(state_clip, |clips| clips[0]);
@@ -1074,7 +1135,10 @@ impl ActorAnimations {
                     idle_anim: table.idle_record(),
                     walk_anim: table.walk_record(),
                     idle_rotation: table.idle_rotation(0),
+                    switches: Vec::new(),
                 });
+            } else if object.class == RenderClass::Raziel {
+                sections = SectionPlan::raziel(slots);
             }
             let actor = ActorAnimation::new(
                 id,
@@ -1968,6 +2032,7 @@ mod tests {
             idle_anim: None,
             walk_anim: None,
             idle_rotation: Vec::new(),
+            switches: Vec::new(),
         };
         assert_eq!(plan.clips_for(10), Some([10, 8, 10]));
         assert_eq!(plan.clips_for(0), Some([0, 0, 0]));
@@ -2006,6 +2071,7 @@ mod tests {
             idle_anim: None,
             walk_anim: Some(walk),
             idle_rotation: Vec::new(),
+            switches: Vec::new(),
         };
         assert_eq!(plan.record_for(0), Some(walk));
         assert_eq!(plan.record_for(8), None, "idle has no record here");
@@ -2050,6 +2116,7 @@ mod tests {
             idle_anim: Some(record),
             walk_anim: None,
             idle_rotation: vec![([1, 1, 1], record, 50), ([2, 2, 2], record, 50)],
+            switches: Vec::new(),
         });
         let mut seed = 7;
         let mut expected = Vec::new();
@@ -2070,5 +2137,21 @@ mod tests {
             acc
         });
         assert_eq!(starts, expected);
+    }
+
+    #[test]
+    fn raziel_plays_the_confirmed_switches_on_his_three_sections() {
+        use crate::sra::PlaybackLoop;
+        assert!(super::SectionPlan::raziel(44).is_none(), "only Raziel's 66-bone skeleton");
+        let plan = super::SectionPlan::raziel(66).expect("Raziel's plan");
+        assert_eq!(plan.ranges, vec![0..=13, 14..=49, 50..=65]);
+        assert_eq!(plan.clips_for(55), Some([55, 55, 55]));
+        assert_eq!(plan.record_for(55).map(|record| record.interp_frames), Some(6));
+        assert_eq!(plan.mode_for(55), Some(PlaybackLoop::Loop));
+        assert_eq!(plan.record_for(35).map(|record| record.interp_frames), Some(0));
+        assert_eq!(plan.mode_for(35), Some(PlaybackLoop::Once));
+        assert_eq!(plan.record_for(36).map(|record| record.interp_frames), Some(4));
+        assert_eq!(plan.mode_for(36), Some(PlaybackLoop::Once));
+        assert_eq!(plan.mode_for(2), None, "walk keeps the caller's policy");
     }
 }
