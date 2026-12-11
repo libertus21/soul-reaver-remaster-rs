@@ -49,6 +49,10 @@ pub struct MonsterAnim {
     pub interp_frames: u8,
     pub start_frame: u8,
     pub alpha: u8,
+    /// Interpolation frames and alpha curve used when switching **away** from
+    /// this record (`+8`, `+10`); `0` frames means the next record's own.
+    pub out_interp: u8,
+    pub out_alpha: u8,
     /// Clip per animation section; `-1` reuses the section-0 clip.
     pub clips: [i8; 3],
 }
@@ -101,6 +105,8 @@ impl MonsterAnimTable {
                     interp_frames: record[6],
                     start_frame: record[7],
                     alpha: record[9],
+                    out_interp: record[8],
+                    out_alpha: record[10],
                     clips: [record[12] as i8, record[13] as i8, record[14] as i8],
                 })
             })
