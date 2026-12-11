@@ -1263,7 +1263,8 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
     let mut player_profile: Option<ActorProfile> = None;
     let mut counts = SeedCounts::default();
     let mut resolved: BTreeMap<String, (bool, Option<ActorProfile>, RenderClass)> = BTreeMap::new();
-    let mut spawns: Vec<(String, RenderClass, [i32; 3], Option<ActorProfile>)> = Vec::new();
+    let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], Option<ActorProfile>)> =
+        Vec::new();
 
     let records = frame.world().placed.records_for_boot();
     counts.placed = records.len();
@@ -1322,18 +1323,15 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
             spawns.push((
                 name.clone(),
                 class,
-                [
-                    i32::from(record.position[0]),
-                    i32::from(record.position[1]),
-                    i32::from(record.position[2]),
-                ],
+                record.position,
+                record.spectral_offset,
                 actor,
             ));
         }
     }
 
-    for (name, class, position, actor) in spawns {
-        frame.queue_spawn_with_class(name, Some(class), position, actor);
+    for (name, class, position, offset, actor) in spawns {
+        frame.queue_spawn_placed(name, Some(class), position, offset, actor);
     }
     if let (Some(player), Some(profile)) = (player, player_profile) {
         let _ = frame.attach_actor(player, profile);
@@ -1895,8 +1893,9 @@ pub fn realm_line(frame: &FrameState) -> String {
     let morph = &frame.world().morph;
     let [far, near] = realm.fog(morph.fog, morph.spectral_fog);
     let [r, g, b] = realm.back_color(morph.back_color, morph.spectral_back_color);
+    let (anchored, displaced) = frame.realm_anchors();
     format!(
-        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b}",
+        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b} anchored={anchored} displaced={displaced}",
         name(realm.player_plane()),
         realm.settled().map_or("morphing", name),
         realm.morph_time(),
@@ -3324,6 +3323,7 @@ mod tests {
             archetype: 0,
             instance_id: 1,
             flags: 0,
+            spectral_offset: [0; 3],
         }
     }
 

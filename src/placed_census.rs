@@ -157,6 +157,7 @@ mod tests {
                     archetype: 0,
                     instance_id: 0,
                     flags: *flags,
+                    spectral_offset: [0; 3],
                 })
                 .collect(),
             ..ObjectReport::default()

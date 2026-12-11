@@ -53,7 +53,7 @@ use crate::engine::interaction::{
     ActivateTarget, InteractOutcome, InteractTrigger, InteractionLayer,
 };
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
-use crate::engine::realm::{self, Realm, TICK_TIME_MULT};
+use crate::engine::realm::{self, Realm, RealmAnchor, TICK_TIME_MULT};
 use crate::engine::synthetic_locomotion::{self, SyntheticPatrol};
 use crate::engine::tracker::{ObjectTracker, TrackerError};
 use crate::engine::world::World;
@@ -273,6 +273,9 @@ pub struct DeferredSpawn {
     /// `ModelAsset::actor` and initialised here, **after** the class was
     /// captured; the class never comes from this profile.
     pub actor: Option<ActorProfile>,
+    /// The authored record's realm anchor, when it moves with the realm shift.
+    /// Its spawn position replaces `position` (`docs/notes/realm-morph.md`).
+    pub anchor: Option<RealmAnchor>,
 }
 
 /// What the frame driver can fail on.
@@ -332,6 +335,8 @@ pub struct FrameState {
     /// deterministic fold of the tick history, not canonical state: only the
     /// resulting positions enter [`Self::world_state`].
     patrols: BTreeMap<LiveId, SyntheticPatrol>,
+    /// Placed objects that follow the realm shift, keyed by live id.
+    anchors: BTreeMap<LiveId, RealmAnchor>,
     /// Player-driven open/closed state, closed-door collision and the activation
     /// log. See [`crate::engine::interaction`].
     interaction: InteractionLayer,
@@ -372,6 +377,7 @@ impl FrameState {
             scratch: FrameScratch::default(),
             npc_motion: true,
             patrols: BTreeMap::new(),
+            anchors: BTreeMap::new(),
             interaction: InteractionLayer::new(true),
             spawn_queue: Vec::new(),
             despawn_queue: Vec::new(),
@@ -510,6 +516,7 @@ impl FrameState {
         }
         self.tracker = ObjectTracker::new();
         self.patrols.clear();
+        self.anchors.clear();
         self.interaction.enter_unit();
         self.spawn_queue.clear();
         self.despawn_queue.clear();
@@ -536,6 +543,12 @@ impl FrameState {
         &self.realm
     }
 
+    /// Live objects anchored to the realm shift: `(anchored, displaced)`.
+    pub fn realm_anchors(&self) -> (usize, usize) {
+        let displaced = self.anchors.values().filter(|anchor| anchor.displaced()).count();
+        (self.anchors.len(), displaced)
+    }
+
     /// Rebuild the room collision from the morphed vertex positions.
     ///
     /// The original morphs the terrain vertex list in place, so collision follows
@@ -553,6 +566,15 @@ impl FrameState {
         }
         self.world.collision = CollisionMesh::from_room_triangles(&vertices, &self.world.room.faces);
         self.interaction.room_changed();
+        // The same per-unit step then moves every anchored instance that has
+        // not moved by itself.
+        for (id, anchor) in &mut self.anchors {
+            if let Ok(object) = self.live.get_mut(*id) {
+                if let Some(position) = anchor.follow(object.position, weight) {
+                    object.position = position;
+                }
+            }
+        }
     }
 
     /// The player's facing yaw, produced by
@@ -738,6 +760,30 @@ impl FrameState {
             class,
             position,
             actor,
+            anchor: None,
+        });
+    }
+
+    /// Defer the spawn of an authored placed record.
+    ///
+    /// Like [`Self::queue_spawn_with_class`], but a record with a spectral
+    /// offset is anchored: it is created at its spectral position when the
+    /// world is spectral and then follows every morph step until it moves by
+    /// itself.
+    pub fn queue_spawn_placed(
+        &mut self,
+        name: impl Into<String>,
+        class: Option<RenderClass>,
+        position: [i16; 3],
+        spectral_offset: [i16; 3],
+        actor: Option<ActorProfile>,
+    ) {
+        self.spawn_queue.push(DeferredSpawn {
+            name: name.into(),
+            class,
+            position: position.map(i32::from),
+            actor,
+            anchor: RealmAnchor::new(position, spectral_offset),
         });
     }
 
@@ -1278,6 +1324,7 @@ impl FrameState {
     fn stage_post_frame_changes(&mut self) -> Result<(), FrameError> {
         for id in std::mem::take(&mut self.despawn_queue) {
             if self.live.despawn(id).is_ok() {
+                self.anchors.remove(&id);
                 if self.player == Some(id) {
                     self.player = None;
                 }
@@ -1285,7 +1332,10 @@ impl FrameState {
             }
         }
 
-        for spawn in std::mem::take(&mut self.spawn_queue) {
+        for mut spawn in std::mem::take(&mut self.spawn_queue) {
+            if let Some(anchor) = spawn.anchor.as_mut() {
+                spawn.position = anchor.spawn_position(&self.realm);
+            }
             let object = LiveObject {
                 class: spawn
                     .class
@@ -1300,7 +1350,10 @@ impl FrameState {
                 // into the class.
                 actor: spawn.actor.map(ActorRuntime::initial),
             };
-            self.live.spawn(object);
+            let id = self.live.spawn(object);
+            if let Some(anchor) = spawn.anchor {
+                self.anchors.insert(id, anchor);
+            }
             self.stats.spawned = self.stats.spawned.saturating_add(1);
         }
 
@@ -1391,6 +1444,7 @@ mod tests {
             archetype: 7,
             instance_id: 1,
             flags: 0,
+            spectral_offset: [0; 3],
         }
     }
 
@@ -1604,6 +1658,53 @@ mod tests {
             &[[0, 1, 2]],
         );
         assert_eq!(frame.world().collision, spectral);
+    }
+
+    #[test]
+    fn placed_objects_with_a_spectral_offset_follow_the_morph_until_they_move() {
+        use crate::level::MorphVertex;
+        let position = |frame: &FrameState, name: &str| {
+            frame.live().iter().find(|(_, object)| object.name == name).map(|(_, o)| o.position)
+        };
+        let mut world = world_with_raziel();
+        world.room.vertices = vec![[-500, -500, 0], [500, -500, 0], [0, 500, 0]];
+        world.room.faces = vec![[0, 1, 2]];
+        world.morph.vertices =
+            vec![MorphVertex { vertex: 2, delta: [0, 0, -200], home: [0, 500, 0] }];
+        let mut frame = FrameState::new(world);
+        frame.queue_spawn_placed("otorch", None, [100, 0, 0], [0, 40, -200], None);
+        frame.queue_spawn_placed("wcegg", None, [200, 0, 0], [0, 0, -100], None);
+        frame.queue_spawn_placed("marker", None, [300, 0, 0], [0; 3], None);
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 0);
+        assert_eq!(position(&frame, "otorch"), Some([100, 0, 0]));
+
+        for index in 1..=50 {
+            tick(&mut frame, index);
+        }
+        let weight = frame.realm().vertex_weight();
+        assert!(weight > 0 && weight < 0x1000);
+        let expected = crate::engine::realm::morph_position(
+            &MorphVertex { vertex: 0, delta: [0, 40, -200], home: [100, 0, 0] },
+            weight,
+        );
+        assert_eq!(position(&frame, "otorch"), Some(expected.map(i32::from)));
+        // The egg moves by itself mid-morph: the morph never touches it again.
+        let egg = frame.live().iter().find(|(_, o)| o.name == "wcegg").map(|(id, _)| id).unwrap();
+        frame.live.get_mut(egg).unwrap().position = [210, 0, 0];
+
+        for index in 51..=100 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.realm().morph_type(), 1);
+        assert_eq!(position(&frame, "otorch"), Some([100, 40, -200]));
+        assert_eq!(position(&frame, "wcegg"), Some([210, 0, 0]));
+        assert_eq!(position(&frame, "marker"), Some([300, 0, 0]), "zero offset never moves");
+
+        // An object created while the world is spectral starts there.
+        frame.queue_spawn_placed("flamegs", None, [0, 0, 0], [5, 6, 7], None);
+        tick(&mut frame, 101);
+        assert_eq!(position(&frame, "flamegs"), Some([5, 6, 7]));
     }
 
     #[test]
