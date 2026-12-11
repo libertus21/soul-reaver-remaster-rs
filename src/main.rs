@@ -69,6 +69,7 @@ mod gallery;
 mod level;
 mod menu;
 mod mesh_entry;
+mod monster_anim;
 mod object;
 mod object_texture;
 // Pure packed-channel frame-table decoder; the `.SRA` loader and `--animate`

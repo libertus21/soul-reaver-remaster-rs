@@ -407,6 +407,11 @@ impl SceneAssets {
         self.resolver.as_mut().and_then(|resolver| resolver.bone_count(name))
     }
 
+    /// The original's monster animation tables for `name`'s model, if any.
+    pub fn monster_anims(&mut self, name: &str) -> Option<crate::monster_anim::MonsterAnimTable> {
+        self.resolver.as_mut().and_then(|resolver| resolver.monster_anims(name).cloned())
+    }
+
     /// Raw (pre-transform) first `raziel` position, when the unit places one.
     pub fn spawn(&self) -> Option<[f32; 3]> {
         self.spawn

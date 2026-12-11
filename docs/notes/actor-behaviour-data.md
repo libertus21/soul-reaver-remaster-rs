@@ -1,5 +1,9 @@
 # actor-behaviour-data - the shipped actor block and its behaviour entries
 
+> **Corrected (2026-12-11):** the 24 bytes at `+0x18` are the block's counts,
+> not "8 x 3 clip-set ids"; the clips live in the animation, idle and
+> sub-attribute lists. See `docs/notes/monster-animation.md`.
+
 Bounded, read-only byte probe of the SR1 remaster object-model corpus. Behaviour
 and format facts only: container-relative offsets, counts, short asset names and
 small numeric ids. No game bytes, no decoded imagery, no disassembly listings, no
