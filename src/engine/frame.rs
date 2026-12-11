@@ -47,8 +47,8 @@ use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::player_physics::{
-    AIR_CONTROL_FORWARD, JUMP_VELOCITY, RUNNING_JUMP_FORWARD, RUNNING_TAKEOFF_TICKS,
-    STANDING_TAKEOFF_TICKS, horizontal_step,
+    AIR_CONTROL_FORWARD, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
+    RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, ground_forward_per_frame, horizontal_step,
 };
 
 /// A jump in progress (`docs/notes/player-physics.md`).
@@ -81,7 +81,9 @@ pub const PLAYER_NAME: &str = "raziel";
 ///
 /// Stage 9 applies this delta through the deterministic horizontal sweep. The
 /// sweep only reduces it when a wall is in the way.
-pub const PLAYER_SPEED_UNITS_PER_TICK: i32 = 4;
+/// The original's full-stick walk (`player_physics::ground_forward_per_frame`
+/// at keyboard magnitude): 60 units per 1/30 s frame, 30 per tick.
+pub const PLAYER_SPEED_UNITS_PER_TICK: i32 = 30;
 
 /// Player collision radius in integer world units.
 ///
@@ -1158,11 +1160,9 @@ impl FrameState {
             Some(PlayerJump::Air { speed, direction, .. }) => {
                 Some(horizontal_step(speed, direction)).filter(|step| *step != [0, 0])
             }
+            // The keyboard gait's root push (60 per frame), kept on diagonals.
             None => axis_held.then(|| {
-                [
-                    right.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK),
-                    forward.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK),
-                ]
+                horizontal_step(ground_forward_per_frame(KEYBOARD_MAGNITUDE), [right, forward])
             }),
         };
         let mut horizontal_delta = None;
@@ -2817,7 +2817,7 @@ mod tests {
             Some(forward),
             "standing still preserves the previous facing"
         );
-        assert_eq!(frame.player_position(), Some([0, 4, 0]));
+        assert_eq!(frame.player_position(), Some([0, PLAYER_SPEED_UNITS_PER_TICK, 0]));
 
         frame.queue_input(InputEvent::press(InputButton::Right));
         tick(&mut frame, 2);

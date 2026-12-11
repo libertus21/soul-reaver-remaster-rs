@@ -55,9 +55,8 @@ use crate::engine::live::{LiveId, LiveObject};
 
 /// Horizontal step length of one patrol tick, in world units.
 ///
-/// This matches the player's direct translation scale
-/// (`frame::PLAYER_SPEED_UNITS_PER_TICK`), so actors and the player move at a
-/// comparable speed. The value is ours, not retail data.
+/// The value is ours, not retail data (the player now walks at the original's
+/// 30 units per tick, `frame::PLAYER_SPEED_UNITS_PER_TICK`).
 pub const SYNTHETIC_STEP_UNITS_PER_TICK: i32 = 4;
 
 /// The eight integer headings, in `[A, B]` horizontal order.

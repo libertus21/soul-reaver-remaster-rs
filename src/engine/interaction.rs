@@ -83,8 +83,8 @@ pub const INTERACTABLES: [(&str, InteractKind); 11] = [
 /// Radius, in integer world units, within which the `E` key picks the nearest
 /// interactable.
 ///
-/// A single documented constant, not a per-object value. 128 units is roughly
-/// 32 player steps ([`crate::engine::frame::PLAYER_SPEED_UNITS_PER_TICK`] = 4)
+/// A single documented constant, not a per-object value. 128 units is about
+/// four player walk ticks ([`crate::engine::frame::PLAYER_SPEED_UNITS_PER_TICK`])
 /// and about half a door width, so the player must stand at the doorway.
 pub const INTERACT_RADIUS_UNITS: i32 = 128;
 

@@ -1,4 +1,4 @@
-//! Raziel's airborne physics, from the original (`docs/notes/player-physics.md`).
+//! Raziel's ground and airborne physics, from the original (`docs/notes/player-physics.md`).
 //!
 //! The original integrates an instance once per frame with a time multiplier
 //! `t` (`0x1000` for one 1/30 s frame):
@@ -37,6 +37,93 @@ pub const STANDING_TAKEOFF_TICKS: u32 = 16;
 /// Ticks from the press to take-off for the running jump: clip `26`, no
 /// interpolation, end time `(2 - 1) * 100 + 100 = 200`.
 pub const RUNNING_TAKEOFF_TICKS: u32 = 4;
+
+/// One ground gait of the move state (`docs/notes/player-physics.md` §6):
+/// the clip, the forward root-segment push per 1/30 s frame at normal
+/// animation speed, and the animation speed range over a stick range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gait {
+    pub clip: usize,
+    /// Forward push per frame at animation speed `0x1000`.
+    pub forward: i64,
+    /// Animation speed at (and below) `magnitude_low`.
+    pub speed_low: i64,
+    /// Animation speed at (and above) `magnitude_high`.
+    pub speed_high: i64,
+    pub magnitude_low: i64,
+    pub magnitude_high: i64,
+}
+
+/// The three analog gaits, slowest first.
+pub const GAITS: [Gait; 3] = [
+    Gait {
+        clip: 123,
+        forward: 16,
+        speed_low: 0x1000,
+        speed_high: 0x1c00,
+        magnitude_low: 0x08fc,
+        magnitude_high: 0x0adf,
+    },
+    Gait {
+        clip: 124,
+        forward: 35,
+        speed_low: 0x0ccc,
+        speed_high: 0x1800,
+        magnitude_low: 0x0adf,
+        magnitude_high: 0x0eb8,
+    },
+    Gait {
+        clip: 2,
+        forward: 60,
+        speed_low: 0x0ddb,
+        speed_high: 0x1000,
+        magnitude_low: 0x0eb8,
+        magnitude_high: 0x1000,
+    },
+];
+
+/// Stick magnitude of a keyboard direction: always full.
+pub const KEYBOARD_MAGNITUDE: i64 = 0x1000;
+
+/// The gait the move state picks for a stick magnitude (`0..=0x1000`):
+/// below `0xADF` slow, below `0xEB9` medium, otherwise full.
+pub fn gait_for(magnitude: i64) -> Gait {
+    match magnitude {
+        m if m < 0x0adf => GAITS[0],
+        m if m < 0x0eb9 => GAITS[1],
+        _ => GAITS[2],
+    }
+}
+
+/// Animation speed of a gait at a stick magnitude: linear between the low
+/// and high ends, clamped outside them.
+pub fn gait_speed(gait: Gait, magnitude: i64) -> i64 {
+    if magnitude > gait.magnitude_high {
+        gait.speed_high
+    } else if magnitude < gait.magnitude_low {
+        gait.speed_low
+    } else {
+        gait.speed_high
+            - (gait.speed_high - gait.speed_low) * (gait.magnitude_high - magnitude)
+                / (gait.magnitude_high - gait.magnitude_low)
+    }
+}
+
+/// Forward ground speed at a stick magnitude, in units per 1/30 s frame.
+pub fn ground_forward_per_frame(magnitude: i64) -> i64 {
+    let gait = gait_for(magnitude);
+    (gait_speed(gait, magnitude) * gait.forward) >> 12
+}
+
+/// Forward ground distance of one tick at a stick magnitude:
+/// `speed * t * forward >> 24` (an arithmetic shift, so it floors).
+/// The original computes this per frame; the engine's walk uses
+/// [`ground_forward_per_frame`] through [`horizontal_step`], which agrees.
+#[cfg(test)]
+pub fn ground_forward_per_tick(magnitude: i64) -> i64 {
+    let gait = gait_for(magnitude);
+    (gait_speed(gait, magnitude) * TIME_MULT_PER_TICK * gait.forward) >> 24
+}
 
 /// `value * mult >> shift` with C truncation toward zero.
 fn scale(value: i64, mult: i64, shift: u32) -> i64 {
@@ -88,6 +175,35 @@ mod tests {
             ticks += 1;
         }
         assert_eq!((height, ticks), (741, 19));
+    }
+
+    #[test]
+    fn the_keyboard_walks_at_the_full_gait_30_units_per_tick() {
+        assert_eq!(gait_for(KEYBOARD_MAGNITUDE).clip, 2);
+        assert_eq!(gait_speed(GAITS[2], KEYBOARD_MAGNITUDE), 0x1000);
+        assert_eq!(ground_forward_per_tick(KEYBOARD_MAGNITUDE), 30);
+        assert_eq!(
+            i64::from(crate::engine::frame::PLAYER_SPEED_UNITS_PER_TICK),
+            30
+        );
+    }
+
+    #[test]
+    fn analog_gaits_pick_their_clip_and_scale_the_speed() {
+        assert_eq!(gait_for(0x0400).clip, 123);
+        assert_eq!(
+            gait_speed(GAITS[0], 0x0400),
+            0x1000,
+            "clamped at the slow end"
+        );
+        assert_eq!(ground_forward_per_tick(0x0400), 8);
+        assert_eq!(gait_for(0x0adf).clip, 124);
+        assert_eq!(gait_for(0x0eb9).clip, 2);
+        assert_eq!(
+            ground_forward_per_tick(0x0eb8),
+            26,
+            "0x1800 * 35 at the medium top"
+        );
     }
 
     #[test]

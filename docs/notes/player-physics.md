@@ -80,12 +80,45 @@ covers about 1,560 units forward before landing on flat ground.
 - `--input-script "forward:5,jump:1,forward:30"` on `under1` moves the player
   1,619 units forward in 80 ticks, most of it in the air.
 
-## 5. Not reproduced / UNKNOWN
+## 5. Ground speed: the move state's gaits (CONFIRMED)
 
-- **Ground speed.** Walking and running on the ground are animation root
-  motion in the original (the clip's root translation moves the instance).
-  The engine still walks at a synthetic 4 units per tick, so the ground and
-  air speeds do not match yet. Root motion is the next slice.
+The analog walk clips (`123`, `124`, `2`) carry **no** forward root translation;
+their root slot only bobs the pelvis. The move state pushes Raziel instead. For
+section 0, every frame, it:
+
+1. picks the gait from the stick magnitude (`0..0x1000`; a non-zero magnitude
+   below `0x400` is raised to `0x400`);
+2. sets the animation speed by linear interpolation over the gait's stick
+   range, clamped at both ends;
+3. adds a root-segment translation of `speed * t * forward >> 24` along the
+   local forward axis.
+
+| Gait | Stick | Clip | `forward` per frame | Speed range | Stick range |
+|---|---|---|---|---|---|
+| slow | `< 0xADF` | 123 | 16 | `0x1000..0x1C00` | `0x8FC..0xADF` |
+| medium | `0xADF..0xEB8` | 124 | 35 | `0xCCC..0x1800` | `0xADF..0xEB8` |
+| full | `>= 0xEB9` | 2 | 60 | `0xDDB..0x1000` | `0xEB8..0x1000` |
+
+The root translation moves the instance, rotated by its facing. A keyboard
+direction is always full magnitude, so the engine walks the full gait:
+**60 units per frame, 30 per 60 Hz tick**, at animation speed `0x1000`.
+Diagonals keep the same speed (`181/256` per axis, 21 units).
+
+Two other move-state records use **keyframed** root motion instead: clip `1`
+(the button run, 36 units per 177-unit key) and clip `74` (57 per 322-unit
+key). The running-jump crouch `26` also moves (176 then 65). These need root
+translation from the animation, which the engine does not apply yet.
+
+Effect on the engine:
+- `frame::PLAYER_SPEED_UNITS_PER_TICK` is 30 (was a synthetic 4).
+- The determinism script's golden hash moved to `0x0cb5_aa34_06e7_7722`.
+- The headless no-input digests are unchanged.
+- `--input-script forward:30` on `under1` walks 900 units.
+
+## 6. Not reproduced / UNKNOWN
+
+- **Ground speed** is now the original's (§5). The keyframed root motion of
+  the button gaits (§5) and the move state's turn rate are not reproduced.
 - **Turning.** Air control turns toward the stick at a turn rate; the engine
   takes the stick direction at once. The turn rate is UNKNOWN.
 - **Other jumps and moves.** The high jump (`195`/`21`, entered from a third
