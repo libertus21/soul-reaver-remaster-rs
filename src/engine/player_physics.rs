@@ -22,6 +22,22 @@ pub const MAX_SPEED: i64 = 256;
 /// Vertical take-off velocity of the standing and the running jump.
 pub const JUMP_VELOCITY: i64 = 154;
 
+/// Vertical take-off velocity of the high jump (crouch held, then jump).
+pub const HIGH_JUMP_VELOCITY: i64 = 195;
+
+/// Forward speed the high jump sets while the stick is held in the air (its
+/// take-off itself has no forward speed).
+pub const HIGH_JUMP_AIR_CONTROL_FORWARD: i64 = 21;
+
+/// Ticks from the press to take-off for the high jump from the crouch state:
+/// clip `38`, 1 interpolation frame, end `(5 - 1) * 100 + 100 = 500`
+/// (the tail is INFERRED to be 100 like clips 26 and 34): `(100 + 500) / 50`.
+pub const HIGH_TAKEOFF_TICKS: u32 = 12;
+
+/// Ticks from the press to take-off for the high jump from the move state:
+/// clip `26` with 1 interpolation frame, `(100 + 200) / 50`.
+pub const MOVING_HIGH_TAKEOFF_TICKS: u32 = 6;
+
 /// Forward take-off velocity of the running jump (from the move state).
 pub const RUNNING_JUMP_FORWARD: i64 = 83;
 

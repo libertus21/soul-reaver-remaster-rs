@@ -25,11 +25,13 @@ pub enum InputButton {
     Jump = 5,
     /// Plane shift (material <-> spectral), see [`crate::engine::realm`].
     Shift = 6,
+    /// Crouch (held with `Jump` for the high jump). The window binds `C`.
+    Crouch = 7,
 }
 
 impl InputButton {
     /// Number of buttons in [`InputButton::ALL`].
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
 
     /// Every button in stable code order.
     pub const ALL: [Self; Self::COUNT] = [
@@ -40,6 +42,7 @@ impl InputButton {
         Self::Action,
         Self::Jump,
         Self::Shift,
+        Self::Crouch,
     ];
 
     /// Stable bit for this button.
@@ -227,7 +230,7 @@ mod tests {
             assert_eq!(button.code() as usize, code);
             assert_eq!(button.bit(), 1 << code);
         }
-        assert_eq!(InputButton::COUNT, 7);
+        assert_eq!(InputButton::COUNT, 8);
     }
 
     #[test]
