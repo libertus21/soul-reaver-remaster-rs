@@ -1004,7 +1004,10 @@ mod tests {
     // `0x9c68_230a_4907_fbe2`: the script moves the player with Forward/Right,
     // and the movement plane is now the horizontal `X`/`Y` plane of the Z-up
     // world instead of the wrong `X`/`Z` plane. The fold itself did not change.
-    const GOLDEN_FRAME_STATE_HASH: u64 = 0x9c68_230a_4907_fbe2;
+    // raziel-ground-speed moved it from `0x9c68_230a_4907_fbe2` to
+    // `0x0cb5_aa34_06e7_7722`: the player walks at the original's 30 units per
+    // tick (21 per axis on a diagonal) instead of the synthetic 4.
+    const GOLDEN_FRAME_STATE_HASH: u64 = 0x0cb5_aa34_06e7_7722;
 
     fn frame_record(name: &str, position: [i16; 3]) -> ObjectRecord {
         ObjectRecord {
@@ -1074,13 +1077,13 @@ mod tests {
             );
         }
 
-        assert_eq!(first[0].2, [0, 4, 0], "forward moves +Y directly (world is Z-up)");
-        assert_eq!(first[19].2, [40, 80, 0], "right moves +X while forward holds");
+        assert_eq!(first[0].2, [0, 30, 0], "forward moves +Y directly (world is Z-up)");
+        assert_eq!(first[19].2, [210, 510, 0], "right moves +X while forward holds (21 per axis)");
         assert_eq!(
             first[20].2, first[19].2,
             "the release is sampled at the tick boundary and stops movement"
         );
-        assert_eq!(first[39].2, [40, 40, 0], "back subtracts from the same axis");
+        assert_eq!(first[39].2, [210, 210, 0], "back subtracts from the same axis");
         assert_ne!(first[0].1, first[39].1, "the state stream must move");
 
         let last = first[39].1;
