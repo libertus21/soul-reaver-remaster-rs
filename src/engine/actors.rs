@@ -973,7 +973,7 @@ impl ActorAnimations {
                 });
                 continue;
             };
-            let Ok(animation) = SraAnimation::load(bytes, slots) else {
+            let Ok(animation) = SraAnimation::load_beside(&path, bytes, slots) else {
                 unresolved.push(UnresolvedActor {
                     id,
                     name: object.name.clone(),
@@ -1648,7 +1648,7 @@ mod tests {
         assert_eq!(sluagh.jump_up, None, "unmeasured states stay at rest");
 
         let hunter = store.for_sra("HUNTER.SRA");
-        assert_eq!((hunter.idle, hunter.walk), (Some(2), Some(7)));
+        assert_eq!((hunter.idle, hunter.walk), (Some(9), Some(14)), "animation-list indices");
         assert_eq!(
             (hunter.jump_up, hunter.fall, hunter.land),
             (None, None, None),

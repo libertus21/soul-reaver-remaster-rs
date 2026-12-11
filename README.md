@@ -197,6 +197,11 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   follows the original clock (3000 units/s), the record's speed and start frame,
   key-frame blending and the slerp into a new clip over its interpolation
   frames; the interpolation's alpha curve is not applied.
+- **`.SRA` clips are indexed by the object's animation list.** Entries that
+  borrow another object's animation (`0x0FACE0FF` + index + name) are resolved
+  from the sibling file, so `hunter` (30/30), `wrshp` (39/39) and the villagers
+  (26/26) get every animation at its true index. The old scan compacted the
+  list and shifted indices (`docs/notes/sra-anim-list.md`).
 - **Body animation beyond that is from the packed channel only.** The original SR1
   spline system does not drive actors in the remaster: a read-only Frida capture
   on the live game armed its hooks with zero failures, the spline set selector

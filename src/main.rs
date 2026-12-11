@@ -570,7 +570,7 @@ fn run_animate(args: &[String]) -> ExitCode {
         (None, Some(slots)) => slots,
         (None, None) => unreachable!("the model or an explicit slot count was required above"),
     };
-    let animation = match sra::SraAnimation::load(sra_bytes, slot_count) {
+    let animation = match sra::SraAnimation::load_beside(Path::new(input.sra), sra_bytes, slot_count) {
         Ok(animation) => animation,
         Err(error) => {
             eprintln!("error: {error}");
@@ -649,7 +649,7 @@ fn run_rank_clips(input: &AnimateInput<'_>, sra_bytes: Vec<u8>) -> ExitCode {
             }
         }
     };
-    let animation = match sra::SraAnimation::load(sra_bytes, slot_count) {
+    let animation = match sra::SraAnimation::load_beside(Path::new(input.sra), sra_bytes, slot_count) {
         Ok(animation) => animation,
         Err(error) => {
             eprintln!("error: {error}");

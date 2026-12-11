@@ -37,9 +37,10 @@ index per `MON_PlayAnim` enum), `+0x2A` number of animation sections,
 
 Clip indices are the model's own animation indices. The object header `+0x0A`
 word is that count, and it is exactly the largest referenced clip + 1 in all 15
-actors; for 12 of them it also equals the clip count the `.SRA` decoder
-recovers. `hunter` (10 of 30), `wrshp` (14 of 39) and `kain` (20 of 21) decode
-fewer clips than the model has: a decoder gap, not a table mismatch.
+actors. The `.SRA` records are that animation list, and entries can borrow
+another object's animation (`sra-anim-list.md`). With references resolved,
+`hunter` has 30 of 30 and `wrshp` 39 of 39. `kain` has 20 of 21; its entry 20
+is a 66-bone animation for Raziel.
 
 Sections match the skeletons: `sluagh` `[0..7] [8..23]` (24 bones), `skinner`
 `[0..11] [12..34]` (35), `hunter`/`wrshp` `[0..14] [15..30] [31..43]` (44).
@@ -113,6 +114,5 @@ mostly upper-body motion.
   player has no record table and keeps speed 1.0 with instant switches.
 - The wander state's non-alert branch plays behaviour-selected idle-list
   records; the engine always uses the looping enum `2` branch.
-- The `.SRA` decoder gap for `hunter`, `wrshp` and `kain` clips past the
-  decoded count (those clips stay at rest).
-- `soul` and the `vlgr*` models have no decodable `.SRA` table.
+- `soul` has no decodable `.SRA` table. (`vlgr*` decode through their
+  references to `human`/`vlgr`, `sra-anim-list.md`.)
