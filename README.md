@@ -36,7 +36,7 @@ your own install; nothing is bundled.
 | `.SRL` clip summary | `cargo run -- --srl-info <FILE.SRL>` | Parses the 20-byte `.SRL` header and prints track count, frame count, fps and derived duration, asserting `len = 20 + tracks*frames*48`. The cells are per-frame 48-byte 3x4 transforms; the track-to-bone binding stays UNKNOWN (`docs/notes/srl-animation.md`). |
 | `--level-render` (orbit + fly) | `cargo run -- --level-render <PATH>` / `cargo run -- --level-render --bigfile <BIGFILE.DAT> --entry <INDEX>` / `cargo run -- --level-render --bigfile <BIGFILE.DAT> --group under [--objects] [--textures <TEXTURES.BIG>]` | Renders room geometry, flat or textured from `TEXTURES.BIG`. Orbit, wheel zoom, pan, `R` reset; `F` enters a first-person fly camera. `--objects` adds each placed object's real archived model at its world position; `--textures` textures both rooms and models. |
 | Level reachability | `cargo run -- --level-reach --bigfile <BIGFILE.DAT> [--start <UNIT>] [--names]` | BFS from `under1` over the decoded link graph, then groups reachable, in-degree islands and inbound-but-unreachable units. `--names` lists each island unit. Corrected reader: 372 discovered / 334 reachable / 38 unreachable / 1 island (`push1`). |
-| Engine play mode | `cargo run -- --play --bigfile <BIGFILE.DAT> --textures <TEXTURES.BIG>` / `cargo run -- --play --headless --bigfile <BIGFILE.DAT> --ticks <N>` | Opens a deterministic engine window (orbit, fly or player camera; player mode is `WASD`, `Space` jumps, `Q` shifts between the material and spectral realms, `F` cycles the camera, `Esc` exits 0), or prints one headless acceptance line with the FNV-1a 64 state digest. Fixed 60 Hz clock, 48-slot tracker, name-keyed spawning, 18-stage frame loop, solid room walls, Z-up gravity with ground/landing, ceiling blocking, a synthetic ground-only jump and a Z-up third-person player camera. The authored placed-object seed pass runs in both windowed and headless modes. `--sra <FILE>` optionally animates the player mesh from the shipped packed-channel table (presentation only; each clip plays at a constant time-unit clock rate divided by its own divisor, default 30 fps for a divisor-100 clip, the original 3000 units/s, `--anim-fps <N>`, `--anim-once`). The state map follows five confirmed clips — idle `55`, walk `2`, jump-up `35`, fall `36`, land `37` — with `--clip-idle/--clip-walk/--clip-jump-up/--clip-fall/--clip-land` overrides and the `--clip-jump` all-three shortcut. Still no AI, scripts or audio. Distance culling follows the player, so
+| Engine play mode | `cargo run -- --play --bigfile <BIGFILE.DAT> --textures <TEXTURES.BIG>` / `cargo run -- --play --headless --bigfile <BIGFILE.DAT> --ticks <N>` | Opens a deterministic engine window (orbit, fly or player camera; player mode is `WASD`, `Space` jumps, `Q` shifts between the material and spectral realms, `F` cycles the camera, `Esc` exits 0), or prints one headless acceptance line with the FNV-1a 64 state digest. Fixed 60 Hz clock, 48-slot tracker, name-keyed spawning, 18-stage frame loop, solid room walls, Z-up gravity with ground/landing, ceiling blocking, a synthetic ground-only jump and a Z-up third-person player camera. The authored placed-object seed pass runs in both windowed and headless modes. `--sra <FILE>` optionally animates the player mesh from the shipped packed-channel table (presentation only; each clip plays at a constant time-unit clock rate divided by its own divisor, default 30 fps for a divisor-100 clip, the original 3000 units/s, `--anim-fps <N>`, `--anim-once`). The state map follows Raziel's confirmed switches — idle `55`, walk `2`, jump-up `35`, fall `36`, and landing that hands over to the idle loop — with `--clip-idle/--clip-walk/--clip-jump-up/--clip-fall/--clip-land` overrides and the `--clip-jump` all-three shortcut. Still no AI, scripts or audio. Distance culling follows the player, so
 offset zones draw their actors (`docs/notes/play-culling.md`). Current 60-tick
 digests: `under1` `ede39c540a10ee39`, `skinnr1` `3ec0f457b5b1d0b4`. |
 
@@ -187,6 +187,55 @@ same-platform, same-build gate: the path fold uses the OS-native encoding, so
 non-ASCII paths are out of scope across platforms. `--unit` defaults to
 `under1`; `--ticks` defaults to 60 in headless mode.
 
+## How the realm shift works (material ↔ spectral)
+
+Raziel moves between two versions of every place: the **material realm** and
+the **spectral realm**. In the game files they are **not two levels**. Each
+unit is built once, in its material shape, and the file says how to deform it
+into the spectral one. The full format and the rules for editing it are in
+`docs/level-format.md` §5–§6; the evidence is in `docs/notes/realm-morph.md`.
+
+**What the unit stores:**
+
+- **Morph list.** For each vertex that changes: its index, its material
+  ("home") position and a delta. The spectral position is `home + delta`.
+  51 of 89 area units have one (11,386 vertices in total).
+- **Spectral colours.** One extra vertex colour per vertex.
+- **Two back colours and two fogs.** One pair per realm, in the level header.
+- **A spectral offset on placed objects.** A torch, a monster or a portal can
+  sit somewhere else in the spectral realm (177 records use it).
+
+**What happens when you shift** (`Q` in player mode):
+
+1. **Request.** Going to the spectral realm is always allowed. Going back to
+   the material realm needs full spectral health in the original (not modelled
+   here).
+2. **Timer.** A timer runs from 0 to 1000 over **1.667 s** (50 original
+   frames, 100 engine ticks).
+3. **Weight.** The timer becomes a weight `w` with a cubic ease-in/ease-out:
+   slow, then fast, then slow.
+4. **Every frame**, with that weight:
+   - every listed vertex moves to `home + delta·w`;
+   - the walls and floors you collide with move with it;
+   - every placed object with an offset moves to `position + offset·w`, unless
+     it has already moved by itself (then the morph leaves it alone, as the
+     original does);
+   - vertex colour, fog and the background colour blend between the realms.
+5. **End.** Positions snap exactly, and the original swaps in the spectral
+   face normals and BSP spheres.
+
+This "distortion" of walls and objects is the whole visible effect. There is
+no screen shader: the remaster's hooks for one are empty in this build.
+
+**In this engine:**
+
+- Reproduced 1:1: geometry, collision, placed objects, timing and the back
+  colour.
+- Computed but not drawn yet: vertex colours and fog.
+
+To author your own spectral variant, see `docs/level-format.md` §5.1 (morph
+rules) and §6.1 (object offsets).
+
 ## What's missing / known limits
 
 - **Monsters play their original idle and walk clips.** With `--sra-dir`,
@@ -250,8 +299,8 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   read-only probe that measures the runtime reader and the entry index at warp
   time; it is awaiting a live run.
 - **No game logic.** `--play` is a deterministic skeleton: no actor AI,
-  scripts, audio, streaming, particles, menus, warps or save. Only the player
-  mesh can animate (`--sra`). Room
+  scripts, audio, streaming, particles, menus, warps or save. The player
+  (`--sra`) and the actors with a `.SRA` (`--sra-dir`) animate. Room
   walls are solid, gravity lands the player on floors, ceilings block upward
   motion and a ground-only jump works (synthetic constants), but there is no
   step-height climbing and no water/lava. This is not a playable engine.
@@ -314,10 +363,14 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
 | Game data | Read-only at runtime from the user's install; paths via CLI args/env only, never committed. |
 | Legal guardrails | Whitelist `.gitignore` verified every commit; single-player/offline owned copy only; community work credited in `THIRD-PARTY-NOTICES.md` once reuse starts. |
 | Process | Small chained slices (≤400 changed lines each); proposal → spec → tasks → code → playtest report. |
-| Tests | `cargo test` — 608 tests on synthetic bytes only; no game files in the suite. |
+| Tests | `cargo test` — 842 tests on synthetic bytes only; no game files in the suite. |
 
 ## Further reading
 
+- `docs/level-format.md` — **the level format reference for level tools and
+  mods**: archive, unit container and relocation, header, rooms, vertices,
+  faces, textures, morph data, placed objects, links, a validity checklist and
+  how to add or restore units.
 - `docs/notes/` — evidence notes: formats, field offsets, counts and UNKNOWN lists.
 - `docs/changes/` — per-slice proposal/spec/design/tasks and archives.
 - `AGENTS.md` — repository rules and the session log.
