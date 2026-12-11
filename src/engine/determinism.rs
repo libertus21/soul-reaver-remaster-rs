@@ -1007,7 +1007,9 @@ mod tests {
     // raziel-ground-speed moved it from `0x9c68_230a_4907_fbe2` to
     // `0x0cb5_aa34_06e7_7722`: the player walks at the original's 30 units per
     // tick (21 per axis on a diagonal) instead of the synthetic 4.
-    const GOLDEN_FRAME_STATE_HASH: u64 = 0x0cb5_aa34_06e7_7722;
+    // raziel-turning moved it to `0xfc7c_8e71_e00f_e5e1`: Raziel walks along
+    // his facing and turns toward the input at the move-state rate.
+    const GOLDEN_FRAME_STATE_HASH: u64 = 0xfc7c_8e71_e00f_e5e1;
 
     fn frame_record(name: &str, position: [i16; 3]) -> ObjectRecord {
         ObjectRecord {
@@ -1078,12 +1080,20 @@ mod tests {
         }
 
         assert_eq!(first[0].2, [0, 30, 0], "forward moves +Y directly (world is Z-up)");
-        assert_eq!(first[19].2, [210, 510, 0], "right moves +X while forward holds (21 per axis)");
+        assert_eq!(
+            first[19].2,
+            [131, 560, 0],
+            "right turns Raziel toward +X+Y at the move-state rate while he walks"
+        );
         assert_eq!(
             first[20].2, first[19].2,
             "the release is sampled at the tick boundary and stops movement"
         );
-        assert_eq!(first[39].2, [210, 210, 0], "back subtracts from the same axis");
+        assert_eq!(
+            first[39].2,
+            [408, 648, 0],
+            "back turns Raziel around at the move-state rate while he keeps walking"
+        );
         assert_ne!(first[0].1, first[39].1, "the state stream must move");
 
         let last = first[39].1;

@@ -115,12 +115,43 @@ Effect on the engine:
 - The headless no-input digests are unchanged.
 - `--input-script forward:30` on `under1` walks 900 units.
 
+## 5b. Turning (CONFIRMED)
+
+The forward push is along Raziel's **facing** (the root segment's local
+forward axis), not along the stick. While the stick is held, the move state
+turns the facing (`instance +0xD2`, binary angle) toward the stick direction
+(stick angle plus camera yaw) every frame:
+
+- `diff` = shortest signed difference, wrapped into `-2047..=2048`;
+- `s = |diff * t| >> 12`;
+- `rate = 0x70` when `s <= 0x300`, else `s / 4 + 0x70`;
+- turn by `rate * t >> 12` toward the target, landing on it when closer.
+
+At 60 Hz that is 56 units (about 4.9 degrees) per tick for small turns, and
+faster for large ones. A quarter turn takes 19 ticks.
+
+In the engine:
+
+- Stage 9 keeps `player_facing`, turns it with `turn_step`/`approach`, and
+  walks along it with `step_along` (`f64` cosine and sine, rounded to whole
+  units; deterministic on one platform).
+- The running jump flies along the facing. The standing jump's air control
+  takes the input direction at once.
+- The model faces `player_facing` on the ground.
+- The first move snaps the facing to the input, because the start facing is
+  UNKNOWN (the placed record has no rotation).
+- The determinism script's golden hash moved to `0xfc7c_8e71_e00f_e5e1`.
+- `--input-script "forward:20,right:20"` on `under1` ends at `416, 934`.
+- The headless digests are unchanged.
+
 ## 6. Not reproduced / UNKNOWN
 
-- **Ground speed** is now the original's (§5). The keyframed root motion of
-  the button gaits (§5) and the move state's turn rate are not reproduced.
-- **Turning.** Air control turns toward the stick at a turn rate; the engine
-  takes the stick direction at once. The turn rate is UNKNOWN.
+- **Ground speed and turning** are now the original's (§5, §5b). The
+  keyframed root motion of the button gaits (§5) is not reproduced. A large
+  reversal may enter a turn-around state in the original (not traced); the
+  engine just turns while walking.
+- **Air turning.** Air control turns toward the stick at its own rate; the
+  engine takes the stick direction at once. That rate is UNKNOWN.
 - **Other jumps and moves.** The high jump (`195`/`21`, entered from a third
   mode), gliding, wall grab, swimming, and the short hop (a two-thirds vertical
   velocity in one branch) are not reproduced.

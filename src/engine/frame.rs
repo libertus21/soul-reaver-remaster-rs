@@ -48,18 +48,19 @@ use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::player_physics::{
     AIR_CONTROL_FORWARD, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
-    RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, ground_forward_per_frame, horizontal_step,
+    RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
+    ground_forward_per_frame, step_along, turn_step,
 };
 
 /// A jump in progress (`docs/notes/player-physics.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PlayerJump {
     /// Crouching before take-off: ticks left, and whether it is the running
-    /// jump, along `direction` (`[right, forward]`).
-    Prepare { ticks: u32, running: bool, direction: [i32; 2] },
+    /// jump, along the binary `angle` Raziel faces.
+    Prepare { ticks: u32, running: bool, angle: i64 },
     /// Airborne: a constant horizontal speed (world units per 1/30 s frame)
-    /// along `direction`. The standing jump steers with the stick.
-    Air { speed: i64, direction: [i32; 2], control: bool },
+    /// along a binary `angle`. The standing jump steers with the stick.
+    Air { speed: i64, angle: i64, control: bool },
 }
 use crate::engine::determinism::{WorldEntry, WorldState, world_state_hash_with_interactions};
 use crate::engine::events::{EngineEvent, EventQueue};
@@ -334,6 +335,9 @@ pub struct FrameState {
     player_jump: Option<PlayerJump>,
     /// The last non-zero move input `[right, forward]`.
     player_heading: [i32; 2],
+    /// Raziel's facing, a binary angle (`player_physics` convention); `None`
+    /// until the first move, which snaps to it.
+    player_facing: Option<i64>,
     /// Whether the player ended the last tick resting on a walkable floor.
     player_grounded: bool,
     /// Whether stage 9 committed a non-zero horizontal delta this tick.
@@ -391,6 +395,7 @@ impl FrameState {
             player_vertical_velocity: 0,
             player_jump: None,
             player_heading: [0, 1],
+            player_facing: None,
             player_grounded: false,
             player_moving: false,
             player_yaw: None,
@@ -552,6 +557,7 @@ impl FrameState {
         self.player_vertical_velocity = 0;
         self.player_jump = None;
         self.player_heading = [0, 1];
+        self.player_facing = None;
         self.player_grounded = false;
         self.player_moving = false;
         self.player_yaw = None;
@@ -1133,36 +1139,41 @@ impl FrameState {
             {
                 let running = self.player_moving;
                 let ticks = if running { RUNNING_TAKEOFF_TICKS } else { STANDING_TAKEOFF_TICKS };
-                self.player_jump =
-                    Some(PlayerJump::Prepare { ticks, running, direction: self.player_heading });
+                let angle = self
+                    .player_facing
+                    .or_else(|| direction_angle(self.player_heading))
+                    .unwrap_or(1024);
+                self.player_jump = Some(PlayerJump::Prepare { ticks, running, angle });
             }
-            Some(PlayerJump::Prepare { ticks, running, direction }) => {
+            Some(PlayerJump::Prepare { ticks, running, angle }) => {
                 if ticks > 1 {
-                    self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, running, direction });
+                    self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, running, angle });
                 } else {
                     takeoff = true;
                     let speed = if running { RUNNING_JUMP_FORWARD } else { 0 };
-                    self.player_jump =
-                        Some(PlayerJump::Air { speed, direction, control: !running });
+                    self.player_jump = Some(PlayerJump::Air { speed, angle, control: !running });
                 }
             }
             Some(PlayerJump::Air { control: true, .. }) if axis_held => {
-                self.player_jump = Some(PlayerJump::Air {
-                    speed: AIR_CONTROL_FORWARD,
-                    direction: [right, forward],
-                    control: true,
-                });
+                if let Some(angle) = direction_angle([right, forward]) {
+                    self.player_jump =
+                        Some(PlayerJump::Air { speed: AIR_CONTROL_FORWARD, angle, control: true });
+                }
             }
             _ => {}
         }
         let planned = match self.player_jump {
             Some(PlayerJump::Prepare { .. }) => None,
-            Some(PlayerJump::Air { speed, direction, .. }) => {
-                Some(horizontal_step(speed, direction)).filter(|step| *step != [0, 0])
+            Some(PlayerJump::Air { speed, angle, .. }) => {
+                Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
             }
-            // The keyboard gait's root push (60 per frame), kept on diagonals.
-            None => axis_held.then(|| {
-                horizontal_step(ground_forward_per_frame(KEYBOARD_MAGNITUDE), [right, forward])
+            // The move state turns toward the stick at its rate and pushes
+            // the root forward along the facing (60 per frame for a key).
+            None => direction_angle([right, forward]).map(|target| {
+                let facing = self.player_facing.unwrap_or(target);
+                let facing = approach(facing, target, turn_step(angle_diff(facing, target)));
+                self.player_facing = Some(facing);
+                step_along(ground_forward_per_frame(KEYBOARD_MAGNITUDE), facing)
             }),
         };
         let mut horizontal_delta = None;
@@ -1187,11 +1198,19 @@ impl FrameState {
             }
         }
         self.player_moving = matches!(horizontal_delta, Some([dx, dy]) if dx != 0 || dy != 0);
-        if let Some([dx, dy]) = horizontal_delta
+        if self.player_jump.is_none() {
+            // On the ground the model faces Raziel's facing angle.
+            if let Some(facing) = self.player_facing {
+                let yaw = facing as f32;
+                self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
+                self.player_yaw_binary = Some(yaw);
+            }
+        } else if let Some([dx, dy]) = horizontal_delta
             && let Some(rotation) = pose::yaw_rotation_from_direction(dx as f32, dy as f32)
         {
             self.player_yaw = Some(rotation);
             self.player_yaw_binary = pose::binary_yaw_from_direction(dx as f32, dy as f32);
+            self.player_facing = self.player_yaw_binary.map(|yaw| (yaw.round() as i64) & 0xfff);
         }
 
         if takeoff {
@@ -2821,6 +2840,14 @@ mod tests {
 
         frame.queue_input(InputEvent::press(InputButton::Right));
         tick(&mut frame, 2);
+        assert_eq!(
+            frame.player_yaw_binary(),
+            Some(968.0),
+            "Raziel turns 56 binary units per tick toward the new direction"
+        );
+        for index in 3..22 {
+            tick(&mut frame, index);
+        }
         let right = frame.player_yaw().expect("right movement sets the facing");
         assert_facing_x(right, [1.0, 0.0, 0.0]);
         assert_ne!(right, forward, "a different direction produces a different rotation");
