@@ -78,7 +78,11 @@ not what the game plays.
   §2 to the player actor (66-bone skeleton). Each motion state switches with
   its interpolation and mode, and landing then idle keeps one idle loop
   running.
-- The legacy single-file `--sra` player path is unchanged.
+- The single-file `--sra` player path uses the same `ActorAnimation`: it
+  takes the engine's exact grounded/moving/vertical signals and the
+  `--clip-*` map. A state switch applies only when the state's clip is the
+  switch's clip, so an explicit override keeps its clip (with an instant
+  switch); landing always hands over to idle.
 - Presentation only: digests do not change.
 
 ## 5. Not reproduced

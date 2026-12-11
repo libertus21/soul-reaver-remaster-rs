@@ -856,6 +856,22 @@ pub struct ActorAnimation {
 
 impl ActorAnimation {
     /// Play each animation section's own clip on its bone range.
+    /// Drive this actor from an existing selector (the `--sra` player's map
+    /// with its command-line overrides).
+    pub fn with_selector(mut self, selector: ClipSelector) -> Self {
+        self.selector = selector;
+        self
+    }
+
+    /// Observe the engine's own motion signals once per tick (the player has
+    /// exact grounded/moving/vertical-velocity signals; others use deltas).
+    pub fn observe_signals(&mut self, tick: u64, grounded: bool, moving: bool, vertical: i64) {
+        if self.last_tick != Some(tick) {
+            self.selector.observe_signals(tick, grounded, moving, vertical);
+            self.last_tick = Some(tick);
+        }
+    }
+
     pub fn with_sections(mut self, plan: SectionPlan) -> Self {
         self.sections = Some(plan);
         self
@@ -978,7 +994,14 @@ impl ActorAnimation {
             Some((clips, record, start)) => (Some(clips), Some(record), start, PlaybackLoop::Once),
             None => {
                 let plan = self.sections.as_ref();
-                let switch = plan.zip(self.selector.state()).and_then(|(p, s)| p.for_state(s));
+                // A state switch applies to the clip it names (so an explicit
+                // clip override keeps its own clip), except landing, which in
+                // the original has no clip of its own.
+                let switch = plan
+                    .zip(self.selector.state())
+                    .and_then(|(p, s)| p.for_state(s).map(|switch| (s, switch)))
+                    .filter(|(s, switch)| *s == MotionState::Landing || switch.0[0] == state_clip)
+                    .map(|(_, switch)| switch);
                 match switch {
                     Some((clips, record, mode)) => {
                         // A looping switch into the clip already looping is no
@@ -2296,5 +2319,36 @@ mod tests {
             assert_eq!(super::alpha_weight(alpha, 0x1000), 0x1000, "alpha {alpha} ends at 1");
         }
         assert_eq!(super::alpha_weight(9, 0x400), 0x400, "an unknown index is linear");
+    }
+
+    #[test]
+    fn an_explicit_clip_override_keeps_its_clip_but_landing_still_goes_to_idle() {
+        use crate::sra::{MotionState, PlaybackLoop, ANIMATION_FPS};
+        let labels = ClipLabels {
+            idle: Some(55),
+            walk: Some(7),
+            jump_up: Some(35),
+            fall: Some(36),
+            land: Some(37),
+        };
+        let plan = super::SectionPlan::raziel(66).expect("Raziel's plan");
+        let mut actor = ActorAnimation::new(
+            LiveId { index: 0, generation: 0 },
+            "raziel".to_string(),
+            "--sra".to_string(),
+            multi_clip_animation(&[(2, 100); 60]),
+            ClipLabels::NONE,
+        )
+        .with_selector(crate::sra::ClipSelector::from_labels(labels, 6))
+        .with_sections(super::SectionPlan { ranges: vec![0..=0], ..plan });
+        actor.observe_signals(0, true, true, 0);
+        actor.poses(0, ANIMATION_FPS, PlaybackLoop::Loop);
+        assert_eq!(actor.selector.state(), Some(MotionState::Moving));
+        assert_eq!(actor.playing.map(|(clip, _)| clip), Some(7), "the override wins");
+        actor.observe_signals(1, false, false, -5);
+        actor.observe_signals(2, true, false, 0);
+        actor.poses(2, ANIMATION_FPS, PlaybackLoop::Loop);
+        assert_eq!(actor.selector.state(), Some(MotionState::Landing));
+        assert_eq!(actor.playing.map(|(clip, _)| clip), Some(55), "landing plays idle");
     }
 }
