@@ -93,7 +93,10 @@ player binds the first `raziel` record in family order. `--unit` and `--group`
 are mutually exclusive. See `docs/notes/play-group.md`, including the fixed
 48-slot tracker limit that a very large family such as `cathy` exceeds.
 
-The per-actor animation store is versioned at `data/clip-labels.json`. Lookup
+The per-actor animation store is versioned at `data/clip-labels.json`; a
+monster's idle and walk come from its own animation tables instead (see
+`docs/notes/monster-animation.md`), so the store matters for the player and
+the other states. Lookup
 order is `--labels-store <FILE>`, then that repository copy, then the probe's
 `~/.sr1_clip_labels.json`. A missing copy falls through; a malformed one fails
 loudly with its path. See `docs/notes/clip-label-store.md`.
@@ -186,7 +189,13 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
 
 ## What's missing / known limits
 
-- **Body animation is player-only, from the packed channel.** The original SR1
+- **Monsters play their original idle and walk clips.** With `--sra-dir`,
+  each monster's idle (first idle-list record) and walk (`MON_PlayAnim` enum 2)
+  come from its own animation tables, per animation section, and replace the
+  stored visual labels (`docs/notes/monster-animation.md`). The monster AI is
+  still synthetic, so turns, attacks, hits and deaths are not played, and play
+  speed / interpolation are not applied.
+- **Body animation beyond that is from the packed channel only.** The original SR1
   spline system does not drive actors in the remaster: a read-only Frida capture
   on the live game armed its hooks with zero failures, the spline set selector
   fired 53 times across the live objects, and the sampler fired **zero** times

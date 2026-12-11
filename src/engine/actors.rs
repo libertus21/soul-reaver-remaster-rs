@@ -607,6 +607,22 @@ pub struct UnresolvedActor {
     pub name: String,
 }
 
+/// A monster's animation sections: the bone range of each section and the clip
+/// each section plays for the idle and walk states (`docs/notes/monster-animation.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionPlan {
+    pub ranges: Vec<std::ops::RangeInclusive<usize>>,
+    pub idle: Option<[usize; 3]>,
+    pub walk: Option<[usize; 3]>,
+}
+
+impl SectionPlan {
+    /// Per-section clips for the state whose section-0 clip is `clip`.
+    fn clips_for(&self, clip: usize) -> Option<[usize; 3]> {
+        [self.idle, self.walk].into_iter().flatten().find(|clips| clips[0] == clip)
+    }
+}
+
 /// One resolved live actor with its own animation, selector and observed pose.
 #[derive(Debug, Clone)]
 pub struct ActorAnimation {
@@ -618,9 +634,16 @@ pub struct ActorAnimation {
     selector: ClipSelector,
     last_position: [i32; 3],
     last_tick: Option<u64>,
+    sections: Option<SectionPlan>,
 }
 
 impl ActorAnimation {
+    /// Play each animation section's own clip on its bone range.
+    pub fn with_sections(mut self, plan: SectionPlan) -> Self {
+        self.sections = (plan.ranges.len() > 1).then_some(plan);
+        self
+    }
+
     /// Bind one resolved animation to one live actor.
     ///
     /// Stored labels outside the file's clip count are dropped to rest. The
@@ -643,6 +666,7 @@ impl ActorAnimation {
             labels,
             last_position: [0; 3],
             last_tick: None,
+            sections: None,
         }
     }
 
@@ -720,14 +744,30 @@ impl ActorAnimation {
         policy: PlaybackLoop,
     ) -> Option<Vec<SlotPose>> {
         let clip = self.selector.clip_opt()?;
-        self.animation
-            .poses_for_clip_tick(
-                clip,
-                self.selector.local_tick(tick),
-                units_per_second_for_fps(fps),
-                policy,
-            )
-            .ok()
+        let local = self.selector.local_tick(tick);
+        let rate = units_per_second_for_fps(fps);
+        let mut poses = self.animation.poses_for_clip_tick(clip, local, rate, policy).ok()?;
+        // The original switches every section together; sections after the
+        // first play their own clip on their own bone range.
+        if let Some(plan) = &self.sections
+            && let Some(clips) = plan.clips_for(clip)
+        {
+            for (range, &section_clip) in plan.ranges.iter().zip(clips.iter()).skip(1) {
+                if section_clip == clip {
+                    continue;
+                }
+                let Ok(other) = self.animation.poses_for_clip_tick(section_clip, local, rate, policy)
+                else {
+                    continue;
+                };
+                for slot in range.clone() {
+                    if let (Some(target), Some(source)) = (poses.get_mut(slot), other.get(slot)) {
+                        *target = *source;
+                    }
+                }
+            }
+        }
+        Some(poses)
     }
 
     /// The bounded per-actor diagnostic line.
@@ -832,14 +872,31 @@ impl ActorAnimations {
                 });
                 continue;
             };
-            let labels = store.for_sra(file_name);
-            resolved.push(ActorAnimation::new(
+            let mut labels = store.for_sra(file_name);
+            // A monster's idle and walk come from its own animation tables, the
+            // data the original's idle and wander states play; they replace any
+            // stored visual guess (`docs/notes/monster-animation.md`).
+            let mut sections = None;
+            if let Some(table) = assets.monster_anims(&object.name) {
+                labels.idle = table.idle_clip().or(labels.idle);
+                labels.walk = table.walk_clip().or(labels.walk);
+                sections = Some(SectionPlan {
+                    ranges: table.section_ranges(slots),
+                    idle: table.idle_clips(),
+                    walk: table.walk_clips(),
+                });
+            }
+            let actor = ActorAnimation::new(
                 id,
                 object.name.clone(),
                 file_name.to_string(),
                 animation,
                 labels,
-            ));
+            );
+            resolved.push(match sections {
+                Some(plan) => actor.with_sections(plan),
+                None => actor,
+            });
         }
         Ok(Self {
             resolved,
@@ -1710,5 +1767,17 @@ mod tests {
         assert!(lines.iter().any(|line| {
             line.contains("sra=SLUAGH.SRA") && line.contains("clips=2")
         }));
+    }
+
+    #[test]
+    fn a_section_plan_picks_the_clips_of_the_state_being_played() {
+        let plan = super::SectionPlan {
+            ranges: vec![0..=7, 8..=23],
+            idle: Some([10, 8, 10]),
+            walk: Some([0, 0, 0]),
+        };
+        assert_eq!(plan.clips_for(10), Some([10, 8, 10]));
+        assert_eq!(plan.clips_for(0), Some([0, 0, 0]));
+        assert_eq!(plan.clips_for(5), None, "an unmapped clip plays on every bone");
     }
 }

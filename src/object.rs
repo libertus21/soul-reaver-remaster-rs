@@ -464,6 +464,7 @@ pub struct ModelResolver {
     cache: HashMap<String, Option<(Vec<[f32; 3]>, Vec<u32>)>>,
     textured_cache: HashMap<String, Option<TexturedMesh>>,
     model_cache: HashMap<String, Option<ObjectModel>>,
+    monster_cache: HashMap<String, Option<crate::monster_anim::MonsterAnimTable>>,
 }
 
 impl ModelResolver {
@@ -481,6 +482,7 @@ impl ModelResolver {
             cache: HashMap::new(),
             textured_cache: HashMap::new(),
             model_cache: HashMap::new(),
+            monster_cache: HashMap::new(),
         })
     }
 
@@ -554,6 +556,26 @@ impl ModelResolver {
             self.model_cache.insert(name.to_string(), model);
         }
         self.model_cache.get(name).and_then(Option::as_ref)
+    }
+
+    /// The original's monster animation tables for `name`, when it is a monster.
+    pub fn monster_anims(&mut self, name: &str) -> Option<&crate::monster_anim::MonsterAnimTable> {
+        if !self.monster_cache.contains_key(name) {
+            let table = self.read_bytes(name).and_then(|bytes| crate::monster_anim::MonsterAnimTable::parse(&bytes));
+            self.monster_cache.insert(name.to_string(), table);
+        }
+        self.monster_cache.get(name).and_then(Option::as_ref)
+    }
+
+    fn read_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        for &index in self.by_suffix.get(&suffix_key(name)?)? {
+            let Some(entry) = self.entries.get(index) else { continue };
+            let Ok(bytes) = bigfile::read_entry(&self.path, entry) else { continue };
+            if parse_object(&bytes).is_ok_and(|model| model.name.eq_ignore_ascii_case(name)) {
+                return Some(bytes);
+            }
+        }
+        None
     }
 
     fn read_model(&self, name: &str) -> Option<ObjectModel> {
