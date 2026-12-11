@@ -845,6 +845,10 @@ pub struct ActorAnimation {
     playing_record: Option<MonsterAnim>,
     shown: Option<Vec<SlotPose>>,
     blend: Option<Blend>,
+    /// The `(clip, start)` the event clock follows and its last section time.
+    event_clock: Option<((usize, u64), u64)>,
+    /// Events crossed by the last `poses` call.
+    fired: Vec<crate::sra::AnimEvent>,
     /// The idle-rotation entry playing and the tick it started.
     rotation: Option<(usize, u64)>,
     seed: u32,
@@ -886,6 +890,8 @@ impl ActorAnimation {
             blend: None,
             rotation: None,
             seed: id.index,
+            event_clock: None,
+            fired: Vec::new(),
         }
     }
 
@@ -1016,6 +1022,17 @@ impl ActorAnimation {
         let interp = self.blend.as_ref().map_or(0, |blend| blend.units);
         let time = record.map_or(0, |record| u64::from(record.start_frame))
             + elapsed.saturating_sub(interp);
+        let prev = match self.event_clock {
+            Some((key, prev)) if key == (clip, start) => Some(prev),
+            _ => None,
+        };
+        self.fired = if elapsed < interp {
+            // The clock does not run while the switch interpolates.
+            Vec::new()
+        } else {
+            self.event_clock = Some(((clip, start), time));
+            self.animation.events_crossed(clip, prev, time, policy).into_iter().cloned().collect()
+        };
         let mut poses = self.clip_poses(clip, time, policy)?;
         if let Some(plan) = &self.sections
             && let Some(clips) = clips
@@ -1311,6 +1328,7 @@ impl ActorAnimations {
                     actor: actor.id,
                     yaw_binary: yaw,
                     animation,
+                    events: std::mem::take(&mut actor.fired),
                 });
             }
         }
@@ -1355,6 +1373,7 @@ impl ActorAnimations {
                     0.0
                 },
                 animation,
+                events: Vec::new(),
             });
         }
         poses

@@ -620,6 +620,54 @@ struct ClipTable {
     additional: bool,
     /// An animation-list slot with no decodable keylist.
     missing: bool,
+    /// The keylist's event list (`docs/notes/sra-anim-list.md`, "Events").
+    events: Vec<AnimEvent>,
+}
+
+/// One entry of a keylist's event list: fired when its section's clock
+/// crosses `time` (`key * keylist[+1]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnimEvent {
+    /// Animation section the event belongs to (low nibble of byte 0).
+    pub section: u8,
+    /// Event type (byte 1): `0` in the footstep-style sound entries.
+    pub kind: u8,
+    /// Key index (`u16 +2`).
+    pub key: u16,
+    /// Section time the event fires at.
+    pub time: u64,
+    /// The entry's payload after its 4-byte header.
+    pub data: Vec<u8>,
+}
+
+/// The event list a keylist at `keylist` points to (`+0x10`, relative to the
+/// payload base). Entries are `(byte0 >> 4) * 4` bytes; byte 1 `0xFF` ends it.
+fn parse_events(bytes: &[u8], payload_base: usize, keylist: usize) -> Vec<AnimEvent> {
+    let mut events = Vec::new();
+    let Some(list) = read_u32(bytes, keylist + 0x10).filter(|&list| list != 0) else {
+        return events;
+    };
+    let unit = u64::from(bytes.get(keylist + 1).copied().unwrap_or(0));
+    let mut at = payload_base + list as usize;
+    while let (Some(&head), Some(&kind)) = (bytes.get(at), bytes.get(at + 1)) {
+        let size = usize::from((head >> 2) & 0x3c);
+        if kind == 0xff || size < 4 || events.len() >= 256 {
+            break;
+        }
+        let Some(entry) = bytes.get(at..at + size) else {
+            break;
+        };
+        let key = u16::from_le_bytes([entry[2], entry[3]]);
+        events.push(AnimEvent {
+            section: head & 0x0f,
+            kind,
+            key,
+            time: unit * u64::from(key),
+            data: entry[4..].to_vec(),
+        });
+        at += size;
+    }
+    events
 }
 
 /// First word of an animation-list entry that borrows another object's
@@ -653,6 +701,7 @@ impl ClipTable {
             legacy_fingerprint: 0,
             additional: false,
             missing: true,
+            events: Vec::new(),
         }
     }
 }
@@ -786,6 +835,7 @@ fn scan_additional(
                     legacy_fingerprint: located.legacy_fingerprint,
                     additional: true,
                     missing: false,
+                    events: Vec::new(),
                 });
                 stats.additional_distinct += 1;
             } else {
@@ -886,6 +936,7 @@ impl SraAnimation {
                     let clip = other.clips.get(index).filter(|clip| !clip.missing)?;
                     Some((clip, &other.bytes))
                 });
+                let found = found.map(|(clip, source)| (clip.clone(), source));
                 clips.push(match found {
                     Some((clip, source)) => {
                         let shift = bytes.len();
@@ -896,7 +947,7 @@ impl SraAnimation {
                             record,
                             offset: 0,
                             table: shift..bytes.len(),
-                            ..*clip
+                            ..clip
                         }
                     }
                     None => ClipTable::missing(record),
@@ -917,6 +968,7 @@ impl SraAnimation {
                         legacy_fingerprint: base.legacy_fingerprint,
                         additional: false,
                         missing: false,
+                        events: parse_events(&bytes, container.payload_base, range.start),
                     }
                 }
                 None => ClipTable::missing(record),
@@ -959,6 +1011,7 @@ impl SraAnimation {
                 legacy_fingerprint: base.legacy_fingerprint,
                 additional: false,
                 missing: false,
+                events: parse_events(&bytes, container.payload_base, range.start + offset),
             });
             fingerprints.insert(base.fingerprint);
             stats.base_count += 1;
@@ -1074,6 +1127,51 @@ impl SraAnimation {
     /// The default clip's frame-clock divisor.
     pub fn divisor(&self) -> i16 {
         self.clips.first().map_or(1, |clip| clip.header.divisor)
+    }
+
+    /// The events of one clip, in list order.
+    pub fn events_of(&self, clip: usize) -> &[AnimEvent] {
+        self.clip_at(clip).map_or(&[], |table| table.events.as_slice())
+    }
+
+    /// The events a section clock crosses moving from `prev` to `cur` (both
+    /// unwrapped section times; `prev = None` is the clip's first tick). The
+    /// original fires an event at `t` when `prev < t <= cur`, and an event at
+    /// `0` when the clock starts. A looping clip wraps at `frames * divisor`.
+    pub fn events_crossed(
+        &self,
+        clip: usize,
+        prev: Option<u64>,
+        cur: u64,
+        policy: PlaybackLoop,
+    ) -> Vec<&AnimEvent> {
+        let Ok(table) = self.clip_at(clip) else {
+            return Vec::new();
+        };
+        let length = u64::from(table.header.frame_count) * table.header.divisor.max(1) as u64;
+        let local = |time: u64| match policy {
+            PlaybackLoop::Loop if length > 0 => time % length,
+            _ => time.min(length),
+        };
+        let Some(prev) = prev else {
+            return table.events.iter().filter(|event| event.time <= local(cur)).collect();
+        };
+        if cur <= prev {
+            return Vec::new();
+        }
+        let wraps = policy == PlaybackLoop::Loop && length > 0 && cur / length != prev / length;
+        let (from, to) = (local(prev), local(cur));
+        table
+            .events
+            .iter()
+            .filter(|event| {
+                if wraps {
+                    event.time > from || event.time <= to
+                } else {
+                    event.time > from && event.time <= to
+                }
+            })
+            .collect()
     }
 
     /// Angles of one clip at `time` units, blended between key frames.
@@ -2541,6 +2639,45 @@ mod tests {
         assert_eq!(animation.frame_count_of(2), Err(ClipError::Missing { clip: 2 }));
         assert!(animation.decode_clip_index(0, 4).is_ok());
         assert_eq!(asked, ["HUMAN", "GHOST"]);
+    }
+
+    fn event_list_bytes() -> Vec<u8> {
+        let mut bytes = vec![0u8; 0x60];
+        bytes[1] = 100; // time per key unit
+        bytes[0x10..0x14].copy_from_slice(&0x40u32.to_le_bytes());
+        bytes[0x40..0x4c].copy_from_slice(&[0x30, 0x00, 3, 0, 0x40, 0, 0x63, 0, 0, 0, 0xc8, 0x32]);
+        bytes[0x4c..0x50].copy_from_slice(&[0x21, 0x01, 0, 0]);
+        bytes[0x50..0x54].copy_from_slice(&[0x00, 0x00, 0, 0]);
+        bytes[0x54..0x56].copy_from_slice(&[0x00, 0xff]);
+        bytes
+    }
+
+    #[test]
+    fn a_keylist_event_list_parses_until_the_terminator() {
+        let events = parse_events(&event_list_bytes(), 0, 0);
+        assert_eq!(events.len(), 2, "a zero-size entry stops the walk");
+        assert_eq!((events[0].section, events[0].kind, events[0].key), (0, 0, 3));
+        assert_eq!(events[0].time, 300);
+        assert_eq!(events[0].data, [0x40, 0, 0x63, 0, 0, 0, 0xc8, 0x32]);
+        assert_eq!((events[1].section, events[1].kind, events[1].time), (1, 1, 0));
+        assert!(parse_events(&[0u8; 0x20], 0, 0).is_empty(), "a null list has no events");
+    }
+
+    #[test]
+    fn events_fire_when_the_clock_crosses_them_and_on_a_loop_wrap() {
+        let record = palette_record(&[0x001], 5, 100, &[&[1.0, 2.0, 3.0, 4.0, 5.0]]);
+        let mut animation =
+            SraAnimation::load(multi_record_container(&[record]), 1).expect("one clip");
+        animation.clips[0].events = parse_events(&event_list_bytes(), 0, 0);
+        let keys = |prev, cur, policy| -> Vec<u64> {
+            animation.events_crossed(0, prev, cur, policy).iter().map(|e| e.time).collect()
+        };
+        assert_eq!(keys(None, 0, PlaybackLoop::Loop), [0], "the start fires time 0");
+        assert_eq!(keys(Some(0), 299, PlaybackLoop::Loop), Vec::<u64>::new());
+        assert_eq!(keys(Some(299), 300, PlaybackLoop::Loop), [300], "prev < t <= cur");
+        assert_eq!(keys(Some(300), 350, PlaybackLoop::Loop), Vec::<u64>::new());
+        assert_eq!(keys(Some(450), 520, PlaybackLoop::Loop), [0], "the wrap fires time 0");
+        assert_eq!(keys(Some(450), 520, PlaybackLoop::Once), Vec::<u64>::new());
     }
 
     #[test]

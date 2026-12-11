@@ -2834,6 +2834,7 @@ impl PlayApp {
                 actor: facing.player,
                 yaw_binary: facing.yaw_binary,
                 animation: facing.animation,
+                events: Vec::new(),
             });
         }
         poses

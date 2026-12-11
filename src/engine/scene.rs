@@ -276,6 +276,9 @@ pub struct ActorPose {
     pub actor: LiveId,
     pub yaw_binary: f32,
     pub animation: Option<Vec<crate::pose::SlotPose>>,
+    /// Animation events the actor's clip crossed this frame (sound cues and
+    /// other keyed effects; nothing consumes them yet).
+    pub events: Vec<crate::sra::AnimEvent>,
 }
 
 /// Static scene assets plus the memoized object-model cache.
@@ -511,6 +514,7 @@ impl SceneAssets {
                 actor: facing.player,
                 yaw_binary: facing.yaw_binary,
                 animation: facing.animation,
+                events: Vec::new(),
             })
             .into_iter()
             .collect();
@@ -929,6 +933,7 @@ mod tests {
                 actor: player,
                 yaw_binary: 1024.0,
                 animation: None,
+                events: Vec::new(),
             }],
         );
         assert_eq!(posed, rest, "no resolver means the rest mesh");
