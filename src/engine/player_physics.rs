@@ -125,6 +125,53 @@ pub fn ground_forward_per_tick(magnitude: i64) -> i64 {
     (gait_speed(gait, magnitude) * TIME_MULT_PER_TICK * gait.forward) >> 24
 }
 
+/// Binary angle (`4096` per turn, engine convention: `0` is `+X`, `1024` is
+/// `+Y`) of a keyboard direction `[right, forward]`.
+pub fn direction_angle(direction: [i32; 2]) -> Option<i64> {
+    Some(match direction {
+        [1, 0] => 0,
+        [1, 1] => 512,
+        [0, 1] => 1024,
+        [-1, 1] => 1536,
+        [-1, 0] => 2048,
+        [-1, -1] => 2560,
+        [0, -1] => 3072,
+        [1, -1] => 3584,
+        _ => return None,
+    })
+}
+
+/// Signed shortest difference `to - from` in `-2047..=2048`.
+pub fn angle_diff(from: i64, to: i64) -> i64 {
+    let d = (to - from) & 0xfff;
+    if d < 0x801 { d } else { d - 0x1000 }
+}
+
+/// The move state's turn per tick toward a difference: `0x70` per frame, or
+/// `|diff * t >> 12| / 4 + 0x70` once that exceeds `0x300`, scaled by `t`.
+pub fn turn_step(diff: i64) -> i64 {
+    let scaled = (diff.abs() * TIME_MULT_PER_TICK) >> 12;
+    let rate = if scaled < 0x301 { 0x70 } else { scaled / 4 + 0x70 };
+    (rate * TIME_MULT_PER_TICK) >> 12
+}
+
+/// Turn `from` toward `to` by at most `step`; land on `to` when closer.
+pub fn approach(from: i64, to: i64, step: i64) -> i64 {
+    let diff = angle_diff(from, to);
+    if diff == 0 || diff.abs() < step {
+        return to & 0xfff;
+    }
+    (from + step * diff.signum()) & 0xfff
+}
+
+/// One tick of constant `speed` (units per 1/30 s frame) along a binary
+/// angle, rounded to whole world units.
+pub fn step_along(speed: i64, angle: i64) -> [i32; 2] {
+    let per_tick = integrate(speed, 0).0 as f64;
+    let radians = angle as f64 * std::f64::consts::TAU / 4096.0;
+    [(per_tick * radians.cos()).round() as i32, (per_tick * radians.sin()).round() as i32]
+}
+
 /// `value * mult >> shift` with C truncation toward zero.
 fn scale(value: i64, mult: i64, shift: u32) -> i64 {
     (value * mult) / (1i64 << shift)
@@ -137,16 +184,6 @@ pub fn integrate(velocity: i64, acceleration: i64) -> (i64, i64) {
     let delta = scale(step, TIME_MULT_PER_TICK, 13) + scale(velocity, TIME_MULT_PER_TICK, 12);
     let velocity = (velocity + step).clamp(-MAX_SPEED, MAX_SPEED);
     (delta, velocity)
-}
-
-/// Horizontal displacement of one tick at a constant `speed` (no acceleration)
-/// along an input direction `[right, forward]` in `-1..=1`. A diagonal is
-/// scaled by `181 / 256` (about `1 / sqrt 2`) so the speed is the same.
-pub fn horizontal_step(speed: i64, direction: [i32; 2]) -> [i32; 2] {
-    let per_tick = integrate(speed, 0).0;
-    let diagonal = direction[0] != 0 && direction[1] != 0;
-    let factor = if diagonal { 181 } else { 256 };
-    direction.map(|axis| (i64::from(axis) * per_tick * factor / 256) as i32)
 }
 
 #[cfg(test)]
@@ -207,9 +244,22 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_steps_keep_the_speed_on_diagonals() {
-        assert_eq!(horizontal_step(RUNNING_JUMP_FORWARD, [0, 1]), [0, 41]);
-        assert_eq!(horizontal_step(AIR_CONTROL_FORWARD, [-1, 0]), [-20, 0]);
-        assert_eq!(horizontal_step(AIR_CONTROL_FORWARD, [1, 1]), [14, 14]);
+    fn turning_follows_the_move_state_rate() {
+        assert_eq!(turn_step(100), 56, "0x70 per frame, half per tick");
+        assert_eq!(turn_step(2048), (((1024 / 4) + 0x70) * 0x800) >> 12, "large turns are faster");
+        assert_eq!(angle_diff(4000, 100), 196, "the wrap takes the short way");
+        assert_eq!(approach(1024, 0, 56), 968);
+        assert_eq!(approach(30, 0, 56), 0, "lands on the target");
+        assert_eq!(approach(10, 4090, 56), 4090);
+        assert_eq!(step_along(60, 1024), [0, 30]);
+        assert_eq!(step_along(60, 512), [21, 21]);
+        assert_eq!(direction_angle([-1, 1]), Some(1536));
+    }
+
+    #[test]
+    fn jump_speeds_step_along_the_facing() {
+        assert_eq!(step_along(RUNNING_JUMP_FORWARD, 1024), [0, 41]);
+        assert_eq!(step_along(AIR_CONTROL_FORWARD, 2048), [-20, 0]);
+        assert_eq!(step_along(AIR_CONTROL_FORWARD, 512), [14, 14]);
     }
 }
