@@ -277,6 +277,12 @@ impl InteractionLayer {
         &self.schedule
     }
 
+    /// The room collision changed (the realm morph rebuilt it): the cached
+    /// door overlay must be recombined before the next sweep.
+    pub fn room_changed(&mut self) {
+        self.dirty = true;
+    }
+
     /// Release per-unit state on a world swap. The base is replaced by the
     /// caller once the new unit's placements are known.
     pub fn enter_unit(&mut self) {

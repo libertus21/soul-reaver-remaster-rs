@@ -522,6 +522,99 @@ fn room_triangles(data: &[u8]) -> Result<RoomTriangles, LevelError> {
     Ok(triangles)
 }
 
+/// Room record `+0x3C`: data-base-relative offset of the spectral morph list
+/// (`0` = none). See `docs/notes/realm-morph.md`.
+const ROOM_MORPH_LIST: usize = 0x3C;
+/// Room record `+0x40`: one spectral `rgb15` per room vertex (`0` = none).
+const ROOM_MORPH_COLORS: usize = 0x40;
+/// `(dx, dy, dz, vertex, hx, hy, hz)`, seven `i16`; a negative vertex ends it.
+const MORPH_RECORD_STRIDE: usize = 14;
+/// Vertex `+6`: the material `rgb15` the morph colour blend starts from.
+const VERTEX_RGB15: usize = 6;
+/// Level header bytes: material and spectral back colour (`r, g, b, pad`),
+/// then `u16` far/near fog pairs for material and spectral.
+const LEVEL_BACK_COLOR: usize = 0x3C;
+const LEVEL_SPECTRAL_BACK_COLOR: usize = 0x40;
+const LEVEL_FOG: usize = 0x44;
+const LEVEL_SPECTRAL_FOG: usize = 0x48;
+
+/// One authored spectral morph record: room vertex `vertex` sits at `home` in
+/// the material realm and at `home + delta` in the spectral realm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MorphVertex {
+    pub vertex: u16,
+    pub delta: [i16; 3],
+    pub home: [i16; 3],
+}
+
+/// Everything a unit authors for the material/spectral shift. Empty lists mean
+/// the unit does not morph; the level colours and fog are always read.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RoomMorph {
+    pub vertices: Vec<MorphVertex>,
+    /// Vertex `+6` `rgb15`, one per room vertex (empty when `+0x40` is absent).
+    pub material_colors: Vec<u16>,
+    /// Room `+0x40` `rgb15`, one per room vertex (empty when absent).
+    pub spectral_colors: Vec<u16>,
+    pub back_color: [u8; 3],
+    pub spectral_back_color: [u8; 3],
+    /// `[far, near]`.
+    pub fog: [u16; 2],
+    pub spectral_fog: [u16; 2],
+}
+
+/// Read the morph list, the per-vertex colours and the level's realm colours.
+/// A record naming a vertex outside the room, or a list that runs off the data
+/// region without its terminator, is an error, never clamped.
+fn room_morph(data: &[u8]) -> Result<RoomMorph, LevelError> {
+    let rgb = |at: usize| [0, 1, 2].map(|i| data.get(at + i).copied().unwrap_or(0));
+    let fog = |at: usize| [0, 2].map(|i| read_u16(data, at + i).unwrap_or(0));
+    let mut morph = RoomMorph {
+        back_color: rgb(LEVEL_BACK_COLOR),
+        spectral_back_color: rgb(LEVEL_SPECTRAL_BACK_COLOR),
+        fog: fog(LEVEL_FOG),
+        spectral_fog: fog(LEVEL_SPECTRAL_FOG),
+        ..RoomMorph::default()
+    };
+    let room = read_u32(data, 4 * SLOT_ROOM_RECORD).unwrap_or(0) as usize;
+    if room == 0 {
+        return Ok(morph);
+    }
+    let field = |at| read_u32(data, room + at).unwrap_or(0);
+    let vertices = field(ROOM_VERTEX_COUNT);
+    let (vertex_start, _) =
+        array_range(data.len(), field(ROOM_VERTEX_OFFSET), vertices, VERTEX_STRIDE)
+            .ok_or(LevelError::GeometryArrayOutOfRange)?;
+    let mut at = field(ROOM_MORPH_LIST) as usize;
+    while at != 0 {
+        let word = |i: usize| read_i16(data, at + 2 * i).ok_or(LevelError::GeometryArrayOutOfRange);
+        let vertex = word(3)?;
+        if vertex < 0 {
+            break;
+        }
+        if vertex as u32 >= vertices {
+            return Err(LevelError::GeometryArrayOutOfRange);
+        }
+        morph.vertices.push(MorphVertex {
+            vertex: vertex as u16,
+            delta: [word(0)?, word(1)?, word(2)?],
+            home: [word(4)?, word(5)?, word(6)?],
+        });
+        at += MORPH_RECORD_STRIDE;
+    }
+    let colors = field(ROOM_MORPH_COLORS);
+    if colors != 0 {
+        let (start, end) = array_range(data.len(), colors, vertices, 2)
+            .ok_or(LevelError::GeometryArrayOutOfRange)?;
+        morph.spectral_colors =
+            (start..end).step_by(2).filter_map(|at| read_u16(data, at)).collect();
+        morph.material_colors = (0..vertices as usize)
+            .filter_map(|i| read_u16(data, vertex_start + i * VERTEX_STRIDE + VERTEX_RGB15))
+            .collect();
+    }
+    Ok(morph)
+}
+
 /// CPU mesh behind header slot `0x00`: the same record and bounds rule as
 /// [`geometry_report`], with positions widened 1:1 to `f32` and every face
 /// index range-checked instead of counted.
@@ -1055,12 +1148,13 @@ pub fn read_entry_objects(
 pub fn read_entry_world(
     path: &Path,
     index: usize,
-) -> Result<(String, ObjectReport, RoomTriangles), LevelError> {
+) -> Result<(String, ObjectReport, RoomTriangles, RoomMorph), LevelError> {
     let (unit, bytes) = entry_unit(path, index)?;
     let data = &bytes[unit.structure.data_base..];
     let objects = object_report(data)?;
     let triangles = room_triangles(data)?;
-    Ok((unit.name, objects, triangles))
+    let morph = room_morph(data)?;
+    Ok((unit.name, objects, triangles, morph))
 }
 
 /// `--level-objects --bigfile ... --group ...`: one object report per matching
@@ -2510,7 +2604,9 @@ mod tests {
     /// unit name stays in the last six bytes behind header word `0x26`.
     fn geometry_pcm(vertices: &[[i16; 3]], faces: &[[u16; 3]]) -> Vec<u8> {
         let room = 16usize;
-        let face_at = room + 0x3C;
+        // The record's real fields run to `+0x54`; `+0x3C/+0x40` (morph lists)
+        // stay zero so the unit authors no morph.
+        let face_at = room + 0x54;
         let vertex_at = face_at + faces.len() * FACE_STRIDE;
         let len = (vertex_at + vertices.len() * VERTEX_STRIDE + 6).max(0xA6);
         let name_at = len - 6;
@@ -2565,7 +2661,7 @@ mod tests {
         let at = base + room + ROOM_TEXTURE_END;
         bytes[at..at + 4].copy_from_slice(&end.to_le_bytes());
         for (index, &offset) in offsets.iter().enumerate() {
-            let face = base + room + 0x3C + index * FACE_STRIDE + FACE_TEXTURE_OFFSET;
+            let face = base + room + 0x54 + index * FACE_STRIDE + FACE_TEXTURE_OFFSET;
             bytes[face..face + 2].copy_from_slice(&offset.to_le_bytes());
         }
         bytes
@@ -2695,6 +2791,69 @@ mod tests {
         assert_eq!(rooms[1].triangles.faces, vec![[0, 1, 2]]);
     }
 
+    /// Data region with a level header, one room record, three vertices, a
+    /// two-record morph list and a spectral colour list.
+    fn morph_data(list: &[[i16; 7]], colors: bool) -> Vec<u8> {
+        let mut data = vec![0u8; 0x200];
+        data[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+        data[0x3C..0x3F].copy_from_slice(&[0x11, 0x22, 0x33]);
+        data[0x40..0x43].copy_from_slice(&[0x04, 0x30, 0x50]);
+        for (at, value) in [(0x44, 12000u16), (0x46, 9000), (0x48, 4000), (0x4A, 1000)] {
+            data[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        let room = 0x80;
+        let put = |data: &mut Vec<u8>, at: usize, value: u32| {
+            data[at..at + 4].copy_from_slice(&value.to_le_bytes())
+        };
+        put(&mut data, room + ROOM_VERTEX_COUNT, 3);
+        put(&mut data, room + ROOM_VERTEX_OFFSET, 0x100);
+        put(&mut data, room + ROOM_MORPH_LIST, 0x140);
+        put(&mut data, room + ROOM_MORPH_COLORS, if colors { 0x1C0 } else { 0 });
+        for vertex in 0..3usize {
+            let at = 0x100 + vertex * VERTEX_STRIDE + VERTEX_RGB15;
+            data[at..at + 2].copy_from_slice(&(0x0C63u16 + vertex as u16).to_le_bytes());
+            let at = 0x1C0 + 2 * vertex;
+            data[at..at + 2].copy_from_slice(&(0x2841u16 + vertex as u16).to_le_bytes());
+        }
+        for (index, record) in list.iter().chain([[0, 0, 0, -1, 0, 0, 0]].iter()).enumerate() {
+            for (word, value) in record.iter().enumerate() {
+                let at = 0x140 + index * MORPH_RECORD_STRIDE + 2 * word;
+                data[at..at + 2].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        data
+    }
+
+    #[test]
+    fn room_morph_reads_records_colours_back_colours_and_fog() {
+        let data = morph_data(&[[-50, 60, 0, 0, 100, -200, 300], [7, 11, 13, 2, 1, 2, 3]], true);
+        let morph = room_morph(&data).expect("the synthetic morph must parse");
+        assert_eq!(
+            morph.vertices,
+            vec![
+                MorphVertex { vertex: 0, delta: [-50, 60, 0], home: [100, -200, 300] },
+                MorphVertex { vertex: 2, delta: [7, 11, 13], home: [1, 2, 3] },
+            ]
+        );
+        assert_eq!(morph.material_colors, vec![0x0C63, 0x0C64, 0x0C65]);
+        assert_eq!(morph.spectral_colors, vec![0x2841, 0x2842, 0x2843]);
+        assert_eq!(morph.back_color, [0x11, 0x22, 0x33]);
+        assert_eq!(morph.spectral_back_color, [0x04, 0x30, 0x50]);
+        assert_eq!(morph.fog, [12000, 9000]);
+        assert_eq!(morph.spectral_fog, [4000, 1000]);
+    }
+
+    #[test]
+    fn room_morph_without_lists_is_empty_and_a_stray_vertex_is_an_error() {
+        let mut data = morph_data(&[], false);
+        let morph = room_morph(&data).expect("an empty list must parse");
+        assert!(morph.vertices.is_empty() && morph.spectral_colors.is_empty());
+        data[0x80 + ROOM_MORPH_LIST..0x80 + ROOM_MORPH_LIST + 4].fill(0);
+        assert!(room_morph(&data).expect("a null list must parse").vertices.is_empty());
+        let stray = morph_data(&[[1, 1, 1, 3, 0, 0, 0]], false);
+        assert!(matches!(room_morph(&stray), Err(LevelError::GeometryArrayOutOfRange)));
+    }
+
     #[test]
     fn entry_world_reads_objects_and_integer_triangles_from_one_entry() {
         let tmp = tempfile::tempdir().expect("tempdir must succeed");
@@ -2704,8 +2863,9 @@ mod tests {
         std::fs::write(&path, archive(&[named_geometry_pcm("under1", &vertices, &faces)]))
             .expect("synthetic archive must be writable");
 
-        let (name, report, triangles) = read_entry_world(&path, 0).expect("must read");
+        let (name, report, triangles, morph) = read_entry_world(&path, 0).expect("must read");
         assert_eq!(name, "under1");
+        assert!(morph.vertices.is_empty(), "the synthetic unit authors no morph list");
         assert_eq!(report.count, 0, "the synthetic unit places no objects");
         assert_eq!(triangles.vertices, vec![[-3, 4, 5], [7, -8, 9], [0, 1, 2]]);
         assert_eq!(triangles.faces, vec![[0, 1, 2]]);

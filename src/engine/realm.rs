@@ -1,0 +1,322 @@
+//! Material/spectral plane shift: the original morph step, reproduced 1:1.
+//!
+//! The behaviour is read from the remaster binary and the level files; the
+//! evidence, the constants and what stays UNKNOWN are in
+//! `docs/notes/realm-morph.md`. The state is the original pair of globals:
+//!
+//! - `morph_time`, `0..=1000`. `1000` means "settled"; the frame coordinator only
+//!   runs the morph step while it is below `1000` (or an instant shift is
+//!   pending).
+//! - `morph_type`, the realm the **current** morph started from (`0` material,
+//!   `1` spectral). It flips only when a morph completes, so while settled it is
+//!   the realm on screen.
+//!
+//! Every formula below keeps the binary's integer and `f32` arithmetic,
+//! including truncation, so the same timeline yields the same vertex positions.
+
+use crate::level::MorphVertex;
+
+/// Morph time of a settled realm.
+pub const MORPH_DONE: i16 = 1000;
+/// Fixed-point one (`0x1000`) used by every blend.
+pub const ONE: i32 = 0x1000;
+/// The original `timeMult` of one `1/30 s` frame.
+pub const FRAME_TIME_MULT: u32 = 0x1000;
+/// `timeMult` of one engine tick (`1/60 s`): half a `1/30 s` frame.
+pub const TICK_TIME_MULT: u32 =
+    FRAME_TIME_MULT * 30 / crate::engine::clock::TICK_HZ;
+/// The step divides `timeMult * 1000` by this, so a full morph takes 50 frames
+/// of `1/30 s` (1.667 s), i.e. 100 engine ticks.
+const MORPH_RATE_DIVISOR: u32 = 0x32000;
+
+/// One of the two planes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plane {
+    Material,
+    Spectral,
+}
+
+/// The realm state: the morph globals plus the player's own plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Realm {
+    morph_time: i16,
+    morph_type: u16,
+    player: Plane,
+    instant: bool,
+}
+
+impl Default for Realm {
+    /// A fresh game is settled in the material realm.
+    fn default() -> Self {
+        Self { morph_time: MORPH_DONE, morph_type: 0, player: Plane::Material, instant: false }
+    }
+}
+
+impl Realm {
+    pub fn morph_time(&self) -> i16 {
+        self.morph_time
+    }
+
+    pub fn morph_type(&self) -> u16 {
+        self.morph_type
+    }
+
+    /// The player's own plane: it flips on the shift request, before the world
+    /// has finished morphing.
+    pub fn player_plane(&self) -> Plane {
+        self.player
+    }
+
+    /// The plane the world is settled in, or `None` mid-morph.
+    pub fn settled(&self) -> Option<Plane> {
+        (self.morph_time == MORPH_DONE)
+            .then_some(if self.morph_type == 0 { Plane::Material } else { Plane::Spectral })
+    }
+
+    /// Ask for the next morph to complete in one step (the original's
+    /// instant-shift message, used by scripted shifts).
+    pub fn set_instant(&mut self) {
+        self.instant = true;
+    }
+
+    /// The player's shift request.
+    ///
+    /// From material the player always shifts to spectral. From spectral the
+    /// original also requires full spectral health; health is not modelled in
+    /// this engine, so that gate is treated as met (see the note). The world
+    /// morph restarts only when `morph_type` still names the player's old plane,
+    /// exactly as in the original, so a second press mid-morph flips the player
+    /// plane without restarting the world.
+    pub fn request_shift(&mut self) {
+        match self.player {
+            Plane::Material => {
+                self.player = Plane::Spectral;
+                if self.morph_type == 0 {
+                    self.toggle();
+                }
+            }
+            Plane::Spectral => {
+                self.player = Plane::Material;
+                if self.morph_type != 0 {
+                    self.toggle();
+                }
+            }
+        }
+    }
+
+    /// Start a morph: the timer restarts unless the shift is instant.
+    fn toggle(&mut self) {
+        if !self.instant {
+            self.morph_time = 0;
+        }
+    }
+
+    /// Whether the frame coordinator runs the morph step this frame.
+    pub fn wants_step(&self) -> bool {
+        self.instant || self.morph_time < MORPH_DONE
+    }
+
+    /// One morph step for `time_mult` (`0x1000` per `1/30 s`). Returns `true`
+    /// when the step ran, i.e. the world geometry must be re-evaluated.
+    pub fn step(&mut self, time_mult: u32) -> bool {
+        if !self.wants_step() {
+            return false;
+        }
+        let advance = (time_mult.wrapping_mul(1000) / MORPH_RATE_DIVISOR) as i16;
+        self.morph_time = self.morph_time.wrapping_add(advance);
+        if self.instant || self.morph_time > MORPH_DONE {
+            self.morph_time = MORPH_DONE;
+        }
+        if self.morph_time == MORPH_DONE {
+            self.morph_type ^= 1;
+            self.instant = false;
+        }
+        true
+    }
+
+    /// The `0..=0x1000` spectral weight applied to every morph vertex and colour.
+    ///
+    /// Mid-morph it is the original cubic ease-in/ease-out of `morph_time`,
+    /// reversed when the morph returns to material; settled it is `0` or `0x1000`.
+    pub fn vertex_weight(&self) -> i32 {
+        if self.morph_time == MORPH_DONE {
+            return if self.morph_type == 1 { ONE } else { 0 };
+        }
+        let time = f32::from(self.morph_time);
+        let eased = if time > 500.0 {
+            let k = ((1000.0 - time) + (1000.0 - time)) as i32;
+            1000 - k * k * k / 2_000_000
+        } else {
+            let k = (time + time) as i32;
+            k * k * k / 2_000_000
+        };
+        let eased = eased as f32;
+        if self.morph_type == 0 {
+            (eased * 4096.0 / 1000.0) as i32
+        } else {
+            ((1000.0 - eased) * 4096.0 / 1000.0) as i32
+        }
+    }
+
+    /// Linear `0..=0x1000` weight of the **material** side, used by the fog.
+    fn material_weight(&self) -> i32 {
+        if self.morph_time == MORPH_DONE {
+            return if self.morph_type == 0 { ONE } else { 0 };
+        }
+        let linear = (i32::from(self.morph_time) << 12) / 1000;
+        if self.morph_type == 0 { ONE - linear } else { linear }
+    }
+
+    /// Fog `[far, near]`: linear blend from spectral towards material.
+    pub fn fog(&self, material: [u16; 2], spectral: [u16; 2]) -> [u16; 2] {
+        let weight = self.material_weight();
+        [0, 1].map(|i| {
+            let span = (i32::from(material[i]) - i32::from(spectral[i])) * weight;
+            (span / ONE + i32::from(spectral[i])) as u16
+        })
+    }
+
+    /// Background colour: the original two-term fixed-point blend.
+    pub fn back_color(&self, material: [u8; 3], spectral: [u8; 3]) -> [u8; 3] {
+        if self.morph_time == MORPH_DONE {
+            return if self.morph_type == 1 { spectral } else { material };
+        }
+        let mut weight = (i32::from(self.morph_time) << 12) / 1000;
+        if self.morph_type == 1 {
+            weight = ONE - weight;
+        }
+        [0, 1, 2].map(|i| {
+            (((i32::from(spectral[i]) * weight) >> 12)
+                + ((i32::from(material[i]) * (ONE - weight)) >> 12)) as u8
+        })
+    }
+}
+
+/// Morphed position of one record at `weight`: `home + (delta * weight >> 12)`,
+/// with the original 16-bit wrap.
+pub fn morph_position(vertex: &MorphVertex, weight: i32) -> [i16; 3] {
+    [0, 1, 2].map(|i| {
+        (((i32::from(vertex.delta[i]) * weight) >> 12) as i16).wrapping_add(vertex.home[i])
+    })
+}
+
+/// Lit vertex colour at `weight`: the material `rgb15` scaled by the unit's
+/// light scale (`0x1000` = unscaled) blended towards the spectral `rgb15`.
+pub fn vertex_color(material: u16, spectral: u16, weight: i32, scale: i32) -> [u8; 3] {
+    let channel = |rgb15: u16, i: u32| i32::from((rgb15 >> (5 * i)) & 0x1F) << 3;
+    [0, 1, 2].map(|i| {
+        let base = (channel(material, i) * scale) >> 12;
+        ((((channel(spectral, i) - i32::from(base as i16)) * weight) >> 12) as u8)
+            .wrapping_add(base as u8)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(realm: &mut Realm, steps: usize, time_mult: u32) {
+        for _ in 0..steps {
+            realm.step(time_mult);
+        }
+    }
+
+    #[test]
+    fn a_fresh_realm_is_settled_material_and_never_steps() {
+        let mut realm = Realm::default();
+        assert_eq!(realm.settled(), Some(Plane::Material));
+        assert_eq!(realm.vertex_weight(), 0);
+        assert!(!realm.step(TICK_TIME_MULT));
+        assert_eq!(realm, Realm::default());
+    }
+
+    #[test]
+    fn a_shift_takes_fifty_original_frames_or_one_hundred_ticks() {
+        assert_eq!(TICK_TIME_MULT, 0x800);
+        let mut frames = Realm::default();
+        frames.request_shift();
+        run(&mut frames, 49, FRAME_TIME_MULT);
+        assert_eq!(frames.morph_time(), 980, "+20 per 1/30 s frame");
+        assert_eq!(frames.settled(), None);
+        frames.step(FRAME_TIME_MULT);
+        assert_eq!(frames.settled(), Some(Plane::Spectral));
+
+        let mut ticks = Realm::default();
+        ticks.request_shift();
+        run(&mut ticks, 99, TICK_TIME_MULT);
+        assert_eq!(ticks.morph_time(), 990, "+10 per 1/60 s tick");
+        ticks.step(TICK_TIME_MULT);
+        assert_eq!(ticks.settled(), Some(Plane::Spectral));
+        assert_eq!(ticks.vertex_weight(), ONE);
+    }
+
+    #[test]
+    fn the_weight_follows_the_cubic_ease_in_both_directions() {
+        let mut realm = Realm::default();
+        realm.request_shift();
+        let expect = [(100, 16), (250, 253), (500, 2048), (750, 3842), (900, 4079)];
+        for (time, weight) in expect {
+            realm.morph_time = time;
+            assert_eq!(realm.vertex_weight(), weight, "to spectral at {time}");
+        }
+        realm.morph_time = 0;
+        run(&mut realm, 100, TICK_TIME_MULT);
+        realm.request_shift();
+        assert_eq!((realm.player_plane(), realm.morph_time()), (Plane::Material, 0));
+        assert_eq!(realm.vertex_weight(), ONE, "the return starts fully spectral");
+        realm.morph_time = 250;
+        assert_eq!(realm.vertex_weight(), 3842, "the reversed ease");
+        run(&mut realm, 100, TICK_TIME_MULT);
+        assert_eq!((realm.settled(), realm.vertex_weight()), (Some(Plane::Material), 0));
+    }
+
+    #[test]
+    fn a_second_press_mid_morph_flips_only_the_player_plane() {
+        let mut realm = Realm::default();
+        realm.request_shift();
+        run(&mut realm, 10, TICK_TIME_MULT);
+        realm.request_shift();
+        assert_eq!(realm.player_plane(), Plane::Material);
+        assert_eq!(realm.morph_time(), 100, "the world morph is not restarted");
+    }
+
+    #[test]
+    fn an_instant_shift_settles_in_one_step() {
+        let mut realm = Realm::default();
+        realm.set_instant();
+        realm.request_shift();
+        assert!(realm.step(TICK_TIME_MULT));
+        assert_eq!(realm.settled(), Some(Plane::Spectral));
+        assert!(!realm.wants_step());
+    }
+
+    #[test]
+    fn positions_land_on_home_and_home_plus_delta() {
+        let vertex = MorphVertex { vertex: 0, delta: [-101, 141, 0], home: [1000, -2000, 3000] };
+        assert_eq!(morph_position(&vertex, 0), [1000, -2000, 3000]);
+        assert_eq!(morph_position(&vertex, ONE), [899, -1859, 3000]);
+        assert_eq!(morph_position(&vertex, 2048), [1000 - 51, -2000 + 70, 3000], "floor shift");
+    }
+
+    #[test]
+    fn fog_and_back_colour_blend_between_the_level_values() {
+        let mut realm = Realm::default();
+        let (material, spectral) = ([12000, 9000], [4000, 1000]);
+        assert_eq!(realm.fog(material, spectral), material);
+        realm.request_shift();
+        realm.morph_time = 500;
+        assert_eq!(realm.fog(material, spectral), [8000, 5000]);
+        assert_eq!(realm.back_color([0, 0, 0], [4, 0x30, 0x50]), [2, 0x18, 0x28]);
+        realm.morph_time = 1000;
+        realm.morph_type = 1;
+        assert_eq!(realm.fog(material, spectral), spectral);
+        assert_eq!(realm.back_color([0, 0, 0], [4, 0x30, 0x50]), [4, 0x30, 0x50]);
+    }
+
+    #[test]
+    fn vertex_colours_end_on_the_scaled_material_and_raw_spectral_values() {
+        assert_eq!(vertex_color(0x0C63, 0x2841, 0, ONE), [24, 24, 24]);
+        assert_eq!(vertex_color(0x0C63, 0x2841, ONE, ONE), [8, 16, 80]);
+        assert_eq!(vertex_color(0x0C63, 0x2841, 0, 2 * ONE), [48, 48, 48]);
+    }
+}

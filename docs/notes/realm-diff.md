@@ -1,5 +1,9 @@
 # realm-diff - a differential memory probe for the live realm state
 
+> **Superseded (2026-12-10):** the realm state was found statically in the
+> binary and the level files; see `docs/notes/realm-morph.md`. This note is
+> kept as the record of the probe and its controlled runs.
+
 **Status:** research note and a scratch probe. No engine change, no realm logic,
 no decoded offset, **no realm flag claimed**. A controlled run has now been
 performed and its result is recorded below: the realm change is clearly larger

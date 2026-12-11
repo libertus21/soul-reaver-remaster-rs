@@ -53,6 +53,7 @@ use crate::engine::interaction::{
     ActivateTarget, InteractOutcome, InteractTrigger, InteractionLayer,
 };
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
+use crate::engine::realm::{self, Realm, TICK_TIME_MULT};
 use crate::engine::synthetic_locomotion::{self, SyntheticPatrol};
 use crate::engine::tracker::{ObjectTracker, TrackerError};
 use crate::engine::world::World;
@@ -340,6 +341,9 @@ pub struct FrameState {
     ticks: u64,
     tick_index: u64,
     stage_trace: Vec<Stage>,
+    /// Material/spectral morph state. It moves room geometry (and therefore
+    /// positions) only after a `Shift` press, so it is not folded separately.
+    realm: Realm,
 }
 
 impl FrameState {
@@ -375,6 +379,7 @@ impl FrameState {
             ticks: 0,
             tick_index: 0,
             stage_trace: Vec::with_capacity(STAGE_ORDER.len()),
+            realm: Realm::default(),
         };
         state.bind_player();
         state
@@ -519,6 +524,35 @@ impl FrameState {
         self.player_moving = false;
         self.player_yaw = None;
         self.player_yaw_binary = None;
+        // A unit entered mid-morph or in the spectral realm takes the current
+        // realm immediately, as the original morphs a unit when it loads.
+        if self.realm.vertex_weight() != 0 {
+            self.apply_realm_geometry();
+        }
+    }
+
+    /// The material/spectral realm state.
+    pub fn realm(&self) -> &Realm {
+        &self.realm
+    }
+
+    /// Rebuild the room collision from the morphed vertex positions.
+    ///
+    /// The original morphs the terrain vertex list in place, so collision follows
+    /// the morph every frame. Units without a morph list keep their mesh.
+    fn apply_realm_geometry(&mut self) {
+        if self.world.morph.vertices.is_empty() {
+            return;
+        }
+        let weight = self.realm.vertex_weight();
+        let mut vertices = self.world.room.vertices.clone();
+        for record in &self.world.morph.vertices {
+            if let Some(vertex) = vertices.get_mut(usize::from(record.vertex)) {
+                *vertex = realm::morph_position(record, weight).map(i32::from);
+            }
+        }
+        self.world.collision = CollisionMesh::from_room_triangles(&vertices, &self.world.room.faces);
+        self.interaction.room_changed();
     }
 
     /// The player's facing yaw, produced by
@@ -909,9 +943,16 @@ impl FrameState {
         self.scratch = FrameScratch::default();
     }
 
-    /// Stage 3 - script/event unit execution. Documented no-op until the script
-    /// slice.
-    fn stage_script_units(&mut self) {}
+    /// Stage 3 - script/event unit execution.
+    ///
+    /// The original coordinator runs the realm morph step at the head of this
+    /// stage, immediately before the per-unit `Processing unit %s` pass, and only
+    /// while a morph is running. The unit scripts themselves are still a no-op.
+    fn stage_script_units(&mut self) {
+        if self.realm.step(TICK_TIME_MULT) {
+            self.apply_realm_geometry();
+        }
+    }
 
     /// Stage 4 - per-unit audio emitters. Documented no-op until the audio slice.
     fn stage_audio_emitters(&mut self) {}
@@ -999,6 +1040,12 @@ impl FrameState {
             return;
         };
         self.stats.direct_player_ticks = self.stats.direct_player_ticks.saturating_add(1);
+
+        // The shift request belongs to the player's input; the world morph it
+        // starts advances from the next tick's stage 3.
+        if self.current_input.is_pressed(InputButton::Shift) {
+            self.realm.request_shift();
+        }
 
         let [right, forward] = self.current_input.move_axis();
         let mut horizontal_delta = None;
@@ -1526,6 +1573,37 @@ mod tests {
         frame
             .run_tick(ObjectTick::step(index))
             .expect("the synthetic frame must tick");
+    }
+
+    #[test]
+    fn a_shift_press_morphs_the_room_collision_and_settles_in_one_hundred_ticks() {
+        use crate::engine::realm::Plane;
+        use crate::level::MorphVertex;
+        let mut world = world_with_raziel();
+        world.room.vertices = vec![[-500, -500, 0], [500, -500, 0], [0, 500, 0]];
+        world.room.faces = vec![[0, 1, 2]];
+        world.collision = CollisionMesh::from_room_triangles(&world.room.vertices, &world.room.faces);
+        world.morph.vertices =
+            vec![MorphVertex { vertex: 2, delta: [0, 0, -200], home: [0, 500, 0] }];
+        let material = world.collision.clone();
+        let mut frame = FrameState::new(world);
+
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 0);
+        assert_eq!(frame.realm().player_plane(), Plane::Spectral);
+        assert_eq!(frame.realm().morph_time(), 0, "the morph starts on the next stage 3");
+        assert_eq!(frame.world().collision, material);
+        for index in 1..100 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.realm().settled(), None);
+        tick(&mut frame, 100);
+        assert_eq!(frame.realm().settled(), Some(Plane::Spectral));
+        let spectral = CollisionMesh::from_room_triangles(
+            &[[-500, -500, 0], [500, -500, 0], [0, 500, -200]],
+            &[[0, 1, 2]],
+        );
+        assert_eq!(frame.world().collision, spectral);
     }
 
     #[test]

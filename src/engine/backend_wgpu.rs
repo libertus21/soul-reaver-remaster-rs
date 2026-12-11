@@ -100,6 +100,22 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
     }
 }
 
+/// The level back colour as a clear value. Clear values are linear, so an
+/// sRGB surface gets the byte colour decoded to keep the authored 8-bit value.
+fn clear_color(rgb: [u8; 3], format: wgpu::TextureFormat) -> wgpu::Color {
+    let channel = |byte: u8| {
+        let value = f64::from(byte) / 255.0;
+        if !format.is_srgb() {
+            value
+        } else if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    wgpu::Color { r: channel(rgb[0]), g: channel(rgb[1]), b: channel(rgb[2]), a: 1.0 }
+}
+
 fn material_bind_group(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -426,7 +442,7 @@ impl RenderBackend for WgpuBackend {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(clear_color(scene.background, self.config.format)),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -518,6 +534,7 @@ mod tests {
             ],
             meshes: vec![mesh(1), mesh(2)],
             material_pages: vec![None, Some(7)],
+            background: [0; 3],
         }
     }
 
