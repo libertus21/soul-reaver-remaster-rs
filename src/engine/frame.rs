@@ -47,20 +47,51 @@ use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::player_physics::{
-    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_DESCENT, GLIDE_FORWARD, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
+    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
+    HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GLIDE_FORWARD, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
     RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
     glide_turn_step, ground_forward_per_frame, step_along, turn_step,
 };
 
+/// Which jump the press started (`docs/notes/player-physics.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JumpKind {
+    Standing,
+    Running,
+    /// Crouch held: from the crouch state, or `moving` from the move state.
+    High { moving: bool },
+}
+
+impl JumpKind {
+    fn takeoff_ticks(self) -> u32 {
+        match self {
+            Self::Standing => STANDING_TAKEOFF_TICKS,
+            Self::Running => RUNNING_TAKEOFF_TICKS,
+            Self::High { moving: false } => HIGH_TAKEOFF_TICKS,
+            Self::High { moving: true } => MOVING_HIGH_TAKEOFF_TICKS,
+        }
+    }
+
+    /// `(vertical, forward, air control)` at take-off.
+    fn takeoff(self) -> (i64, i64, i64) {
+        match self {
+            Self::Standing => (JUMP_VELOCITY, 0, AIR_CONTROL_FORWARD),
+            Self::Running => (JUMP_VELOCITY, RUNNING_JUMP_FORWARD, 0),
+            Self::High { .. } => (HIGH_JUMP_VELOCITY, 0, HIGH_JUMP_AIR_CONTROL_FORWARD),
+        }
+    }
+}
+
 /// A jump in progress (`docs/notes/player-physics.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PlayerJump {
-    /// Crouching before take-off: ticks left, and whether it is the running
-    /// jump, along the binary `angle` Raziel faces.
-    Prepare { ticks: u32, running: bool, angle: i64 },
+    /// Crouching before take-off: ticks left and which jump, along the binary
+    /// `angle` Raziel faces.
+    Prepare { ticks: u32, kind: JumpKind, angle: i64 },
     /// Airborne: a constant horizontal speed (world units per 1/30 s frame)
-    /// along a binary `angle`. The standing jump steers with the stick.
-    Air { speed: i64, angle: i64, control: bool },
+    /// along a binary `angle`. `control` is the forward speed the stick sets
+    /// (the standing and the high jump), `0` for none.
+    Air { speed: i64, angle: i64, control: i64 },
     /// Gliding while the jump button is held: no gravity, a constant descent,
     /// forward along the facing, which turns toward `target`.
     Glide { target: i64 },
@@ -1106,7 +1137,9 @@ impl FrameState {
     /// ([`STANDING_TAKEOFF_TICKS`] standing, [`RUNNING_TAKEOFF_TICKS`] when
     /// moving), then take-off at [`JUMP_VELOCITY`]. The running jump flies
     /// forward at [`RUNNING_JUMP_FORWARD`]; the standing jump steers at
-    /// [`AIR_CONTROL_FORWARD`] while the stick is held. A held button and a
+    /// [`AIR_CONTROL_FORWARD`] while the stick is held. With `Crouch` held the
+    /// press is the high jump ([`HIGH_JUMP_VELOCITY`], steering at
+    /// [`HIGH_JUMP_AIR_CONTROL_FORWARD`]). A held button and a
     /// mid-air press do nothing; landing ends the jump.
     ///
     /// Vertical motion (`Z`) is resolved after the horizontal sweep, at the
@@ -1139,32 +1172,39 @@ impl FrameState {
         }
         // A press while grounded starts the crouch; take-off follows when the
         // crouch animation ends (`player_physics`).
-        let mut takeoff = false;
+        let mut takeoff = None;
         match self.player_jump {
             None if self.player_grounded
                 && self.current_input.is_pressed(InputButton::Jump) =>
             {
-                let running = self.player_moving;
-                let ticks = if running { RUNNING_TAKEOFF_TICKS } else { STANDING_TAKEOFF_TICKS };
+                let moving = self.player_moving;
+                let kind = if self.current_input.is_held(InputButton::Crouch) {
+                    JumpKind::High { moving }
+                } else if moving {
+                    JumpKind::Running
+                } else {
+                    JumpKind::Standing
+                };
+                let ticks = kind.takeoff_ticks();
                 let angle = self
                     .player_facing
                     .or_else(|| direction_angle(self.player_heading))
                     .unwrap_or(1024);
-                self.player_jump = Some(PlayerJump::Prepare { ticks, running, angle });
+                self.player_jump = Some(PlayerJump::Prepare { ticks, kind, angle });
             }
-            Some(PlayerJump::Prepare { ticks, running, angle }) => {
+            Some(PlayerJump::Prepare { ticks, kind, angle }) => {
                 if ticks > 1 {
-                    self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, running, angle });
+                    self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, kind, angle });
                 } else {
-                    takeoff = true;
-                    let speed = if running { RUNNING_JUMP_FORWARD } else { 0 };
-                    self.player_jump = Some(PlayerJump::Air { speed, angle, control: !running });
+                    let (vertical, speed, control) = kind.takeoff();
+                    takeoff = Some(vertical);
+                    self.player_jump = Some(PlayerJump::Air { speed, angle, control });
                 }
             }
-            Some(PlayerJump::Air { control: true, .. }) if axis_held => {
+            Some(PlayerJump::Air { control, .. }) if control != 0 && axis_held => {
+                // Physics mode 4: the facing snaps to the stick.
                 if let Some(angle) = direction_angle([right, forward]) {
-                    self.player_jump =
-                        Some(PlayerJump::Air { speed: AIR_CONTROL_FORWARD, angle, control: true });
+                    self.player_jump = Some(PlayerJump::Air { speed: control, angle, control });
                 }
             }
             Some(PlayerJump::Glide { target }) => {
@@ -1173,7 +1213,7 @@ impl FrameState {
                     self.player_jump = Some(PlayerJump::Air {
                         speed: 0,
                         angle: self.player_facing.unwrap_or(1024),
-                        control: false,
+                        control: 0,
                     });
                     self.player_vertical_velocity = 0;
                 } else {
@@ -1240,8 +1280,8 @@ impl FrameState {
             self.player_facing = self.player_yaw_binary.map(|yaw| (yaw.round() as i64) & 0xfff);
         }
 
-        if takeoff {
-            self.player_vertical_velocity = JUMP_VELOCITY;
+        if let Some(vertical) = takeoff {
+            self.player_vertical_velocity = vertical;
         }
 
         let Ok(position) = self.live.get(player).map(|object| object.position) else {
@@ -2632,6 +2672,47 @@ mod tests {
         assert!(peak > 0, "the jump must rise");
         assert_eq!(peak, 741, "the original standing jump peaks at 741 units");
         assert!(landed, "the jump must come back down");
+    }
+
+    #[test]
+    fn crouch_held_with_jump_is_the_higher_high_jump() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        let mut peak = 0;
+        for index in 1..200 {
+            tick(&mut frame, index);
+            let y = frame.player_position().expect("the player is bound")[2];
+            if index <= u64::from(crate::engine::player_physics::HIGH_TAKEOFF_TICKS) {
+                assert_eq!(y, 0, "the crouch-state crouch lasts 12 ticks");
+                continue;
+            }
+            peak = peak.max(y);
+            if frame.player_grounded() {
+                break;
+            }
+        }
+        assert!(frame.player_grounded(), "the high jump lands");
+        assert_eq!(peak, 1176, "the original high jump peaks at 1176 units");
+        assert_eq!(frame.player_position().expect("bound")[1], 0, "no forward speed");
+    }
+
+    #[test]
+    fn the_high_jump_steers_at_21_per_frame() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        for index in 1..=12 {
+            tick(&mut frame, index);
+        }
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        tick(&mut frame, 13);
+        let before = frame.player_position().expect("bound");
+        tick(&mut frame, 14);
+        let after = frame.player_position().expect("bound");
+        assert_eq!(after[0] - before[0], 10, "21 per frame is 10 per tick");
     }
 
     #[test]

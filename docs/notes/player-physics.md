@@ -32,7 +32,7 @@ The engine ticks at 60 Hz, so it uses `t = 0x800`. With gravity that gives
 | `256` | per-axis speed clamp | set when the player instance is created |
 | `154` | take-off vertical velocity | standing jump and running jump |
 | `83` | running-jump forward velocity | jump taken from the move state |
-| `195` / `21` | high-jump vertical / forward velocity | jump taken from a third entry mode (not reproduced) |
+| `195` / `21` | high-jump vertical velocity / in-air forward speed while the stick is held | the high jump (§5d) |
 | `40` / `21` | in-air forward speed while the stick is held | the standing jump's air-control mode (`40` after a standing jump) |
 
 Gliding (§5c) does not read the player data block: its speeds are constants in
@@ -198,6 +198,50 @@ is therefore the original's. Forward speed is `40` after a standing jump, or
   forward and lands.
 - The headless digests and the determinism hash are unchanged.
 
+## 5d. The high jump (CONFIRMED, clip-38 tail INFERRED)
+
+**Buttons.** The input pass turns each button edge into a message. The jump
+button sends `0x80000001` / `0x20000001` (press / release); the crouch button
+sends `0x80000008` / `0x20000008`.
+
+**Entry, two ways.** Both select jump mode `0x20` and enter the jump state.
+- **From the crouch state.** A crouch press enters the crouch state (through
+  the shared handler). A jump press there is the high jump: crouch clip `38`
+  with 1 interpolation frame. The crouch's own entry and exit clips are
+  excluded.
+- **From the move state.** A jump press while the crouch button is held is
+  the high jump: clip `26` with 1 interpolation frame. Without crouch it is the
+  running jump (mode 8).
+  - The move state ignores the crouch press itself, so Raziel keeps walking.
+
+**Take-off** comes on the crouch clip's done message, with:
+
+| Field | Value |
+|---|---|
+| gravity | `-16` |
+| side speed | `0` |
+| vertical speed | `195` |
+| forward speed | set to `0` after the `21` the setter writes |
+
+**In the air.** Physics mode 4 (as for the standing jump) applies while the
+stick is held: the facing snaps to the stick and the forward speed becomes
+`21` (the standing jump: `40`).
+
+**The fall** is the jump's. A press later in the air glides (§5c) as usual.
+
+| | Ticks to take-off | Clip and interpolation | Peak |
+|---|---|---|---|
+| crouch state | 12 | `38`: 5 keys at 100, end 500 (tail assumed 100), plus 1 interpolation frame | 1176 units |
+| move state | 6 | `26`: end 200, plus 1 interpolation frame | 1176 units |
+
+**In the engine.**
+- `InputButton::Crouch`: window key `C` (our binding), script name `crouch`.
+- `JumpKind::High { moving }`. Holding crouch on the ground does not stop
+  walking.
+- The crouch state itself (its clips, and standing up when the stick is
+  pushed) is not reproduced. The engine treats "crouch held and jump pressed
+  while standing" as the crouch-state high jump.
+
 ## 6. Not reproduced / UNKNOWN
 
 - **Ground speed and turning** are now the original's (§5, §5b). The
@@ -207,9 +251,9 @@ is therefore the original's. Forward speed is `40` after a standing jump, or
 - **Gliding extras.** The glide's opening-clip release delay, its animation,
   and wall hits during a glide (a message that ramps the speeds over 10
   frames) are not reproduced.
-- **Other jumps and moves.** The high jump (`195`/`21`, entered from a third
-  mode), wall grab, swimming, and the short hop (a two-thirds vertical
-  velocity in one branch) are not reproduced.
+- **Other jumps and moves.** Wall grab, swimming, the crouch state's own
+  animation, and the short hop (a two-thirds vertical velocity in one branch)
+  are not reproduced.
 - **Player height.** The collision height (48) and radius are still synthetic.
   The jump clears 741 units, so some fixtures' walls were raised.
 - **Message order.** Whether take-off lands on the 16th or the 17th tick

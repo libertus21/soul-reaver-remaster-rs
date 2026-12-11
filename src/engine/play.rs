@@ -170,6 +170,7 @@ fn parse_script_button(raw: &str) -> Option<InputButton> {
         "jump" => Some(InputButton::Jump),
         "action" => Some(InputButton::Action),
         "shift" => Some(InputButton::Shift),
+        "crouch" => Some(InputButton::Crouch),
         _ => None,
     }
 }
@@ -2070,7 +2071,8 @@ impl CameraKeys {
 /// Map a key to a player input button in the engine window.
 ///
 /// Player mode is `WASD` for the direct translation axes, `Space` for the
-/// jump edge and `Q` for the plane shift. The rules themselves are stage 9; this
+/// jump edge, `C` for crouch (held with `Space`: the high jump) and `Q` for the
+/// plane shift. `C` and `Q` are our bindings. The rules themselves are stage 9; this
 /// binding only queues the edge. `Q` is our binding, not the remaster's.
 fn player_button(key: &Key) -> Option<InputButton> {
     match key {
@@ -2080,6 +2082,7 @@ fn player_button(key: &Key) -> Option<InputButton> {
             "a" => Some(InputButton::Left),
             "d" => Some(InputButton::Right),
             "q" => Some(InputButton::Shift),
+            "c" => Some(InputButton::Crouch),
             _ => None,
         },
         Key::Named(NamedKey::Space) => Some(InputButton::Jump),
