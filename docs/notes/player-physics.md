@@ -35,10 +35,8 @@ The engine ticks at 60 Hz, so it uses `t = 0x800`. With gravity that gives
 | `195` / `21` | high-jump vertical / forward velocity | jump taken from a third entry mode (not reproduced) |
 | `40` / `21` | in-air forward speed while the stick is held | the standing jump's air-control mode (`40` after a standing jump) |
 
-The gliding states read further pairs from the player data block (the
-attribute block at instance `+0x40`, the same block that holds the held-object
-animation tables): a target vertical speed and an acceleration toward it. They
-are not reproduced.
+Gliding (§5c) does not read the player data block: its speeds are constants in
+the glide state itself.
 
 ## 3. The jump sequence (CONFIRMED, tick alignment INFERRED)
 
@@ -144,16 +142,73 @@ In the engine:
 - `--input-script "forward:20,right:20"` on `under1` ends at `416, 934`.
 - The headless digests are unchanged.
 
+## 5c. Gliding (CONFIRMED, entry timing INFERRED)
+
+**Entry.**
+- The fall state takes a jump-button **press** and enters the glide state. A
+  fall state is a ledge fall, or a jump once its vertical speed drops below
+  `-32`.
+- During the rising part of a jump the jump state does not handle the press.
+  It queues it, and the fall state then receives it.
+- A release queued the same way ends the glide at once, so a press made while
+  rising glides only if the button is still held when the fall begins.
+
+**Glide physics.** On entry, if Raziel is descending, the state sets:
+
+| Field | Value |
+|---|---|
+| vertical acceleration | `0` (no gravity) |
+| side speed | `0` |
+| forward speed | `52` per 1/30 s frame (26 per tick), along the facing |
+| vertical speed | `-24` per frame (-12 per tick), constant |
+
+The state also selects physics mode 8. While the stick is held, mode 8 turns
+the facing toward the stick at `0x60` per frame (`0x60 * t >> 12` = 48 per
+tick, with no large-turn boost). An exactly opposite target is nudged by one
+unit so that the turn picks a side. With no stick the facing keeps turning
+toward the last target.
+
+**Exit.**
+- **Release:** the jump button's release message returns to the fall state
+  with vertical acceleration `-16` (gravity), forward `0` and vertical speed
+  `0`. The release is deferred while the opening clip (`16`) is in its first
+  13 frames (not reproduced).
+- **Landing:** the floor-contact message hands over to the fall state, which
+  lands.
+
+**Animation.**
+- Entry plays clip `16`. When it ends, clip `18` loops.
+- Clips `43` / `44` lean right / left while the turn difference is non-zero.
+- The animation is not reproduced: the engine has no player clip switch yet.
+
+**Air control (standing jump).** Physics mode 4 sets the facing to the stick
+target directly; there is no turn rate. The engine's instant air-control turn
+is therefore the original's. Forward speed is `40` after a standing jump, or
+`21` in the high-jump mode.
+
+**In the engine.**
+- `PlayerJump::Glide`.
+- `collision::vertical_step_with` takes the acceleration, so the glide uses
+  `0`.
+- A press in the air is remembered (`player_glide_requested`) until the fall
+  state, and dropped on release.
+- Gliding test: 12 units down and 26 forward per tick. Releasing restores
+  gravity, with no forward speed.
+- `--input-script "jump:30,forward:1,jump:60"` on `under1` glides 1629 units
+  forward and lands.
+- The headless digests and the determinism hash are unchanged.
+
 ## 6. Not reproduced / UNKNOWN
 
 - **Ground speed and turning** are now the original's (§5, §5b). The
   keyframed root motion of the button gaits (§5) is not reproduced. A large
   reversal may enter a turn-around state in the original (not traced); the
   engine just turns while walking.
-- **Air turning.** Air control turns toward the stick at its own rate; the
-  engine takes the stick direction at once. That rate is UNKNOWN.
+- **Gliding extras.** The glide's opening-clip release delay, its animation,
+  and wall hits during a glide (a message that ramps the speeds over 10
+  frames) are not reproduced.
 - **Other jumps and moves.** The high jump (`195`/`21`, entered from a third
-  mode), gliding, wall grab, swimming, and the short hop (a two-thirds vertical
+  mode), wall grab, swimming, and the short hop (a two-thirds vertical
   velocity in one branch) are not reproduced.
 - **Player height.** The collision height (48) and radius are still synthetic.
   The jump clears 741 units, so some fixtures' walls were raised.

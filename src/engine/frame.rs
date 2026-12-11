@@ -47,9 +47,9 @@ use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::player_physics::{
-    AIR_CONTROL_FORWARD, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
+    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_DESCENT, GLIDE_FORWARD, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
     RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
-    ground_forward_per_frame, step_along, turn_step,
+    glide_turn_step, ground_forward_per_frame, step_along, turn_step,
 };
 
 /// A jump in progress (`docs/notes/player-physics.md`).
@@ -61,6 +61,9 @@ enum PlayerJump {
     /// Airborne: a constant horizontal speed (world units per 1/30 s frame)
     /// along a binary `angle`. The standing jump steers with the stick.
     Air { speed: i64, angle: i64, control: bool },
+    /// Gliding while the jump button is held: no gravity, a constant descent,
+    /// forward along the facing, which turns toward `target`.
+    Glide { target: i64 },
 }
 use crate::engine::determinism::{WorldEntry, WorldState, world_state_hash_with_interactions};
 use crate::engine::events::{EngineEvent, EventQueue};
@@ -333,6 +336,8 @@ pub struct FrameState {
     player_vertical_velocity: i64,
     /// The jump in progress, if any.
     player_jump: Option<PlayerJump>,
+    /// A jump press made in the air, waiting for the fall state to glide.
+    player_glide_requested: bool,
     /// The last non-zero move input `[right, forward]`.
     player_heading: [i32; 2],
     /// Raziel's facing, a binary angle (`player_physics` convention); `None`
@@ -394,6 +399,7 @@ impl FrameState {
             player: None,
             player_vertical_velocity: 0,
             player_jump: None,
+            player_glide_requested: false,
             player_heading: [0, 1],
             player_facing: None,
             player_grounded: false,
@@ -556,6 +562,7 @@ impl FrameState {
         self.view = CullView::default();
         self.player_vertical_velocity = 0;
         self.player_jump = None;
+        self.player_glide_requested = false;
         self.player_heading = [0, 1];
         self.player_facing = None;
         self.player_grounded = false;
@@ -1160,10 +1167,30 @@ impl FrameState {
                         Some(PlayerJump::Air { speed: AIR_CONTROL_FORWARD, angle, control: true });
                 }
             }
+            Some(PlayerJump::Glide { target }) => {
+                if !self.current_input.is_held(InputButton::Jump) {
+                    // Release: the fall state, no forward speed, gravity again.
+                    self.player_jump = Some(PlayerJump::Air {
+                        speed: 0,
+                        angle: self.player_facing.unwrap_or(1024),
+                        control: false,
+                    });
+                    self.player_vertical_velocity = 0;
+                } else {
+                    let target = direction_angle([right, forward]).unwrap_or(target);
+                    let facing = self.player_facing.unwrap_or(target);
+                    self.player_facing = Some(approach(facing, target, glide_turn_step()));
+                    self.player_jump = Some(PlayerJump::Glide { target });
+                }
+            }
             _ => {}
         }
+        self.update_glide_request();
         let planned = match self.player_jump {
             Some(PlayerJump::Prepare { .. }) => None,
+            Some(PlayerJump::Glide { .. }) => self
+                .player_facing
+                .map(|facing| step_along(GLIDE_FORWARD, facing)),
             Some(PlayerJump::Air { speed, angle, .. }) => {
                 Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
             }
@@ -1198,8 +1225,8 @@ impl FrameState {
             }
         }
         self.player_moving = matches!(horizontal_delta, Some([dx, dy]) if dx != 0 || dy != 0);
-        if self.player_jump.is_none() {
-            // On the ground the model faces Raziel's facing angle.
+        if matches!(self.player_jump, None | Some(PlayerJump::Glide { .. })) {
+            // On the ground and gliding the model faces Raziel's facing angle.
             if let Some(facing) = self.player_facing {
                 let yaw = facing as f32;
                 self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
@@ -1220,17 +1247,56 @@ impl FrameState {
         let Ok(position) = self.live.get(player).map(|object| object.position) else {
             return;
         };
-        let step = self
-            .world
-            .collision
-            .vertical_step(position, self.player_vertical_velocity);
+        let gliding = matches!(self.player_jump, Some(PlayerJump::Glide { .. }));
+        let acceleration = if gliding { 0 } else { GRAVITY };
+        let step = self.world.collision.vertical_step_with(
+            position,
+            self.player_vertical_velocity,
+            acceleration,
+        );
         self.player_vertical_velocity = step.velocity;
         self.player_grounded = step.grounded;
-        if step.grounded && matches!(self.player_jump, Some(PlayerJump::Air { .. })) {
+        if step.grounded
+            && matches!(self.player_jump, Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }))
+        {
             self.player_jump = None;
+        }
+        if step.grounded {
+            self.player_glide_requested = false;
         }
         if let Ok(object) = self.live.get_mut(player) {
             object.position[UP] = step.vertical;
+        }
+    }
+
+    /// The glide entry (`player-physics.md` §5c): a jump press in the air is
+    /// held until Raziel is in the fall state (falling off a ledge, or a jump
+    /// below [`FALL_STATE_BELOW`]) and descending; releasing first cancels it.
+    fn update_glide_request(&mut self) {
+        let airborne = !self.player_grounded;
+        let pressed = self.current_input.is_pressed(InputButton::Jump);
+        match self.player_jump {
+            None | Some(PlayerJump::Air { .. }) if airborne && pressed => {
+                self.player_glide_requested = true;
+            }
+            _ => {}
+        }
+        if !self.current_input.is_held(InputButton::Jump) {
+            self.player_glide_requested = false;
+        }
+        let velocity = self.player_vertical_velocity;
+        let falling = match self.player_jump {
+            None => airborne,
+            Some(PlayerJump::Air { .. }) => velocity < FALL_STATE_BELOW,
+            _ => false,
+        };
+        if self.player_glide_requested && falling && velocity < 0 {
+            self.player_glide_requested = false;
+            let facing = self.player_facing.or_else(|| direction_angle(self.player_heading));
+            let target = facing.unwrap_or(1024);
+            self.player_facing = Some(target);
+            self.player_jump = Some(PlayerJump::Glide { target });
+            self.player_vertical_velocity = GLIDE_DESCENT;
         }
     }
 
@@ -2566,6 +2632,69 @@ mod tests {
         assert!(peak > 0, "the jump must rise");
         assert_eq!(peak, 741, "the original standing jump peaks at 741 units");
         assert!(landed, "the jump must come back down");
+    }
+
+    #[test]
+    fn holding_jump_while_falling_glides_and_releasing_falls_again() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        assert!(frame.place_player([0, 0, 3000]), "the player is bound");
+        tick(&mut frame, 0);
+        assert!(!frame.player_grounded(), "the player starts falling");
+
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 1);
+        let start = frame.player_position().expect("the player is bound");
+        for index in 2..12 {
+            tick(&mut frame, index);
+        }
+        let glided = frame.player_position().expect("the player is bound");
+        assert_eq!(frame.player_vertical_velocity(), -24, "no gravity while gliding");
+        assert_eq!(glided[2] - start[2], -120, "a constant 12 units down per tick");
+        assert_eq!(glided[1] - start[1], 260, "52 per frame along the facing");
+
+        frame.queue_input(InputEvent::release(InputButton::Jump));
+        tick(&mut frame, 12);
+        tick(&mut frame, 13);
+        assert_eq!(
+            frame.player_vertical_velocity(),
+            -16,
+            "the release zeroes the descent and gravity is back (-8 per tick)"
+        );
+        let fell = frame.player_position().expect("the player is bound");
+        tick(&mut frame, 14);
+        assert_eq!(
+            frame.player_position().expect("the player is bound")[1],
+            fell[1],
+            "the fall after a glide has no forward speed"
+        );
+    }
+
+    #[test]
+    fn a_jump_press_on_the_way_up_glides_once_falling() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        let mut index = 1;
+        while frame.player_vertical_velocity() <= 0 {
+            tick(&mut frame, index);
+            index += 1;
+        }
+        // Rising: a second press is held until the fall state.
+        frame.queue_input(InputEvent::release(InputButton::Jump));
+        tick(&mut frame, index);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, index + 1);
+        assert!(frame.player_vertical_velocity() > 0, "still rising, no glide yet");
+        let mut glided = false;
+        for next in index + 2..index + 200 {
+            tick(&mut frame, next);
+            if frame.player_vertical_velocity() == -24 {
+                glided = true;
+                break;
+            }
+            assert!(!frame.player_grounded(), "the glide must start before landing");
+        }
+        assert!(glided, "the held press glides once the jump falls below -32");
     }
 
     #[test]
