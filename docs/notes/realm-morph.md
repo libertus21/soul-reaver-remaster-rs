@@ -1,0 +1,142 @@
+# realm-morph - the material/spectral plane shift
+
+**Status:** implemented (`src/engine/realm.rs`, reader in `src/level.rs`).
+Evidence class per claim: **CONFIRMED** (binary and real level bytes agree),
+**INFERRED** (one side only), **UNKNOWN**. Behaviour notes only: role names,
+file field offsets and constants. No addresses, no decompiled text, no game
+bytes. The Ghidra pass used the existing read-only `sr1.dll` project; its
+output stayed in scratch.
+
+## Why the realm-diff probe found no flag
+
+`docs/notes/realm-diff.md` looked for a realm bit in the placed records and in
+live memory. The answer is static: the shift is not a per-object flag but two
+16-bit globals of the morph module, read by the terrain, fog, background,
+instance and music code:
+
+- `morph_time`, `0..=1000`; `1000` means settled;
+- `morph_type`, the realm the **current** morph started from (`0` material,
+  `1` spectral). It flips only when a morph completes.
+
+The spectral geometry itself is authored in every unit, which is why no placed
+record names a realm.
+
+## 1. File data (CONFIRMED on all 89 units)
+
+The room record behind header slot `0x00` continues past the fields
+`docs/notes/level-geometry.md` decoded:
+
+| Room field | Meaning |
+|---|---|
+| `+0x3C` | data-base-relative offset of the **morph list**, `0` = none |
+| `+0x40` | offset of the **spectral colour list**, one `u16` `rgb15` per room vertex, `0` = none |
+
+A morph record is 14 bytes, seven `i16`: `dx, dy, dz, vertex, hx, hy, hz`. A
+negative `vertex` ends the list. Corpus check: 51 of 89 units morph, 11,386
+records; in **every** record `(hx, hy, hz)` equals the material position of the
+room vertex it names; no index is out of range, none repeats, all ascend.
+`UNDRCT25` carries null pointers. The spectral position is `home + delta`.
+
+The trailing vertex triple left UNKNOWN in `level-geometry.md` is now read in
+part: vertex `+6` is the material `rgb15` and the next three bytes are the lit
+`r, g, b` copy of it (each channel close to `channel << 3` in the sampled units).
+
+The level header holds the realm colours:
+
+| Level field | Meaning |
+|---|---|
+| `+0x3C` | material back colour `r, g, b, pad` |
+| `+0x40` | spectral back colour `r, g, b, pad` |
+| `+0x44` | material fog `u16 far, u16 near` |
+| `+0x48` | spectral fog `u16 far, u16 near` |
+| `+0x4C` | water fog `far, near` (not used here) |
+
+Sample: `cathy` units are black in material and `0, 0x28, 0x3C` in spectral.
+
+## 2. The morph step (CONFIRMED in the binary)
+
+The frame coordinator calls the morph continue routine **before** the per-unit
+`Processing unit %s` pass, and only when an instant shift is pending or
+`morph_time < 1000`. The engine runs it at the head of stage 3.
+
+1. `morph_time += (timeMult * 1000) / 0x32000` (unsigned), then clamp to `1000`
+   (or jump to `1000` when instant). `timeMult` is `0x1000` per `1/30 s`
+   frame (`frames << 12`, with `ms = frames * 1000 / 30`), so a shift lasts 50
+   frames = **1.667 s**; at the engine's 60 Hz it is `+10` per tick, 100 ticks.
+2. For every loaded unit with a morph list:
+   - **mid-morph**, `t = (float) morph_time`: cubic ease
+     `k = (int)(2t)`, `e = k^3 / 2000000` when `t <= 500.0`, otherwise
+     `k = (int)(2(1000 - t))`, `e = 1000 - k^3 / 2000000`. The weight is
+     `w = (int)(e * 4096.0 / 1000.0)` towards spectral, or
+     `w = (int)((1000.0 - e) * 4096.0 / 1000.0)` on the way back;
+     every record sets `vertex = home + (delta * w >> 12)` (16-bit);
+   - **final step** (`morph_time == 1000`): positions are set exactly
+     (`home + delta` or `home`), the face normal indices are swapped with the
+     room's `+0x4C` list, the BSP bounding spheres are swapped with their
+     spectral copies, and the vertex colours are set to the end colour.
+3. Fog per unit, linear: `m = (morph_time << 12) / 1000`, `m = 0x1000 - m`
+   when leaving material; `fog = spectral + (material - spectral) * m / 0x1000`.
+4. After the units, `morph_time == 1000` flips `morph_type`, clears the instant
+   flag and updates the instances' realm flags.
+
+Vertex colours use the same `w`: the start colour is
+`(rgb15 channel << 3) * light_scale >> 12` (`light_scale = 0x1000` unless the
+unit has time-of-day lighting) and the end colour is the spectral
+`rgb15 channel << 3`; `c = start + ((end - start) * w >> 12)`.
+
+The background colour is blended every frame by the render path with the GTE
+two-term blend: `w = (morph_time << 12) / 1000` (`0x1000 - w` when leaving
+spectral), `c = (spectral * w >> 12) + (material * (0x1000 - w) >> 12)`.
+Settled, it is simply the current realm's colour.
+
+The remaster's two hooks a modern renderer could have used (a per-frame morph
+amount and a screen effect) are **empty functions** in this build: the visible
+"distortion" is the geometry morph, the colour/fog blend and nothing else.
+
+## 3. Who starts a shift (CONFIRMED)
+
+The player's realm (material/spectral) and the spectral health are separate
+from the morph globals:
+
+- **to spectral**: allowed from material (unless a global lock bit is set);
+  the player realm becomes spectral and, if `morph_type == 0`, the morph starts
+  (`morph_time = 0` unless instant);
+- **to material**: allowed from spectral only with full spectral health
+  (`100000`) or the instant flag; if `morph_type != 0` the morph starts.
+
+Because `morph_type` flips only at the end, a second request mid-morph flips
+the player realm but does not restart the world; the engine keeps that.
+
+## 4. What the engine does
+
+| Piece | Where | Notes |
+|---|---|---|
+| Reader | `level::room_morph` via `read_entry_world` | errors on an out-of-room vertex or a list running off the data |
+| State and arithmetic | `engine::realm::Realm` | integer/`f32` steps as above; tests pin the curve, the 100-tick timeline and the colours |
+| Step | stage 3 | rebuilds the room collision from the morphed vertices every step, like the original's in-place vertex list |
+| Request | stage 9, `Shift` button (`Q` in player mode, `shift` in `--input-script`) | `Q` is this engine's binding, not the remaster's |
+| Render | `SceneAssets::apply_realm` | moves every render copy of a morphed vertex; the clear colour is the blended back colour |
+| Diagnostic | `realm ...` line after `--input-script` runs | player plane, world plane, `morph_time`, weight, fog, back colour |
+
+Measured on `cathy28` (322 morph records): `shift:1,forward:99` ends mid-morph
+at `morph_time=990`; `shift:1,forward:100` settles spectral with back colour
+`0,40,60`; a second shift 150 ticks later returns through `morph_time=250,
+weight=3842` (the reversed ease) and settles material after 100 more ticks.
+The documented digests do not change without a shift: `under1` 60 ticks
+`ede39c540a10ee39`, `cathy28` 60 ticks `3e8293c0e38afac1`.
+
+## 5. Not reproduced / UNKNOWN
+
+- **Health gate.** Spectral health is not modelled; the return to material is
+  always allowed. INFERRED deviation, documented in `Realm::request_shift`.
+- **Vertex colours and fog are computed, not drawn**: the engine renderer has
+  no per-vertex colour or fog term yet. How the remaster's own shader consumes
+  the lit colour is UNKNOWN.
+- **Normals and BSP spheres** are swapped by the original at the end of a
+  morph; this engine derives collision from triangles and does not use either.
+- **Instances**: the step also moves runtime instances whose intro carries a
+  spectral offset. Where that offset lives in the `0x4C` placed record is
+  UNKNOWN, so placed objects do not morph yet.
+- **VM objects, texture animations, music cross-fade and the shift sound** run
+  from the same module and are not reproduced.
+- **Group worlds** (`--group`) merge rooms and do not morph.

@@ -19,6 +19,7 @@ use crate::engine::class::RenderClass;
 use crate::engine::collision::CollisionMesh;
 use crate::engine::interaction;
 use crate::engine::live::{LiveArena, LiveId};
+use crate::engine::realm::{self, Realm};
 use crate::engine::world::World;
 use crate::level::{self, LevelError};
 use crate::object::{self, ModelResolver, ObjectError};
@@ -185,6 +186,8 @@ pub struct RenderScene {
     pub items: Vec<DrawItem>,
     pub meshes: Vec<MeshData>,
     pub material_pages: Vec<Option<u16>>,
+    /// Frame clear colour: the level's back colour blended by the realm.
+    pub background: [u8; 3],
 }
 
 impl RenderScene {
@@ -285,6 +288,9 @@ pub struct SceneAssets {
     spawn: Option<[f32; 3]>,
     resolver: Option<ModelResolver>,
     cache: BTreeMap<String, Option<SourceMesh>>,
+    /// Morph weight the room positions were last evaluated at (`None` = never).
+    realm_weight: Option<i32>,
+    background: [u8; 3],
 }
 
 impl SceneAssets {
@@ -323,6 +329,8 @@ impl SceneAssets {
                 spawn,
                 resolver: Some(resolver),
                 cache: BTreeMap::new(),
+                realm_weight: None,
+                background: [0; 3],
             },
             bank,
         ))
@@ -349,6 +357,7 @@ impl SceneAssets {
         self.transform = SceneTransform { center, scale };
         self.spawn = spawn;
         self.cache.clear();
+        self.realm_weight = None;
         if self.resolver.is_none() {
             self.resolver = Some(ModelResolver::load(path)?);
         }
@@ -357,6 +366,40 @@ impl SceneAssets {
 
     pub fn transform(&self) -> SceneTransform {
         self.transform
+    }
+
+    /// Move the room vertices to the realm's morph weight and take its back
+    /// colour.
+    ///
+    /// `world` must be the unit this room was loaded from. A textured room mesh
+    /// repeats each face's three vertices, so render vertex `k` is room vertex
+    /// `faces[k / 3][k % 3]`; an untextured one is the room vertex list itself.
+    /// Positions are only rewritten when the weight changes.
+    pub fn apply_realm(&mut self, world: &World, realm: &Realm) {
+        let morph = &world.morph;
+        self.background = realm.back_color(morph.back_color, morph.spectral_back_color);
+        let weight = realm.vertex_weight();
+        if morph.vertices.is_empty() || self.realm_weight == Some(weight) {
+            return;
+        }
+        self.realm_weight = Some(weight);
+        let room = &world.room;
+        let mut moved: Vec<Option<[i16; 3]>> = vec![None; room.vertices.len()];
+        for record in &morph.vertices {
+            if let Some(slot) = moved.get_mut(usize::from(record.vertex)) {
+                *slot = Some(realm::morph_position(record, weight));
+            }
+        }
+        let flat = self.level.positions.len() == room.vertices.len();
+        if !flat && self.level.positions.len() != room.faces.len() * 3 {
+            return;
+        }
+        for (index, position) in self.level.positions.iter_mut().enumerate() {
+            let source = if flat { index } else { room.faces[index / 3][index % 3] as usize };
+            if let Some(Some(point)) = moved.get(source) {
+                *position = point.map(f32::from);
+            }
+        }
     }
 
     /// Bone count of `name`'s archived model, when it resolves.
@@ -548,6 +591,7 @@ impl SceneAssets {
             items,
             meshes,
             material_pages,
+            background: self.background,
         }
     }
 
@@ -588,6 +632,8 @@ impl SceneAssets {
             spawn: None,
             resolver: None,
             cache,
+            realm_weight: None,
+            background: [0; 3],
         }
     }
 }
@@ -691,6 +737,33 @@ mod tests {
         live.spawn(object("raziel__player", [0, 0, 0]));
         live.spawn(object("monster_wallcr", [20, 0, 0]));
         live
+    }
+
+    #[test]
+    fn apply_realm_moves_every_render_copy_of_a_morphed_room_vertex() {
+        use crate::engine::realm::Realm;
+        use crate::level::MorphVertex;
+        let textured = SourceMesh {
+            positions: vec![[0.0; 3]; 6],
+            ..SourceMesh::default()
+        };
+        let mut assets = SceneAssets::for_test(textured, &[]);
+        let mut world = crate::engine::world::World::default();
+        world.room.vertices = vec![[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 0]];
+        world.room.faces = vec![[0, 1, 2], [1, 2, 3]];
+        world.morph.vertices = vec![MorphVertex { vertex: 2, delta: [0, 0, 7], home: [0, 10, 0] }];
+        world.morph.spectral_back_color = [4, 0x30, 0x50];
+        let mut realm = Realm::default();
+        assets.apply_realm(&world, &realm);
+        assert_eq!(assets.level.positions[2], [0.0, 10.0, 0.0], "material is the home position");
+        realm.set_instant();
+        realm.request_shift();
+        realm.step(crate::engine::realm::TICK_TIME_MULT);
+        assets.apply_realm(&world, &realm);
+        assert_eq!(assets.level.positions[2], [0.0, 10.0, 7.0]);
+        assert_eq!(assets.level.positions[4], [0.0, 10.0, 7.0], "face 1 corner 1 is vertex 2");
+        assert_eq!(assets.level.positions[0], [0.0; 3], "unmorphed vertices are untouched");
+        assert_eq!(assets.background, [4, 0x30, 0x50]);
     }
 
     fn assets() -> SceneAssets {

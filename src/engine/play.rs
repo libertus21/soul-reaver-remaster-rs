@@ -110,7 +110,7 @@ pub const MAX_SCRIPT_TOTAL_TICKS: u64 = 1_000_000;
 impl InputScript {
     /// Parse `button:ticks[,button:ticks...]`.
     ///
-    /// Buttons are `forward`, `back`, `left`, `right`, `jump` and `action`.
+    /// Buttons are `forward`, `back`, `left`, `right`, `jump`, `action` and `shift`.
     /// Every step must carry a positive tick count and the total must stay
     /// within [`MAX_SCRIPT_TOTAL_TICKS`].
     pub fn parse(spec: &str) -> Option<Self> {
@@ -170,6 +170,7 @@ fn parse_script_button(raw: &str) -> Option<InputButton> {
         "right" => Some(InputButton::Right),
         "jump" => Some(InputButton::Jump),
         "action" => Some(InputButton::Action),
+        "shift" => Some(InputButton::Shift),
         _ => None,
     }
 }
@@ -1876,10 +1877,32 @@ fn run_scripted(
     let _actors = load_actor_animations(&frame, assets, options)?;
     print_interaction_lines(&mut frame);
     outln!("{}", report.line());
+    outln!("{}", realm_line(&frame));
     if options.cull_report {
         outln!("{}", cull_report(&frame).line());
     }
     Ok(())
+}
+
+/// One diagnostic line for the realm state after a scripted run.
+pub fn realm_line(frame: &FrameState) -> String {
+    use crate::engine::realm::Plane;
+    let name = |plane: Plane| match plane {
+        Plane::Material => "material",
+        Plane::Spectral => "spectral",
+    };
+    let realm = frame.realm();
+    let morph = &frame.world().morph;
+    let [far, near] = realm.fog(morph.fog, morph.spectral_fog);
+    let [r, g, b] = realm.back_color(morph.back_color, morph.spectral_back_color);
+    format!(
+        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b}",
+        name(realm.player_plane()),
+        realm.settled().map_or("morphing", name),
+        realm.morph_time(),
+        realm.vertex_weight(),
+        morph.vertices.len(),
+    )
 }
 
 fn run_windowed(
@@ -2047,8 +2070,9 @@ impl CameraKeys {
 
 /// Map a key to a player input button in the engine window.
 ///
-/// Player mode is `WASD` for the direct translation axes and `Space` for the
-/// jump edge. The jump rule itself is stage 9; this binding only queues the edge.
+/// Player mode is `WASD` for the direct translation axes, `Space` for the
+/// jump edge and `Q` for the plane shift. The rules themselves are stage 9; this
+/// binding only queues the edge. `Q` is our binding, not the remaster's.
 fn player_button(key: &Key) -> Option<InputButton> {
     match key {
         Key::Character(text) => match text.to_ascii_lowercase().as_str() {
@@ -2056,6 +2080,7 @@ fn player_button(key: &Key) -> Option<InputButton> {
             "s" => Some(InputButton::Back),
             "a" => Some(InputButton::Left),
             "d" => Some(InputButton::Right),
+            "q" => Some(InputButton::Shift),
             _ => None,
         },
         Key::Named(NamedKey::Space) => Some(InputButton::Jump),
@@ -3192,6 +3217,7 @@ impl ApplicationHandler for PlayApp {
                 let aspect = self.aspect();
                 let camera = self.camera_view(aspect);
                 let poses = self.actor_poses();
+                self.assets.apply_realm(self.frame.world(), self.frame.realm());
                 let live = self.frame.live();
                 let scene = self.assets.build_with_poses(live, camera, &poses);
                 if let Some(backend) = &mut self.backend {
