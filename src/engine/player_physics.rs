@@ -28,6 +28,24 @@ pub const RUNNING_JUMP_FORWARD: i64 = 83;
 /// Forward speed the standing jump sets while the stick is held in the air.
 pub const AIR_CONTROL_FORWARD: i64 = 40;
 
+/// Gliding: forward speed along the facing, in units per 1/30 s frame.
+pub const GLIDE_FORWARD: i64 = 52;
+
+/// Gliding: the constant vertical speed (no gravity while gliding).
+pub const GLIDE_DESCENT: i64 = -24;
+
+/// Gliding turn rate per 1/30 s frame, toward the stick (physics mode 8).
+pub const GLIDE_TURN_PER_FRAME: i64 = 0x60;
+
+/// The jump state hands over to the fall state once the vertical speed drops
+/// below this; a jump press made earlier in the air waits until then.
+pub const FALL_STATE_BELOW: i64 = -32;
+
+/// The glide turn of one tick (`0x60 * t >> 12`, 48 binary units).
+pub fn glide_turn_step() -> i64 {
+    (GLIDE_TURN_PER_FRAME * TIME_MULT_PER_TICK) >> 12
+}
+
 /// Ticks from the press to take-off for the standing jump: the crouch clip
 /// (`34`) is switched in with 2 interpolation frames and plays once to its end
 /// time `(6 - 1) * 100 + 100 = 600`; the take-off waits for its done message.
@@ -254,6 +272,13 @@ mod tests {
         assert_eq!(step_along(60, 1024), [0, 30]);
         assert_eq!(step_along(60, 512), [21, 21]);
         assert_eq!(direction_angle([-1, 1]), Some(1536));
+    }
+
+    #[test]
+    fn gliding_descends_at_a_constant_speed_and_turns_48_per_tick() {
+        assert_eq!(glide_turn_step(), 48);
+        assert_eq!(integrate(GLIDE_DESCENT, 0), (-12, GLIDE_DESCENT), "no gravity");
+        assert_eq!(step_along(GLIDE_FORWARD, 1024), [0, 26]);
     }
 
     #[test]

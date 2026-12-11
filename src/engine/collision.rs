@@ -662,6 +662,17 @@ impl CollisionMesh {
     /// `grounded = false`: there is no ground geometry, so gravity and the jump
     /// impulse both do nothing.
     pub fn vertical_step(&self, from: [i32; 3], velocity: i64) -> VerticalStep {
+        self.vertical_step_with(from, velocity, crate::engine::player_physics::GRAVITY)
+    }
+
+    /// [`Self::vertical_step`] with an explicit vertical acceleration (gravity
+    /// `-16`, or `0` while gliding).
+    pub fn vertical_step_with(
+        &self,
+        from: [i32; 3],
+        velocity: i64,
+        acceleration: i64,
+    ) -> VerticalStep {
         let up = from[UP];
         let horizontal = horizontal_of(from);
         if self.surfaces.is_empty() {
@@ -671,8 +682,7 @@ impl CollisionMesh {
                 grounded: false,
             };
         }
-        use crate::engine::player_physics::{GRAVITY, integrate};
-        let (delta, velocity) = integrate(velocity, GRAVITY);
+        let (delta, velocity) = crate::engine::player_physics::integrate(velocity, acceleration);
         let candidate_up = saturate_i32(i128::from(up) + i128::from(delta));
         if delta > 0 {
             if let Some(ceiling) =

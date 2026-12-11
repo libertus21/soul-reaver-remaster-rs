@@ -302,9 +302,10 @@ rules) and §6.1 (object offsets).
   scripts, audio, streaming, particles, menus, warps or save. The player
   (`--sra`) and the actors with a `.SRA` (`--sra-dir`) animate. Room
   walls are solid, gravity lands the player on floors, ceilings block upward
-  motion, and walking, the jump and the fall use the original physics (walk
-  30 units per tick, `docs/notes/player-physics.md`), but there is no
-  step-height climbing, gliding or water/lava. This is not a playable engine.
+  motion, and walking, turning, the jump, the fall and gliding (press jump
+  again in the air and hold it) use the original physics
+  (`docs/notes/player-physics.md`), but there is no step-height climbing or
+  water/lava. This is not a playable engine.
 - **The realm shift moves geometry, collision, placed objects and the back
   colour only.** The original morph (`docs/notes/realm-morph.md`) is reproduced
   1:1 for room vertices, placed objects with a spectral offset, timing,
