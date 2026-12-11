@@ -11,7 +11,7 @@ use std::path::Path;
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::placed::{PlacedDb, PlacedObject};
-use crate::level::{self, GroupWorldRoom, LevelError};
+use crate::level::{self, GroupWorldRoom, LevelError, RoomMorph, RoomTriangles};
 
 /// Loaded unit identity. `rooms` is 1 for a single unit and the number of
 /// family members for a `--group` load.
@@ -24,11 +24,18 @@ pub struct LevelData {
 
 /// The authored world: level identity, the placed-object database and the
 /// horizontal collision mesh built from the same loaded room triangles.
+///
+/// `room` keeps the authored (material) triangles and `morph` the unit's
+/// spectral morph data, so the realm shift can rebuild `collision` from the
+/// morphed positions. Both stay empty for a `--group` world, which does not
+/// morph (see `docs/notes/realm-morph.md`).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct World {
     pub level: LevelData,
     pub placed: PlacedDb,
     pub collision: CollisionMesh,
+    pub room: RoomTriangles,
+    pub morph: RoomMorph,
 }
 
 /// Why a world could not be built.
@@ -68,10 +75,12 @@ impl World {
     pub fn load(dat: &Path, name: &str) -> Result<Self, WorldError> {
         let entry = level::resolve_unit_entry(dat, name)
             .ok_or_else(|| WorldError::UnitNotFound { name: name.to_string() })?;
-        let (unit_name, report, triangles) = level::read_entry_world(dat, entry)?;
+        let (unit_name, report, triangles, morph) = level::read_entry_world(dat, entry)?;
         let mut world = Self::from_report(unit_name, entry, &report);
         world.collision =
             CollisionMesh::from_room_triangles(&triangles.vertices, &triangles.faces);
+        world.room = triangles;
+        world.morph = morph;
         Ok(world)
     }
 
@@ -87,6 +96,8 @@ impl World {
             level: LevelData { name, entry, rooms: 1 },
             placed,
             collision: CollisionMesh::default(),
+            room: RoomTriangles::default(),
+            morph: RoomMorph::default(),
         }
     }
 
@@ -146,6 +157,8 @@ impl World {
             },
             placed: PlacedDb::from_records(records),
             collision: CollisionMesh::from_room_triangles(&vertices, &faces),
+            room: RoomTriangles::default(),
+            morph: RoomMorph::default(),
         }
     }
 }
