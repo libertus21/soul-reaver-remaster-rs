@@ -148,6 +148,16 @@ impl MonsterAnimTable {
         ranges
     }
 
+    /// The idle state's entry animation record.
+    pub fn idle_record(&self) -> Option<MonsterAnim> {
+        self.anims.get(self.idle_anim()?).copied()
+    }
+
+    /// The walking loop's animation record.
+    pub fn walk_record(&self) -> Option<MonsterAnim> {
+        self.anims.get(self.enum_anim(ANIM_WALK)?).copied()
+    }
+
     /// Per-section clips of the idle state's entry animation.
     pub fn idle_clips(&self) -> Option<[usize; 3]> {
         self.clips(self.idle_anim()?)

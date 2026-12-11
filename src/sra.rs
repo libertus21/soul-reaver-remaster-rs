@@ -51,13 +51,13 @@ const MAX_COUNT: usize = 1 << 20;
 /// `divisor` turns those units into palette frames. That makes the divisor
 /// load-bearing: a clip with a larger divisor plays proportionally slower.
 ///
-/// `5000` is derived from the validated reference clip. It has divisor `100` and
-/// 50 frames, and the previous presentation choice played it at `50` palette
-/// frames per second. `50 frames/s * 100 units/frame = 5000 units/s`, so the
-/// reference clip still makes one full 50-frame pass in one simulated second.
-/// Change the reference speed with `--anim-fps <N>`; the clock itself stays
-/// integer-only and deterministic.
-pub const ANIMATION_UNITS_PER_SECOND: u64 = 5_000;
+/// `3000` is the original's rate: every frame each animation section advances
+/// by `timeMult * 100 >> 12` units, and `timeMult` is `0x1000` per 1/30 s
+/// frame, so a section advances 100 units per 1/30 s
+/// (`docs/notes/monster-animation.md`, "Playback"). A divisor-100 clip therefore
+/// plays 30 key frames per second. `--anim-fps <N>` still overrides it; the
+/// clock itself stays integer-only and deterministic.
+pub const ANIMATION_UNITS_PER_SECOND: u64 = 3_000;
 
 /// Divisor of the validated reference clip used to interpret `--anim-fps`.
 pub const REFERENCE_DIVISOR: u64 = 100;
@@ -912,6 +912,41 @@ impl SraAnimation {
         self.clips.first().map_or(1, |clip| clip.header.divisor)
     }
 
+    /// Angles of one clip at `time` units, blended between key frames.
+    ///
+    /// The original blends each lane with the next key frame:
+    /// `out = current + fraction * (next - current) / 4096`, the delta wrapped
+    /// to half a turn, with `fraction = (time % divisor) * 4096 / divisor`.
+    /// Past the last key a looping clip blends towards key `0`; a clip played
+    /// once holds its last key.
+    pub fn angles_at_time(
+        &self,
+        clip: usize,
+        time: u64,
+        policy: PlaybackLoop,
+    ) -> Result<Vec<[f32; 3]>, String> {
+        let divisor = u64::try_from(self.divisor_of(clip).map_err(|e| e.to_string())?)
+            .ok()
+            .filter(|&value| value > 0)
+            .ok_or_else(|| "sra playback: divisor must be positive".to_string())?;
+        let count = self.frame_count_of(clip).map_err(|e| e.to_string())? as u64;
+        if count == 0 {
+            return Err("sra playback: frame count 0 cannot select a frame".to_string());
+        }
+        let key = time / divisor;
+        let (index, next, fraction) = match policy {
+            PlaybackLoop::Loop => (key % count, (key + 1) % count, (time % divisor) * 4096 / divisor),
+            PlaybackLoop::Once if key + 1 >= count => (count - 1, count - 1, 0),
+            PlaybackLoop::Once => (key, key + 1, (time % divisor) * 4096 / divisor),
+        };
+        let current = self.decode_clip_index(clip, index as usize)?.angles;
+        if fraction == 0 || next == index {
+            return Ok(current);
+        }
+        let following = self.decode_clip_index(clip, next as usize)?.angles;
+        Ok(blend_angles(&current, &following, fraction as f32))
+    }
+
     /// Palette frame index for one canonical tick in one clip.
     ///
     /// See [`frame_index_for_playback`]. The source divisor comes from that
@@ -1548,6 +1583,25 @@ impl ClipSelector {
 /// `Rz(c) * Ry(b) * Rx(a)` matrix. Translation stays zero and the scale marker
 /// stays zero; the packed translation lanes are consumed by the decoder but not
 /// applied by this presentation path yet.
+/// Per-lane blend with the half-turn wrap (4096 binary units per turn).
+pub fn blend_angles(current: &[[f32; 3]], next: &[[f32; 3]], fraction: f32) -> Vec<[f32; 3]> {
+    current
+        .iter()
+        .zip(next)
+        .map(|(a, b)| {
+            [0, 1, 2].map(|lane| {
+                let mut delta = b[lane] - a[lane];
+                if delta > 2048.0 {
+                    delta -= 4096.0;
+                } else if delta < -2048.0 {
+                    delta += 4096.0;
+                }
+                a[lane] + fraction * delta / 4096.0
+            })
+        })
+        .collect()
+}
+
 pub fn poses_from_angles(angles: &[[f32; 3]]) -> Vec<SlotPose> {
     angles
         .iter()
@@ -1651,6 +1705,9 @@ pub(crate) fn synthetic_multi_clip_container(
 
 #[cfg(test)]
 mod tests {
+    /// The pre-measurement presentation rate; clock-math tests keep it so
+    /// their frame arithmetic stays the same.
+    const LEGACY_RATE: u64 = 5_000;
     use super::*;
 
     /// The documented `font` rotation channel: three keys, deltas 75/75/0,
@@ -1854,7 +1911,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_clock_advances_about_fifty_times_per_second_at_the_default_rate() {
+    fn playback_clock_advances_thirty_times_per_second_at_the_default_rate() {
         let mut previous = 0;
         for tick in 0..=120u64 {
             let index = frame_index_for_playback(
@@ -1876,8 +1933,8 @@ mod tests {
                 1000,
                 PlaybackLoop::Loop
             ),
-            Ok(50),
-            "60 ticks at the default rate is 50 divisor-100 palette frames"
+            Ok(30),
+            "60 ticks at the original rate is 30 divisor-100 key frames"
         );
         let advances = (1..=60u64)
             .filter(|&tick| {
@@ -1900,7 +1957,7 @@ mod tests {
                 now > before
             })
             .count();
-        assert_eq!(advances, 50, "one advance per palette frame in one second");
+        assert_eq!(advances, 30, "one advance per key frame in one second");
     }
 
     #[test]
@@ -1909,7 +1966,7 @@ mod tests {
             .map(|tick| {
                 frame_index_for_playback(
                     tick,
-                    ANIMATION_UNITS_PER_SECOND,
+                    LEGACY_RATE,
                     100,
                     50,
                     PlaybackLoop::Loop,
@@ -1921,7 +1978,7 @@ mod tests {
         assert_eq!(
             frame_index_for_playback(
                 60,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 100,
                 50,
                 PlaybackLoop::Loop
@@ -1936,7 +1993,7 @@ mod tests {
         let slider = |tick: u64, divisor: i16| {
             frame_index_for_playback(
                 tick,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 divisor,
                 1000,
                 PlaybackLoop::Loop,
@@ -1997,17 +2054,17 @@ mod tests {
     #[test]
     fn playback_once_saturates_at_the_last_frame() {
         assert_eq!(
-            frame_index_for_playback(59, ANIMATION_UNITS_PER_SECOND, 100, 50, PlaybackLoop::Once),
+            frame_index_for_playback(59, LEGACY_RATE, 100, 50, PlaybackLoop::Once),
             Ok(49)
         );
         assert_eq!(
-            frame_index_for_playback(60, ANIMATION_UNITS_PER_SECOND, 100, 50, PlaybackLoop::Once),
+            frame_index_for_playback(60, LEGACY_RATE, 100, 50, PlaybackLoop::Once),
             Ok(49)
         );
         assert_eq!(
             frame_index_for_playback(
                 10_000_000,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 100,
                 50,
                 PlaybackLoop::Once
@@ -2019,7 +2076,7 @@ mod tests {
     #[test]
     fn loop_and_once_honor_a_divisor_other_than_100() {
         let at = |tick: u64, policy: PlaybackLoop| {
-            frame_index_for_playback(tick, ANIMATION_UNITS_PER_SECOND, 544, 10, policy)
+            frame_index_for_playback(tick, LEGACY_RATE, 544, 10, policy)
                 .expect("clock")
         };
         assert_eq!(at(65, PlaybackLoop::Loop), 9);
@@ -2044,7 +2101,7 @@ mod tests {
     fn large_tick_counts_keep_advancing_past_the_u16_ceiling() {
         let huge = frame_index_for_playback(
             10_000_000,
-            ANIMATION_UNITS_PER_SECOND,
+            LEGACY_RATE,
             100,
             50,
             PlaybackLoop::Loop,
@@ -2052,7 +2109,7 @@ mod tests {
         .expect("clock");
         let next = frame_index_for_playback(
             10_000_001,
-            ANIMATION_UNITS_PER_SECOND,
+            LEGACY_RATE,
             100,
             50,
             PlaybackLoop::Loop,
@@ -2063,14 +2120,14 @@ mod tests {
         assert_ne!(
             frame_index_for_playback(
                 65_535,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 100,
                 50,
                 PlaybackLoop::Loop
             ),
             frame_index_for_playback(
                 10_000_000,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 100,
                 50,
                 PlaybackLoop::Loop
@@ -2089,7 +2146,7 @@ mod tests {
         let frame = animation
             .decode_tick(
                 10_000_000,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 PlaybackLoop::Loop
             )
             .expect("a large tick still decodes");
@@ -2097,12 +2154,12 @@ mod tests {
         assert_eq!(
             animation.frame_index_for_tick(
                 10_000_000,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 PlaybackLoop::Loop
             ),
             frame_index_for_playback(
                 10_000_000,
-                ANIMATION_UNITS_PER_SECOND,
+                LEGACY_RATE,
                 100,
                 50,
                 PlaybackLoop::Loop
@@ -2262,15 +2319,15 @@ mod tests {
     #[test]
     fn landing_window_is_derived_from_the_land_clip_duration() {
         // frames * divisor / units_per_second seconds, then * 60 ticks.
-        assert_eq!(landing_window_ticks(2, 400, ANIMATION_UNITS_PER_SECOND), 9);
-        assert_eq!(landing_window_ticks(6, 240, ANIMATION_UNITS_PER_SECOND), 17);
+        assert_eq!(landing_window_ticks(2, 400, LEGACY_RATE), 9);
+        assert_eq!(landing_window_ticks(6, 240, LEGACY_RATE), 17);
         assert_eq!(
-            landing_window_ticks(1, 100, ANIMATION_UNITS_PER_SECOND),
+            landing_window_ticks(1, 100, LEGACY_RATE),
             LANDING_WINDOW_MIN_TICKS,
             "a sub-frame duration clamps up to the visible minimum"
         );
         assert_eq!(
-            landing_window_ticks(50, 100, ANIMATION_UNITS_PER_SECOND),
+            landing_window_ticks(50, 100, LEGACY_RATE),
             LANDING_WINDOW_MAX_TICKS,
             "a one-second clip clamps down to the recovery maximum"
         );
@@ -2284,6 +2341,24 @@ mod tests {
     }
 
     #[test]
+    fn key_frames_blend_by_the_time_fraction_and_wrap_per_policy() {
+        let record = palette_record(&[0x001], 3, 100, &[&[100.0, 300.0, 4000.0]]);
+        let animation = SraAnimation::load(multi_record_container(&[record]), 1).expect("one clip");
+        let key = |index: usize| animation.decode_clip_index(0, index).expect("key").angles[0][0];
+        let at = |time: u64, policy| animation.angles_at_time(0, time, policy).expect("blend")[0][0];
+        assert_eq!(at(0, PlaybackLoop::Loop), key(0));
+        assert_eq!(at(50, PlaybackLoop::Loop), key(0) + (key(1) - key(0)) / 2.0);
+        assert_eq!(at(250, PlaybackLoop::Once), key(2), "once holds the last key");
+        let wrapped = sra_blend_expected(key(2), key(0), 2048.0);
+        assert_eq!(at(250, PlaybackLoop::Loop), wrapped, "loop blends the last key into key 0");
+        assert_eq!(blend_angles(&[[4000.0, 0.0, 0.0]], &[[100.0, 0.0, 0.0]], 2048.0)[0][0], 4098.0);
+    }
+
+    fn sra_blend_expected(a: f32, b: f32, fraction: f32) -> f32 {
+        blend_angles(&[[a, 0.0, 0.0]], &[[b, 0.0, 0.0]], fraction)[0][0]
+    }
+
+    #[test]
     fn the_landing_window_reads_the_land_clips_own_frames_and_divisor() {
         let first = palette_record(&[0x001], 3, 100, &[&[1.0, 2.0, 3.0]]);
         let land = palette_record(&[0x001], 2, 400, &[&[4.0, 5.0]]);
@@ -2291,7 +2366,7 @@ mod tests {
             .expect("two records, two clips");
         let mut map = ClipMap::for_clip_count(10);
         map.land = 1;
-        assert_eq!(map.landing_window(&animation), 9);
+        assert_eq!(map.landing_window(&animation), 16, "2 x 400 units at 3000 units/s");
     }
 
     #[test]
