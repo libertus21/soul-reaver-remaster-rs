@@ -973,7 +973,7 @@ impl ActorAnimations {
                 });
                 continue;
             };
-            let Ok(animation) = SraAnimation::load_beside(&path, bytes, slots) else {
+            let Ok(animation) = SraAnimation::load_beside(path, bytes, slots) else {
                 unresolved.push(UnresolvedActor {
                     id,
                     name: object.name.clone(),
