@@ -44,7 +44,6 @@ use crate::pose;
 use crate::render::{self, FlyCamera, OrbitCamera};
 use crate::sra::{
     ANIMATION_FPS, ClipError, ClipMap, ClipSelection, ClipSelector, MotionState, PlaybackLoop,
-    units_per_second_for_fps,
 };
 
 /// Camera modes accepted by `--camera`.
@@ -1998,6 +1997,7 @@ fn open_window(
         title: base_title.clone(),
         animation,
         clip_selector,
+        player_anim: None,
         actors: ActorAnimations::default(),
         actors_loaded: actor_dir.is_none(),
         actor_dir,
@@ -2665,6 +2665,9 @@ struct PlayApp {
     animation: Option<crate::sra::SraAnimation>,
     /// State-driven clip selector; `None` when `--sra` is inactive.
     clip_selector: Option<ClipSelector>,
+    /// The `--sra` player as an actor animation (sections, switches, events),
+    /// built from `animation` and `clip_selector` once the player exists.
+    player_anim: Option<crate::engine::actors::ActorAnimation>,
     /// Per-actor animations from `--sra-dir`; empty when it is inactive.
     actors: ActorAnimations,
     /// Whether the one-time per-actor load has run (or cannot run).
@@ -2773,19 +2776,29 @@ impl PlayApp {
         let grounded = self.frame.player_grounded();
         let moving = self.frame.player_moving();
         let vertical_velocity = self.frame.player_vertical_velocity();
-        if let Some(selector) = self.clip_selector.as_mut() {
-            selector.observe_signals(tick, grounded, moving, vertical_velocity);
+        if self.player_anim.is_none()
+            && let (Some(animation), Some(selector)) = (&self.animation, &self.clip_selector)
+        {
+            let slots = animation.slot_count();
+            let actor = crate::engine::actors::ActorAnimation::new(
+                player,
+                "raziel".to_string(),
+                "--sra".to_string(),
+                animation.clone(),
+                crate::sra::ClipLabels::NONE,
+            )
+            .with_selector(selector.clone());
+            self.player_anim = Some(match crate::engine::actors::SectionPlan::raziel(slots) {
+                Some(plan) => actor.with_sections(plan),
+                None => actor,
+            });
         }
-        let animation = match (&self.animation, &self.clip_selector) {
-            (Some(animation), Some(selector)) => animation
-                .poses_for_clip_tick(
-                    selector.clip(),
-                    selector.local_tick(tick),
-                    units_per_second_for_fps(self.anim_fps),
-                    self.anim_policy,
-                )
-                .ok(),
-            _ => None,
+        let animation = match self.player_anim.as_mut() {
+            Some(actor) => {
+                actor.observe_signals(tick, grounded, moving, vertical_velocity);
+                actor.poses(tick, self.anim_fps, self.anim_policy)
+            }
+            None => None,
         };
         if yaw.is_none() && animation.is_none() {
             return None;
