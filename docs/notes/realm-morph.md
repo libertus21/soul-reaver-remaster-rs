@@ -125,7 +125,29 @@ weight=3842` (the reversed ease) and settles material after 100 more ticks.
 The documented digests do not change without a shift: `under1` 60 ticks
 `ede39c540a10ee39`, `cathy28` 60 ticks `3e8293c0e38afac1`.
 
-## 5. Not reproduced / UNKNOWN
+## 5. Placed objects (CONFIRMED)
+
+The placed record (`0x4C` bytes) carries the spectral offset as three `i16` at
+`+0x44, +0x46, +0x48`. Census over the 371 units of the archive: 177 records
+have a non-zero offset (torches, eggs, monsters, portals, markers, ...).
+
+- **Morph step.** In the same per-unit step as the room vertices (so only in a
+  unit with a morph list), every instance whose intro has a non-zero offset is
+  set to `intro + (offset * w >> 12)` (16-bit), with the vertex weight `w`.
+- **Sticky skip.** An instance is skipped once it has moved by itself: applying
+  a non-zero motion or linking it to another instance sets a flag that is never
+  cleared. The engine detects the same fact by comparing the live position with
+  the last one the morph assigned (`RealmAnchor`).
+- **Creation.** An instance created while `morph_type == 1` starts at
+  `intro + offset`.
+- The player is bound before the realm exists and is never anchored; it moves
+  on its first ticks, so the original skips it too (INFERRED).
+
+Measured after `shift:1,forward:100`: `fill1` and `add1` move 5 objects each,
+`out1` 2, `aluka2` 1; in `aluka3` both actors had already walked
+(synthetic patrol), so the morph leaves them (`displaced=2`).
+
+## 6. Not reproduced / UNKNOWN
 
 - **Health gate.** Spectral health is not modelled; the return to material is
   always allowed. INFERRED deviation, documented in `Realm::request_shift`.
@@ -134,9 +156,8 @@ The documented digests do not change without a shift: `under1` 60 ticks
   the lit colour is UNKNOWN.
 - **Normals and BSP spheres** are swapped by the original at the end of a
   morph; this engine derives collision from triangles and does not use either.
-- **Instances**: the step also moves runtime instances whose intro carries a
-  spectral offset. Where that offset lives in the `0x4C` placed record is
-  UNKNOWN, so placed objects do not morph yet.
+- **Instances** are now reproduced (section 5). The original also moves the
+  instances linked to a moved one; the engine has no instance links.
 - **VM objects, texture animations, music cross-fade and the shift sound** run
   from the same module and are not reproduced.
 - **Group worlds** (`--group`) merge rooms and do not morph.
