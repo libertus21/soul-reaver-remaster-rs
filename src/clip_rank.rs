@@ -714,11 +714,11 @@ mod tests {
 
     #[test]
     fn duration_ms_is_correct_for_a_known_frames_and_divisor_pair() {
-        assert_eq!(duration_ms(50, 100), 1000);
-        assert_eq!(duration_ms(30, 50), 300);
+        assert_eq!(duration_ms(50, 100), 1666);
+        assert_eq!(duration_ms(30, 50), 500);
         assert_eq!(duration_ms(0, 100), 0);
         let metrics = ClipMetrics::from_frames(0, 100, &identical(50, [0.0; 3]));
-        assert_eq!(metrics.duration_ms, 1000);
+        assert_eq!(metrics.duration_ms, 1666);
     }
 
     #[test]
@@ -769,7 +769,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|line| line.starts_with("clip index=0 frames=10 divisor=100 duration_ms=200 "))
+                .any(|line| line.starts_with("clip index=0 frames=10 divisor=100 duration_ms=333 "))
         );
     }
 }

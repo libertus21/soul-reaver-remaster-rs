@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(row.clips, 2);
         assert_eq!(
             row.render(),
-            "actor=hunter entry=231 bones=1 sra=HUNTER.SRA clips=2 idle=2(0.160s) walk=7(0.160s) status=labelable"
+            "actor=hunter entry=231 bones=1 sra=HUNTER.SRA clips=2 idle=2(0.267s) walk=7(0.267s) status=labelable"
         );
     }
 
