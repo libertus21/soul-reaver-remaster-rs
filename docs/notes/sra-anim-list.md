@@ -91,6 +91,16 @@ kept as a missing index, not a decoder failure.
   them yet:** the meaning of each type (sound id, volume, effects) needs the
   callbacks, and the engine has no audio.
 
+## 6c. `soul` has no skeletal animation (CONFIRMED in the data)
+
+`SOUL.SRA` and `SOULB.SRA` are byte-identical (2084 bytes). Their list holds one
+entry: a keylist with one section, key unit `100`, a single frame per segment,
+and a data pointer (`+0x14`) at the last 4 bytes of the file, which are padding.
+There are no bone tracks, so the shipped data drives no bone and the soul shows
+its model's rest pose. The engine does that too: the loader finds no decodable
+table and the actor keeps the rest mesh. Any motion the soul has in the game
+comes from its own code (position, effects), not from this file.
+
 ## 7. UNKNOWN
 
 - The payload meaning of event types 0, 1 and 2.

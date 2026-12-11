@@ -163,5 +163,6 @@ mostly upper-body motion.
   Raziel's confirmed switches (`raziel-animation.md`).
 - The wander state's non-alert branch plays behaviour-selected idle-list
   records; the engine always uses the looping enum `2` branch.
-- `soul` has no decodable `.SRA` table. (`vlgr*` decode through their
-  references to `human`/`vlgr`, `sra-anim-list.md`.)
+- (`vlgr*` decode through their references to `human`/`vlgr`,
+  `sra-anim-list.md`. `soul` has no skeletal animation at all: see
+  `sra-anim-list.md` §6c.)
