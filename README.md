@@ -193,7 +193,8 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   each monster's idle (first idle-list record) and walk (`MON_PlayAnim` enum 2)
   come from its own animation tables, per animation section, and replace the
   stored visual labels (`docs/notes/monster-animation.md`). The monster AI is
-  still synthetic, so turns, attacks, hits and deaths are not played. Playback
+  still synthetic, so turns, attacks, hits and deaths are not played; an idle
+  monster cycles its weighted idles as the original does. Playback
   follows the original clock (3000 units/s), the record's speed and start frame,
   key-frame blending and the slerp into a new clip over its interpolation
   frames; the interpolation's alpha curve is not applied.

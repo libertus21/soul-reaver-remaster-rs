@@ -89,6 +89,24 @@ mostly upper-body motion.
   `interpFrames * 100` units, by quaternion. The new clip's clock starts after
   that interpolation.
 
+## 3b. Idle rotation (CONFIRMED in the binary and the data)
+
+- The actor block's count byte `[22]` is the number of **behaviour records**.
+  The pointer `+0x48` holds 8-byte records: `[0]` id, `[2]` count, `[3..]`
+  idle-list indices (a negative index ends the list).
+- The idle chooser draws `rand() % 100` and walks the behaviour's idles,
+  subtracting each idle record's weight (`[2]`) until the roll falls inside
+  one; the last idle wins if the weights sum below the roll. It plays that
+  idle record **once** (mode 1). When the instance's "animation finished" flag
+  is raised, the idle state calls the chooser again. Wander calls it with mode
+  2 (loop).
+- The weights of every behaviour sum to 100 in the shipped data. For example,
+  `skinner` behaviour 0 is anims `2/4/5/3` at `50/10/20/20`, and `ronin` is
+  `27/28/29` at `50/25/25`.
+- The chooser picks the behaviour record through a per-sub-attribute map
+  indexed by the monster's behaviour state. In one state it takes the idle at a
+  stored position instead of rolling.
+
 ## 4. What the engine does
 
 - `MonsterAnimTable::parse` reads the lists from the model container.
@@ -99,14 +117,24 @@ mostly upper-body motion.
 - `ActorAnimation::poses` applies §3: the 3000 units/s clock, the record
   speed and start frame, key-frame blending, and the slerp from the shown pose
   over `interpFrames * 100` units when the state's clip changes.
+- In the idle state `ActorAnimation` plays behaviour 0's weighted rotation
+  (§3b): it draws on entering the state and again whenever the drawn idle's
+  time (interpolation plus keys) runs out. Each idle plays once. The roll uses
+  the C runtime `rand()` step (`seed*214013+2531011`, bits 16..30), seeded per
+  actor from its live index, so playback stays deterministic.
 - Presentation only: the canonical digests do not change.
 
 ## 5. Not reproduced / UNKNOWN
 
 - The **AI itself**: monsters still move with the synthetic patrol
-  (`synthetic-locomotion.md`), so only idle and walk are selected. Turns,
-  alert stand, attacks, hits, deaths and the weighted idle rotation need the
-  state machine and are not played.
+  (`synthetic-locomotion.md`), so only idle (with its rotation) and walk are
+  selected. Turns, alert stand, attacks, hits and deaths need perception,
+  combat and the state machine, which the engine does not have yet.
+- Which behaviour record applies: the engine always uses record 0. The
+  per-sub-attribute behaviour map and the behaviour-state values are not
+  decoded.
+- The game's RNG state is shared and global; the per-actor seed reproduces the
+  distribution, not the exact draw sequence of a live session.
 - The interpolation's **alpha curve**: the original reshapes the blend factor
   through a curve chosen by the record's `+9` byte. The engine blends
   linearly; the curve table was not decoded.
