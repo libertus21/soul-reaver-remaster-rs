@@ -157,6 +157,9 @@ pub struct ObjectRecord {
     pub archetype: u16,
     pub instance_id: u16,
     pub flags: u32,
+    /// Offset from `position` to the spectral-realm position; zero for an
+    /// object that does not move with the realm shift.
+    pub spectral_offset: [i16; 3],
 }
 
 /// Object array beside the room geometry: count, data-base-relative offset and
@@ -396,6 +399,9 @@ const OBJECT_X: usize = 0x20;
 const OBJECT_ARCHETYPE: usize = 0x26;
 const OBJECT_TYPE: usize = 0x28;
 const OBJECT_FLAGS: usize = 0x2C;
+/// Spectral offset `dx, dy, dz` (`i16`) added to the position in the spectral
+/// realm (`docs/notes/realm-morph.md`).
+const OBJECT_SPECTRAL_OFFSET: usize = 0x44;
 
 /// Data-region range of `count` records at a data-base-relative `offset`.
 /// A zero count is always valid and reads nothing; a non-zero array that would
@@ -762,6 +768,9 @@ fn object_report(data: &[u8]) -> Result<ObjectReport, LevelError> {
                 .ok_or(LevelError::ObjectArrayOutOfRange)?,
             instance_id: (type_word & 0xFFFF) as u16,
             flags: read_u32(data, at + OBJECT_FLAGS).ok_or(LevelError::ObjectArrayOutOfRange)?,
+            spectral_offset: [0, 2, 4].map(|step| {
+                read_i16(data, at + OBJECT_SPECTRAL_OFFSET + step).unwrap_or(0)
+            }),
         });
     }
     Ok(report)
@@ -3114,6 +3123,18 @@ mod tests {
             (report.objects[2].name.as_str(), report.objects[2].position),
             ("marker", [10, -20, 30])
         );
+    }
+
+    #[test]
+    fn object_array_reads_the_spectral_offset_after_the_colour_words() {
+        let mut bytes = object_pcm(&[("otorch", [100, 0, 0], 0), ("marker", [0, 0, 0], 0)]);
+        let first = bytes.len() - 2 * OBJECT_STRIDE + OBJECT_SPECTRAL_OFFSET;
+        for (axis, value) in [-235i16, 197, -6].iter().enumerate() {
+            bytes[first + 2 * axis..first + 2 * axis + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        let report = object_report(&bytes[data_base(2)..]).expect("must decode");
+        assert_eq!(report.objects[0].spectral_offset, [-235, 197, -6]);
+        assert_eq!(report.objects[1].spectral_offset, [0; 3]);
     }
 
     #[test]

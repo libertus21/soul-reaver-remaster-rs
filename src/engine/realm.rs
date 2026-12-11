@@ -200,6 +200,68 @@ pub fn morph_position(vertex: &MorphVertex, weight: i32) -> [i16; 3] {
     })
 }
 
+/// A placed object that follows the realm shift.
+///
+/// The original moves every instance whose intro carries a non-zero spectral
+/// offset to `intro + (offset * weight >> 12)` on each morph step, **unless**
+/// the instance has ever moved by itself: applying a non-zero motion (or
+/// linking it to another instance) sets a sticky flag that the morph skips.
+/// The engine has no such flag on its movers, so it compares the live position
+/// with the last one the morph assigned: any difference is the same sticky
+/// "moved by itself" fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RealmAnchor {
+    home: [i16; 3],
+    offset: [i16; 3],
+    expected: [i32; 3],
+    displaced: bool,
+}
+
+impl RealmAnchor {
+    /// Anchor for an authored record, or `None` when its offset is zero.
+    pub fn new(home: [i16; 3], offset: [i16; 3]) -> Option<Self> {
+        (offset != [0; 3]).then_some(Self {
+            home,
+            offset,
+            expected: home.map(i32::from),
+            displaced: false,
+        })
+    }
+
+    /// Where the original creates the instance: the spectral position when the
+    /// current morph started from the spectral realm (`morph_type == 1`), the
+    /// authored one otherwise. The anchor records it as the expected position.
+    pub fn spawn_position(&mut self, realm: &Realm) -> [i32; 3] {
+        let weight = if realm.morph_type() == 1 { ONE } else { 0 };
+        self.expected = self.position(weight);
+        self.expected
+    }
+
+    /// The morph step for this instance. Returns the new position, or `None`
+    /// once the object has moved by itself.
+    pub fn follow(&mut self, current: [i32; 3], weight: i32) -> Option<[i32; 3]> {
+        if self.displaced || current != self.expected {
+            self.displaced = true;
+            return None;
+        }
+        self.expected = self.position(weight);
+        Some(self.expected)
+    }
+
+    pub fn displaced(&self) -> bool {
+        self.displaced
+    }
+
+    fn position(&self, weight: i32) -> [i32; 3] {
+        let record = MorphVertex {
+            vertex: 0,
+            delta: self.offset,
+            home: self.home,
+        };
+        morph_position(&record, weight).map(i32::from)
+    }
+}
+
 /// Lit vertex colour at `weight`: the material `rgb15` scaled by the unit's
 /// light scale (`0x1000` = unscaled) blended towards the spectral `rgb15`.
 pub fn vertex_color(material: u16, spectral: u16, weight: i32, scale: i32) -> [u8; 3] {
@@ -318,5 +380,26 @@ mod tests {
         assert_eq!(vertex_color(0x0C63, 0x2841, 0, ONE), [24, 24, 24]);
         assert_eq!(vertex_color(0x0C63, 0x2841, ONE, ONE), [8, 16, 80]);
         assert_eq!(vertex_color(0x0C63, 0x2841, 0, 2 * ONE), [48, 48, 48]);
+    }
+
+    #[test]
+    fn an_anchor_follows_the_morph_until_the_object_moves_by_itself() {
+        assert_eq!(RealmAnchor::new([1, 2, 3], [0; 3]), None, "zero offset");
+        let mut anchor = RealmAnchor::new([100, -200, 300], [-40, 80, 0]).unwrap();
+        let mut realm = Realm::default();
+        assert_eq!(anchor.spawn_position(&realm), [100, -200, 300]);
+        assert_eq!(anchor.follow([100, -200, 300], 2048), Some([80, -160, 300]));
+        assert_eq!(anchor.follow([80, -160, 300], ONE), Some([60, -120, 300]));
+        // Something else moved it: the morph never touches it again.
+        assert_eq!(anchor.follow([61, -120, 300], 0), None);
+        assert_eq!(anchor.follow([60, -120, 300], 0), None);
+        assert!(anchor.displaced());
+
+        // Created while the current morph started from the spectral realm.
+        realm.request_shift();
+        while realm.step(TICK_TIME_MULT) {}
+        assert_eq!(realm.morph_type(), 1);
+        let mut late = RealmAnchor::new([100, -200, 300], [-40, 80, 0]).unwrap();
+        assert_eq!(late.spawn_position(&realm), [60, -120, 300]);
     }
 }

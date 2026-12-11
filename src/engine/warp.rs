@@ -206,6 +206,7 @@ mod tests {
             archetype: 0,
             instance_id: 1,
             flags: 0,
+            spectral_offset: [0; 3],
         }
     }
 

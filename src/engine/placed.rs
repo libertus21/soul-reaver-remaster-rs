@@ -23,6 +23,8 @@ pub struct PlacedObject {
     pub archetype: u16,
     pub flags: u32,
     pub instance_id: u32,
+    /// Offset to the spectral-realm position (`docs/notes/realm-morph.md`).
+    pub spectral_offset: [i16; 3],
 }
 
 impl PlacedObject {
@@ -36,6 +38,7 @@ impl PlacedObject {
             archetype: record.archetype,
             flags: record.flags,
             instance_id: u32::from(record.instance_id),
+            spectral_offset: record.spectral_offset,
         }
     }
 }
@@ -117,6 +120,7 @@ mod tests {
             archetype: 7,
             flags: 0,
             instance_id,
+            spectral_offset: [0; 3],
         }
     }
 
