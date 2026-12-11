@@ -25,6 +25,9 @@ const OBJECT_ANIM_COUNT: usize = 0x0A;
 const COUNTS: usize = 0x18;
 const NUM_ANIMS: usize = COUNTS + 20;
 const NUM_IDLES: usize = COUNTS + 21;
+const NUM_BEHAVIOURS: usize = COUNTS + 22;
+const BEHAVIOUR_LIST: usize = 0x48;
+const BEHAVIOUR_STRIDE: usize = 8;
 const SUB_ATTRIBUTES: usize = 0x30;
 const ANIM_LIST: usize = 0x40;
 const IDLE_LIST: usize = 0x44;
@@ -67,6 +70,8 @@ pub struct MonsterAnimTable {
     pub enum_map: Vec<i8>,
     /// Last bone of each animation section (`0` = the model's last bone).
     pub section_ends: Vec<u8>,
+    /// Behaviour records: the idle-list indices each one rotates through.
+    pub behaviours: Vec<Vec<usize>>,
 }
 
 fn u32_at(data: &[u8], at: usize) -> Option<usize> {
@@ -111,6 +116,24 @@ impl MonsterAnimTable {
                 })
                 .collect::<Option<Vec<_>>>()?
         };
+        let count_behaviours = usize::from(*data.get(block + NUM_BEHAVIOURS)?);
+        let behaviours = match u32_at(data, block + BEHAVIOUR_LIST) {
+            Some(list) if list != 0 => (0..count_behaviours)
+                .filter_map(|index| {
+                    let at = list + index * BEHAVIOUR_STRIDE;
+                    let record = data.get(at..at + BEHAVIOUR_STRIDE)?;
+                    let count = usize::from(record[2]).min(BEHAVIOUR_STRIDE - 3);
+                    Some(
+                        record[3..3 + count]
+                            .iter()
+                            .take_while(|&&index| (index as i8) >= 0)
+                            .map(|&index| usize::from(index))
+                            .collect(),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let sub_attribute = u32_at(data, u32_at(data, block + SUB_ATTRIBUTES)?)?;
         let map = u32_at(data, sub_attribute)?;
         let end = (map + ENUM_SPAN).min(data.len());
@@ -118,7 +141,7 @@ impl MonsterAnimTable {
         let sections = usize::from(*data.get(sub_attribute + SECTION_COUNT)?).min(3);
         let first = sub_attribute + SECTION_COUNT + 1;
         let section_ends = data.get(first..first + sections)?.to_vec();
-        Some(Self { object_anims, anims, idles, enum_map, section_ends })
+        Some(Self { object_anims, anims, idles, enum_map, section_ends, behaviours })
     }
 
     /// Clip per section for animation `anim`, as the original's play routine
@@ -146,6 +169,32 @@ impl MonsterAnimTable {
             start = end + 1;
         }
         ranges
+    }
+
+    /// The idle state's entry animation record.
+    /// The weighted idles of one behaviour record: per-section clips, the
+    /// animation record and the weight (percent) of each.
+    pub fn idle_rotation(&self, behaviour: usize) -> Vec<([usize; 3], MonsterAnim, u8)> {
+        let Some(indices) = self.behaviours.get(behaviour) else {
+            return Vec::new();
+        };
+        indices
+            .iter()
+            .filter_map(|&index| {
+                let idle = self.idles.get(index)?;
+                let anim = usize::try_from(idle.anim).ok()?;
+                Some((self.clips(anim)?, *self.anims.get(anim)?, idle.weight))
+            })
+            .collect()
+    }
+
+    pub fn idle_record(&self) -> Option<MonsterAnim> {
+        self.anims.get(self.idle_anim()?).copied()
+    }
+
+    /// The walking loop's animation record.
+    pub fn walk_record(&self) -> Option<MonsterAnim> {
+        self.anims.get(self.enum_anim(ANIM_WALK)?).copied()
     }
 
     /// Per-section clips of the idle state's entry animation.

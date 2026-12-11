@@ -921,7 +921,7 @@ mod tests {
         assert_eq!(metrics.period_lag, 1);
         assert_eq!(metrics.period_score, 1.0);
         assert_eq!(metrics.leg + metrics.hip + metrics.upper, 0.0);
-        assert!((metrics.duration_s - 8.0 * 100.0 / 5000.0).abs() < 1e-9);
+        assert!((metrics.duration_s - 8.0 * 100.0 / 3000.0).abs() < 1e-9);
     }
 
     #[test]

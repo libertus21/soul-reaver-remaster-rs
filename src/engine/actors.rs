@@ -22,6 +22,7 @@ use crate::engine::class::RenderClass;
 use crate::engine::frame::FrameState;
 use crate::engine::live::{LiveArena, LiveId};
 use crate::engine::scene::{ActorPose, SceneAssets};
+use crate::monster_anim::MonsterAnim;
 use crate::pose::SlotPose;
 use crate::sra::{
     ClipLabels, ClipSelector, MotionState, PlaybackLoop, SraAnimation, SraClipInfo,
@@ -614,13 +615,170 @@ pub struct SectionPlan {
     pub ranges: Vec<std::ops::RangeInclusive<usize>>,
     pub idle: Option<[usize; 3]>,
     pub walk: Option<[usize; 3]>,
+    /// The animation records behind `idle` and `walk`: speed, start frame and
+    /// interpolation frames.
+    pub idle_anim: Option<MonsterAnim>,
+    pub walk_anim: Option<MonsterAnim>,
+    /// Behaviour 0's weighted idles, each played once, then chosen again.
+    pub idle_rotation: Vec<([usize; 3], MonsterAnim, u8)>,
+    /// Further states with a fixed switch: per-section clips, the record
+    /// (speed, start frame, interpolation frames) and the play mode.
+    pub switches: Vec<([usize; 3], MonsterAnim, PlaybackLoop)>,
+}
+
+/// Raziel's animation sections (bones `0..=13`, `14..=49`, `50..=65`), as the
+/// player's section ranges are set when the player instance is created.
+pub const RAZIEL_SECTIONS: [std::ops::RangeInclusive<usize>; 3] = [0..=13, 14..=49, 50..=65];
+
+/// Raziel's confirmed state switches (`docs/notes/raziel-animation.md`):
+/// `(animation, interpolation frames, mode)` for the idle, jump-up and fall
+/// states, from the constant switch calls of those state handlers.
+pub const RAZIEL_SWITCHES: [(usize, u8, PlaybackLoop); 3] = [
+    (55, 6, PlaybackLoop::Loop),
+    (35, 0, PlaybackLoop::Once),
+    (36, 4, PlaybackLoop::Once),
+];
+
+impl SectionPlan {
+    /// Raziel's plan: three sections all playing the state's animation, with
+    /// the confirmed switch parameters.
+    pub fn raziel(slots: usize) -> Option<Self> {
+        if slots != 66 {
+            return None;
+        }
+        let switches = RAZIEL_SWITCHES
+            .iter()
+            .map(|&(anim, interp_frames, mode)| {
+                let record = MonsterAnim {
+                    speed: 0x1000,
+                    interp_frames,
+                    start_frame: 0,
+                    alpha: 0,
+                    clips: [anim as i8, -1, -1],
+                };
+                ([anim; 3], record, mode)
+            })
+            .collect();
+        Some(Self {
+            ranges: RAZIEL_SECTIONS.to_vec(),
+            idle: None,
+            walk: None,
+            idle_anim: None,
+            walk_anim: None,
+            idle_rotation: Vec::new(),
+            switches,
+        })
+    }
+
+    /// The play mode a fixed switch sets for the state whose clip is `clip`.
+    fn mode_for(&self, clip: usize) -> Option<PlaybackLoop> {
+        self.switches.iter().find(|entry| entry.0[0] == clip).map(|entry| entry.2)
+    }
+}
+
+/// The C runtime `rand()` step the original draws idles with.
+fn crt_rand(seed: &mut u32) -> u32 {
+    *seed = seed.wrapping_mul(214_013).wrapping_add(2_531_011);
+    (*seed >> 16) & 0x7fff
+}
+
+/// The original's weighted idle pick: `rand() % 100`, then subtract each
+/// candidate's weight until the roll falls inside one; the last candidate wins
+/// when the weights sum below the roll.
+fn pick_weighted(weights: &[u8], roll: u32) -> usize {
+    let mut roll = roll % 100;
+    for (index, &weight) in weights.iter().enumerate() {
+        if roll < u32::from(weight) {
+            return index;
+        }
+        roll -= u32::from(weight);
+    }
+    weights.len().saturating_sub(1)
 }
 
 impl SectionPlan {
     /// Per-section clips for the state whose section-0 clip is `clip`.
     fn clips_for(&self, clip: usize) -> Option<[usize; 3]> {
-        [self.idle, self.walk].into_iter().flatten().find(|clips| clips[0] == clip)
+        [self.idle, self.walk]
+            .into_iter()
+            .flatten()
+            .chain(self.switches.iter().map(|entry| entry.0))
+            .find(|clips| clips[0] == clip)
     }
+
+    /// The animation record for the state whose section-0 clip is `clip`.
+    fn record_for(&self, clip: usize) -> Option<MonsterAnim> {
+        [(self.idle, self.idle_anim), (self.walk, self.walk_anim)]
+            .into_iter()
+            .find_map(|(clips, record)| (clips?[0] == clip).then_some(record).flatten())
+            .or_else(|| {
+                self.switches.iter().find(|entry| entry.0[0] == clip).map(|entry| entry.1)
+            })
+    }
+}
+
+/// An interpolation from the pose shown at a clip switch to the new clip.
+#[derive(Debug, Clone)]
+struct Blend {
+    from: Vec<SlotPose>,
+    units: u64,
+}
+
+/// Section time units one 60 Hz tick advances at a record's speed.
+fn per_tick(fps: u32, record: Option<MonsterAnim>) -> u64 {
+    let speed = record.map_or(0x1000, |record| u64::from(record.speed));
+    (units_per_second_for_fps(fps) / 60 * speed) >> 12
+}
+
+/// Unit quaternion `[w, x, y, z]` of a row-major rotation.
+fn quaternion(pose: &SlotPose) -> [f32; 4] {
+    let m = |row: usize, col: usize| pose[row * 3 + col];
+    let trace = m(0, 0) + m(1, 1) + m(2, 2);
+    let q = if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0;
+        [0.25 * s, (m(2, 1) - m(1, 2)) / s, (m(0, 2) - m(2, 0)) / s, (m(1, 0) - m(0, 1)) / s]
+    } else if m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2) {
+        let s = (1.0 + m(0, 0) - m(1, 1) - m(2, 2)).sqrt() * 2.0;
+        [(m(2, 1) - m(1, 2)) / s, 0.25 * s, (m(0, 1) + m(1, 0)) / s, (m(0, 2) + m(2, 0)) / s]
+    } else if m(1, 1) > m(2, 2) {
+        let s = (1.0 + m(1, 1) - m(0, 0) - m(2, 2)).sqrt() * 2.0;
+        [(m(0, 2) - m(2, 0)) / s, (m(0, 1) + m(1, 0)) / s, 0.25 * s, (m(1, 2) + m(2, 1)) / s]
+    } else {
+        let s = (1.0 + m(2, 2) - m(0, 0) - m(1, 1)).sqrt() * 2.0;
+        [(m(1, 0) - m(0, 1)) / s, (m(0, 2) + m(2, 0)) / s, (m(1, 2) + m(2, 1)) / s, 0.25 * s]
+    };
+    let norm = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(f32::EPSILON);
+    q.map(|v| v / norm)
+}
+
+/// Spherical interpolation of the rotation, linear for scale and translation.
+fn slerp_pose(from: &SlotPose, to: &SlotPose, t: f32) -> SlotPose {
+    let (a, mut b) = (quaternion(from), quaternion(to));
+    let mut dot: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
+    if dot < 0.0 {
+        b = b.map(|v| -v);
+        dot = -dot;
+    }
+    let (wa, wb) = if dot > 0.9995 {
+        (1.0 - t, t)
+    } else {
+        let angle = dot.acos();
+        let sin = angle.sin();
+        (((1.0 - t) * angle).sin() / sin, (t * angle).sin() / sin)
+    };
+    let q: [f32; 4] = [0, 1, 2, 3].map(|i| a[i] * wa + b[i] * wb);
+    let norm = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(f32::EPSILON);
+    let [w, x, y, z] = q.map(|v| v / norm);
+    let mut out = *to;
+    out[..9].copy_from_slice(&[
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y),
+        2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x),
+        2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y),
+    ]);
+    for i in 9..13 {
+        out[i] = from[i] + (to[i] - from[i]) * t;
+    }
+    out
 }
 
 /// One resolved live actor with its own animation, selector and observed pose.
@@ -635,12 +793,20 @@ pub struct ActorAnimation {
     last_position: [i32; 3],
     last_tick: Option<u64>,
     sections: Option<SectionPlan>,
+    /// Section-0 clip shown by the last `poses` call, the pose it produced and
+    /// the interpolation running into the current clip.
+    playing: Option<(usize, u64)>,
+    shown: Option<Vec<SlotPose>>,
+    blend: Option<Blend>,
+    /// The idle-rotation entry playing and the tick it started.
+    rotation: Option<(usize, u64)>,
+    seed: u32,
 }
 
 impl ActorAnimation {
     /// Play each animation section's own clip on its bone range.
     pub fn with_sections(mut self, plan: SectionPlan) -> Self {
-        self.sections = (plan.ranges.len() > 1).then_some(plan);
+        self.sections = Some(plan);
         self
     }
 
@@ -667,6 +833,11 @@ impl ActorAnimation {
             last_position: [0; 3],
             last_tick: None,
             sections: None,
+            playing: None,
+            shown: None,
+            blend: None,
+            rotation: None,
+            seed: id.index,
         }
     }
 
@@ -736,28 +907,50 @@ impl ActorAnimation {
         self.selector.clip_opt()
     }
 
-    /// Decode the current clip at the selector's local tick.
-    pub fn poses(
-        &self,
-        tick: u64,
-        fps: u32,
-        policy: PlaybackLoop,
-    ) -> Option<Vec<SlotPose>> {
-        let clip = self.selector.clip_opt()?;
-        let local = self.selector.local_tick(tick);
-        let rate = units_per_second_for_fps(fps);
-        let mut poses = self.animation.poses_for_clip_tick(clip, local, rate, policy).ok()?;
-        // The original switches every section together; sections after the
-        // first play their own clip on their own bone range.
+    /// Pose the current clip at the selector's local tick, as the original's
+    /// animation sections do (`docs/notes/monster-animation.md`, "Playback"):
+    ///
+    /// - the section clock advances `rate / 60 * speed >> 12` units per tick
+    ///   from the record's start time;
+    /// - key frames are blended ([`SraAnimation::angles_at_time`]);
+    /// - a clip switch with interpolation frames slerps from the pose shown at
+    ///   the switch to the new clip's start pose over `frames * 100` units, and
+    ///   the new clip only starts advancing once that interpolation ends;
+    /// - sections after the first play their own clip on their bone range.
+    pub fn poses(&mut self, tick: u64, fps: u32, policy: PlaybackLoop) -> Option<Vec<SlotPose>> {
+        let state_clip = self.selector.clip_opt()?;
+        let state_start = tick.saturating_sub(self.selector.local_tick(tick));
+        let (clips, record, start, policy) = match self.idle_pick(state_clip, state_start, tick, fps) {
+            Some((clips, record, start)) => (Some(clips), Some(record), start, PlaybackLoop::Once),
+            None => {
+                let plan = self.sections.as_ref();
+                let clips = plan.and_then(|plan| plan.clips_for(state_clip));
+                let mode = plan.and_then(|plan| plan.mode_for(state_clip)).unwrap_or(policy);
+                (clips, plan.and_then(|plan| plan.record_for(state_clip)), state_start, mode)
+            }
+        };
+        let clip = clips.map_or(state_clip, |clips| clips[0]);
+        if self.playing != Some((clip, start)) {
+            let frames = record.map_or(0, |record| u64::from(record.interp_frames));
+            self.blend = match self.shown.take() {
+                Some(from) if frames > 0 => Some(Blend { from, units: frames * 100 }),
+                _ => None,
+            };
+            self.playing = Some((clip, start));
+        }
+        let elapsed = tick.saturating_sub(start).saturating_mul(per_tick(fps, record));
+        let interp = self.blend.as_ref().map_or(0, |blend| blend.units);
+        let time = record.map_or(0, |record| u64::from(record.start_frame))
+            + elapsed.saturating_sub(interp);
+        let mut poses = self.clip_poses(clip, time, policy)?;
         if let Some(plan) = &self.sections
-            && let Some(clips) = plan.clips_for(clip)
+            && let Some(clips) = clips
         {
             for (range, &section_clip) in plan.ranges.iter().zip(clips.iter()).skip(1) {
                 if section_clip == clip {
                     continue;
                 }
-                let Ok(other) = self.animation.poses_for_clip_tick(section_clip, local, rate, policy)
-                else {
+                let Some(other) = self.clip_poses(section_clip, time, policy) else {
                     continue;
                 };
                 for slot in range.clone() {
@@ -767,7 +960,62 @@ impl ActorAnimation {
                 }
             }
         }
+        if let Some(blend) = &self.blend {
+            if elapsed < blend.units {
+                let t = elapsed as f32 / blend.units as f32;
+                for (pose, from) in poses.iter_mut().zip(&blend.from) {
+                    *pose = slerp_pose(from, pose, t);
+                }
+            } else {
+                self.blend = None;
+            }
+        }
+        self.shown = Some(poses.clone());
         Some(poses)
+    }
+
+    /// The idle state's weighted rotation (`docs/notes/monster-animation.md`,
+    /// "Idle rotation"): entering the state draws an idle; each one plays once
+    /// and, when it ends, the next one is drawn.
+    fn idle_pick(
+        &mut self,
+        state_clip: usize,
+        state_start: u64,
+        tick: u64,
+        fps: u32,
+    ) -> Option<([usize; 3], MonsterAnim, u64)> {
+        let plan = self.sections.as_ref()?;
+        if plan.idle_rotation.is_empty() || plan.idle.map(|clips| clips[0]) != Some(state_clip) {
+            self.rotation = None;
+            return None;
+        }
+        let weights: Vec<u8> = plan.idle_rotation.iter().map(|entry| entry.2).collect();
+        let finished = |(index, start): (usize, u64)| {
+            let (clips, record, _) = plan.idle_rotation[index];
+            let frames = self.animation.frame_count_of(clips[0]).unwrap_or(1) as u64;
+            let divisor = self.animation.divisor_of(clips[0]).unwrap_or(100).max(1) as u64;
+            let length = u64::from(record.interp_frames) * 100
+                + (frames * divisor).saturating_sub(u64::from(record.start_frame));
+            tick.saturating_sub(start) * per_tick(fps, Some(record)).max(1) >= length
+        };
+        let next_start = match self.rotation {
+            Some((_, start)) if start < state_start => Some(state_start),
+            None => Some(state_start),
+            Some(current) if finished(current) => Some(tick),
+            Some(_) => None,
+        };
+        if let Some(start) = next_start {
+            let index = pick_weighted(&weights, crt_rand(&mut self.seed));
+            self.rotation = Some((index, start));
+        }
+        let (index, start) = self.rotation?;
+        let (clips, record, _) = self.sections.as_ref()?.idle_rotation[index];
+        Some((clips, record, start))
+    }
+
+    fn clip_poses(&self, clip: usize, time: u64, policy: PlaybackLoop) -> Option<Vec<SlotPose>> {
+        let angles = self.animation.angles_at_time(clip, time, policy).ok()?;
+        Some(crate::sra::poses_from_angles(&angles))
     }
 
     /// The bounded per-actor diagnostic line.
@@ -865,7 +1113,7 @@ impl ActorAnimations {
                 });
                 continue;
             };
-            let Ok(animation) = SraAnimation::load(bytes, slots) else {
+            let Ok(animation) = SraAnimation::load_beside(path, bytes, slots) else {
                 unresolved.push(UnresolvedActor {
                     id,
                     name: object.name.clone(),
@@ -884,7 +1132,13 @@ impl ActorAnimations {
                     ranges: table.section_ranges(slots),
                     idle: table.idle_clips(),
                     walk: table.walk_clips(),
+                    idle_anim: table.idle_record(),
+                    walk_anim: table.walk_record(),
+                    idle_rotation: table.idle_rotation(0),
+                    switches: Vec::new(),
                 });
+            } else if object.class == RenderClass::Raziel {
+                sections = SectionPlan::raziel(slots);
             }
             let actor = ActorAnimation::new(
                 id,
@@ -1538,7 +1792,7 @@ mod tests {
         assert_eq!(sluagh.jump_up, None, "unmeasured states stay at rest");
 
         let hunter = store.for_sra("HUNTER.SRA");
-        assert_eq!((hunter.idle, hunter.walk), (Some(2), Some(7)));
+        assert_eq!((hunter.idle, hunter.walk), (Some(9), Some(14)), "animation-list indices");
         assert_eq!(
             (hunter.jump_up, hunter.fall, hunter.land),
             (None, None, None),
@@ -1775,9 +2029,129 @@ mod tests {
             ranges: vec![0..=7, 8..=23],
             idle: Some([10, 8, 10]),
             walk: Some([0, 0, 0]),
+            idle_anim: None,
+            walk_anim: None,
+            idle_rotation: Vec::new(),
+            switches: Vec::new(),
         };
         assert_eq!(plan.clips_for(10), Some([10, 8, 10]));
         assert_eq!(plan.clips_for(0), Some([0, 0, 0]));
         assert_eq!(plan.clips_for(5), None, "an unmapped clip plays on every bone");
+    }
+
+    #[test]
+    fn slerp_pose_keeps_the_endpoints_and_halves_a_quarter_turn() {
+        let identity: crate::pose::SlotPose =
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+        let mut quarter = identity;
+        quarter[..9].copy_from_slice(&[0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        quarter[10] = 8.0;
+        let close = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert!(close(&super::slerp_pose(&identity, &quarter, 0.0), &identity));
+        assert!(close(&super::slerp_pose(&identity, &quarter, 1.0), &quarter));
+        let half = super::slerp_pose(&identity, &quarter, 0.5);
+        let c = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(close(&half[..9], &[c, -c, 0.0, c, c, 0.0, 0.0, 0.0, 1.0]), "{half:?}");
+        assert!((half[10] - 4.0).abs() < 1e-6, "translation is linear");
+    }
+
+    #[test]
+    fn a_section_plan_returns_the_record_of_the_state_being_played() {
+        let walk = crate::monster_anim::MonsterAnim {
+            speed: 0x1388,
+            interp_frames: 4,
+            start_frame: 0,
+            alpha: 0,
+            clips: [0, -1, -1],
+        };
+        let plan = super::SectionPlan {
+            ranges: vec![0..=34],
+            idle: Some([8, 8, 8]),
+            walk: Some([0, 0, 0]),
+            idle_anim: None,
+            walk_anim: Some(walk),
+            idle_rotation: Vec::new(),
+            switches: Vec::new(),
+        };
+        assert_eq!(plan.record_for(0), Some(walk));
+        assert_eq!(plan.record_for(8), None, "idle has no record here");
+    }
+
+    #[test]
+    fn the_crt_rand_step_matches_the_c_runtime_sequence() {
+        let mut seed = 1;
+        let values: Vec<u32> = (0..3).map(|_| super::crt_rand(&mut seed)).collect();
+        assert_eq!(values, [41, 18467, 6334]);
+    }
+
+    #[test]
+    fn a_weighted_pick_subtracts_each_weight_from_the_roll() {
+        let weights = [50, 10, 20, 20];
+        assert_eq!(super::pick_weighted(&weights, 49), 0);
+        assert_eq!(super::pick_weighted(&weights, 50), 1);
+        assert_eq!(super::pick_weighted(&weights, 199), 3, "the roll is taken modulo 100");
+        assert_eq!(super::pick_weighted(&[30, 30], 99), 1, "a short sum keeps the last idle");
+    }
+
+    #[test]
+    fn the_idle_state_draws_a_new_weighted_idle_each_time_one_ends() {
+        let record = crate::monster_anim::MonsterAnim {
+            speed: 0x1000,
+            interp_frames: 0,
+            start_frame: 0,
+            alpha: 0,
+            clips: [1, -1, -1],
+        };
+        let mut actor = ActorAnimation::new(
+            LiveId { index: 7, generation: 0 },
+            "skinner".to_string(),
+            "SKINNER.SRA".to_string(),
+            multi_clip_animation(&[(1, 100), (2, 100), (2, 100)]),
+            ClipLabels { idle: Some(1), ..ClipLabels::NONE },
+        )
+        .with_sections(super::SectionPlan {
+            ranges: vec![0..=0],
+            idle: Some([1, 1, 1]),
+            walk: None,
+            idle_anim: Some(record),
+            walk_anim: None,
+            idle_rotation: vec![([1, 1, 1], record, 50), ([2, 2, 2], record, 50)],
+            switches: Vec::new(),
+        });
+        let mut seed = 7;
+        let mut expected = Vec::new();
+        let mut seen = Vec::new();
+        for tick in 0..12 {
+            actor.observe(tick, [0, 0, 0]);
+            actor.poses(tick, crate::sra::ANIMATION_FPS, crate::sra::PlaybackLoop::Loop).expect("a pose");
+            // 2 keys x 100 units at 50 units per tick: each idle lasts 4 ticks.
+            if tick % 4 == 0 {
+                expected.push((super::pick_weighted(&[50, 50], super::crt_rand(&mut seed)), tick));
+            }
+            seen.push(actor.rotation.expect("the idle state rotates"));
+        }
+        let starts: Vec<(usize, u64)> = seen.into_iter().fold(Vec::new(), |mut acc, entry| {
+            if acc.last() != Some(&entry) {
+                acc.push(entry);
+            }
+            acc
+        });
+        assert_eq!(starts, expected);
+    }
+
+    #[test]
+    fn raziel_plays_the_confirmed_switches_on_his_three_sections() {
+        use crate::sra::PlaybackLoop;
+        assert!(super::SectionPlan::raziel(44).is_none(), "only Raziel's 66-bone skeleton");
+        let plan = super::SectionPlan::raziel(66).expect("Raziel's plan");
+        assert_eq!(plan.ranges, vec![0..=13, 14..=49, 50..=65]);
+        assert_eq!(plan.clips_for(55), Some([55, 55, 55]));
+        assert_eq!(plan.record_for(55).map(|record| record.interp_frames), Some(6));
+        assert_eq!(plan.mode_for(55), Some(PlaybackLoop::Loop));
+        assert_eq!(plan.record_for(35).map(|record| record.interp_frames), Some(0));
+        assert_eq!(plan.mode_for(35), Some(PlaybackLoop::Once));
+        assert_eq!(plan.record_for(36).map(|record| record.interp_frames), Some(4));
+        assert_eq!(plan.mode_for(36), Some(PlaybackLoop::Once));
+        assert_eq!(plan.mode_for(2), None, "walk keeps the caller's policy");
     }
 }

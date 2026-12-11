@@ -42,9 +42,9 @@
         "idle": "visual",
         "walk": "visual"
       },
-      "idle": "2",
+      "idle": "9",
       "updated": "2026-11-22T22:07:24Z",
-      "walk": "7"
+      "walk": "14"
     },
     "KAIN.SRA": {
       "assigned_at": "2026-11-24T05:01:06Z",
@@ -256,9 +256,9 @@
         "idle": "visual",
         "walk": "visual"
       },
-      "idle": "5",
+      "idle": "17",
       "updated": "2026-11-24T05:01:11Z",
-      "walk": "11"
+      "walk": "26"
     }
   },
   "version": 1

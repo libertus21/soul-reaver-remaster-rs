@@ -36,7 +36,7 @@ your own install; nothing is bundled.
 | `.SRL` clip summary | `cargo run -- --srl-info <FILE.SRL>` | Parses the 20-byte `.SRL` header and prints track count, frame count, fps and derived duration, asserting `len = 20 + tracks*frames*48`. The cells are per-frame 48-byte 3x4 transforms; the track-to-bone binding stays UNKNOWN (`docs/notes/srl-animation.md`). |
 | `--level-render` (orbit + fly) | `cargo run -- --level-render <PATH>` / `cargo run -- --level-render --bigfile <BIGFILE.DAT> --entry <INDEX>` / `cargo run -- --level-render --bigfile <BIGFILE.DAT> --group under [--objects] [--textures <TEXTURES.BIG>]` | Renders room geometry, flat or textured from `TEXTURES.BIG`. Orbit, wheel zoom, pan, `R` reset; `F` enters a first-person fly camera. `--objects` adds each placed object's real archived model at its world position; `--textures` textures both rooms and models. |
 | Level reachability | `cargo run -- --level-reach --bigfile <BIGFILE.DAT> [--start <UNIT>] [--names]` | BFS from `under1` over the decoded link graph, then groups reachable, in-degree islands and inbound-but-unreachable units. `--names` lists each island unit. Corrected reader: 372 discovered / 334 reachable / 38 unreachable / 1 island (`push1`). |
-| Engine play mode | `cargo run -- --play --bigfile <BIGFILE.DAT> --textures <TEXTURES.BIG>` / `cargo run -- --play --headless --bigfile <BIGFILE.DAT> --ticks <N>` | Opens a deterministic engine window (orbit, fly or player camera; player mode is `WASD`, `Space` jumps, `Q` shifts between the material and spectral realms, `F` cycles the camera, `Esc` exits 0), or prints one headless acceptance line with the FNV-1a 64 state digest. Fixed 60 Hz clock, 48-slot tracker, name-keyed spawning, 18-stage frame loop, solid room walls, Z-up gravity with ground/landing, ceiling blocking, a synthetic ground-only jump and a Z-up third-person player camera. The authored placed-object seed pass runs in both windowed and headless modes. `--sra <FILE>` optionally animates the player mesh from the shipped packed-channel table (presentation only; each clip plays at a constant time-unit clock rate divided by its own divisor, default 50 fps for a divisor-100 clip, `--anim-fps <N>`, `--anim-once`). The state map follows five confirmed clips — idle `55`, walk `2`, jump-up `35`, fall `36`, land `37` — with `--clip-idle/--clip-walk/--clip-jump-up/--clip-fall/--clip-land` overrides and the `--clip-jump` all-three shortcut. Still no AI, scripts or audio. Distance culling follows the player, so
+| Engine play mode | `cargo run -- --play --bigfile <BIGFILE.DAT> --textures <TEXTURES.BIG>` / `cargo run -- --play --headless --bigfile <BIGFILE.DAT> --ticks <N>` | Opens a deterministic engine window (orbit, fly or player camera; player mode is `WASD`, `Space` jumps, `Q` shifts between the material and spectral realms, `F` cycles the camera, `Esc` exits 0), or prints one headless acceptance line with the FNV-1a 64 state digest. Fixed 60 Hz clock, 48-slot tracker, name-keyed spawning, 18-stage frame loop, solid room walls, Z-up gravity with ground/landing, ceiling blocking, a synthetic ground-only jump and a Z-up third-person player camera. The authored placed-object seed pass runs in both windowed and headless modes. `--sra <FILE>` optionally animates the player mesh from the shipped packed-channel table (presentation only; each clip plays at a constant time-unit clock rate divided by its own divisor, default 30 fps for a divisor-100 clip, the original 3000 units/s, `--anim-fps <N>`, `--anim-once`). The state map follows five confirmed clips — idle `55`, walk `2`, jump-up `35`, fall `36`, land `37` — with `--clip-idle/--clip-walk/--clip-jump-up/--clip-fall/--clip-land` overrides and the `--clip-jump` all-three shortcut. Still no AI, scripts or audio. Distance culling follows the player, so
 offset zones draw their actors (`docs/notes/play-culling.md`). Current 60-tick
 digests: `under1` `ede39c540a10ee39`, `skinnr1` `3ec0f457b5b1d0b4`. |
 
@@ -193,8 +193,22 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   each monster's idle (first idle-list record) and walk (`MON_PlayAnim` enum 2)
   come from its own animation tables, per animation section, and replace the
   stored visual labels (`docs/notes/monster-animation.md`). The monster AI is
-  still synthetic, so turns, attacks, hits and deaths are not played, and play
-  speed / interpolation are not applied.
+  still synthetic, so turns, attacks, hits and deaths are not played; an idle
+  monster cycles its weighted idles as the original does. Playback
+  follows the original clock (3000 units/s), the record's speed and start frame,
+  key-frame blending and the slerp into a new clip over its interpolation
+  frames; the interpolation's alpha curve is not applied.
+- **Raziel's sections and confirmed switches.** With `--sra-dir`, Raziel plays
+  on his three animation sections (bones `0..13`, `14..49`, `50..65`). Idle
+  (55, loop, 6 interpolation frames), jump-up (35, once, 0) and fall (36,
+  once, 4) switch as the original's state handlers do. The rest of the player
+  state machine, and the locomotion speed table, are not ported
+  (`docs/notes/raziel-animation.md`).
+- **`.SRA` clips are indexed by the object's animation list.** Entries that
+  borrow another object's animation (`0x0FACE0FF` + index + name) are resolved
+  from the sibling file, so `hunter` (30/30), `wrshp` (39/39) and the villagers
+  (26/26) get every animation at its true index. The old scan compacted the
+  list and shifted indices (`docs/notes/sra-anim-list.md`).
 - **Body animation beyond that is from the packed channel only.** The original SR1
   spline system does not drive actors in the remaster: a read-only Frida capture
   on the live game armed its hooks with zero failures, the spline set selector
@@ -209,7 +223,7 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   **packed-channel frame table**: `cargo run -- --animate --sra <FILE>
   --bigfile <DAT> --entry <INDEX>` decodes one frame, and `--play ... --sra
   <FILE>` skins the player mesh from the canonical tick count through an
-  explicit integer playback clock (default 50 fps; `--anim-fps <N>`,
+  explicit integer playback clock (default 30 fps, the original rate; `--anim-fps <N>`,
   `--anim-once`). Non-player
   actors and the spline/keyed producers remain unwired; `.SRM` has no
   hierarchy, so `--pose` is a local cluster rotation only and the
