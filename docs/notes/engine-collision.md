@@ -97,11 +97,11 @@ hash order. There is no `HashMap` or `HashSet` on this path; 512 units is about
 called by stage 9 after the horizontal sweep. The velocity is signed: positive
 is rising (a jump), negative is falling, zero is grounded or at the apex.
 
-1. Gravity is `GRAVITY_SUBUNITS_PER_TICK2` (one world unit per tick squared) and
-   is subtracted every tick, for both rising and falling motion. Downward speed
-   is capped at `MAX_FALL_SUBUNITS_PER_TICK` (16 world units per tick). Both are
-   documented synthetic values; the original values are UNKNOWN.
-2. The candidate height is `from.y + velocity` after gravity.
+1. **Superseded (2026-12-11):** gravity, the speed clamp and the integrator are
+   now the original's (`docs/notes/player-physics.md`): velocity in world units
+   per 1/30 s frame, gravity `-16`, clamp `256`, integrated at `t = 0x800` per
+   60 Hz tick.
+2. The candidate height is `from.y` plus the integrator's position delta.
 3. **Rising**: `ceiling_height(x, z, from.y)` returns the lowest near-horizontal
    surface strictly above the feet. The feet may rise until the head
    (`feet + PLAYER_HEIGHT_UNITS`, a synthetic 48 units) reaches that surface.
@@ -132,6 +132,11 @@ higher storey acts as a ceiling from below. This uses the classification the
 gravity slice already produced; nothing is re-parsed or re-classified.
 
 ## Jump rule
+
+> **Superseded (2026-12-11)** by the original jump in
+> `docs/notes/player-physics.md` (crouch, take-off `154`, running jump `83`
+> forward, air control `40`, peak 741 units). The text below is the history of
+> the synthetic rule.
 
 `InputButton::Jump` already existed in the stable input enum (code 5); the jump
 rule consumes its **press edge**, so the input script is data and never a

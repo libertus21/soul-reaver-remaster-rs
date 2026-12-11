@@ -118,17 +118,6 @@ const MAX_SLIDE_ITERATIONS: usize = 4;
 /// Extra precision used when projecting a leftover delta onto a tangent.
 const PROJECT_SCALE: i128 = 1 << 20;
 
-/// Gravity acceleration, in fixed-point subunits per tick squared.
-///
-/// One world unit per tick squared is a documented synthetic value; the
-/// original acceleration is UNKNOWN and is not claimed.
-pub const GRAVITY_SUBUNITS_PER_TICK2: i64 = SUBUNITS;
-
-/// Terminal downward speed, in fixed-point subunits per tick (16 world units).
-///
-/// The cap bounds the per-tick delta and keeps a long fall from overflowing.
-pub const MAX_FALL_SUBUNITS_PER_TICK: i64 = 16 * SUBUNITS;
-
 /// Largest upward step a grounded player snaps onto in one tick.
 ///
 /// A walkable slope may stand a few units higher between two ticks; this
@@ -141,14 +130,6 @@ pub const MAX_STEP_UP_UNITS: i32 = 4;
 /// may rise until `feet + height` reaches the surface above. This is a
 /// documented synthetic value; the original player height is UNKNOWN.
 pub const PLAYER_HEIGHT_UNITS: i32 = 48;
-
-/// Upward jump impulse, in fixed-point subunits per tick.
-///
-/// Ten world units per tick is a documented synthetic value chosen below the
-/// terminal fall speed so the rise is bounded and the jump arc is visible. Under
-/// [`GRAVITY_SUBUNITS_PER_TICK2`] the discrete arc peaks 45 world units above the
-/// launch point. The original jump impulse is UNKNOWN and is not claimed.
-pub const JUMP_IMPULSE_SUBUNITS_PER_TICK: i64 = 10 * SUBUNITS;
 
 /// One floor triangle kept for ground detection, with its geometric normal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,9 +189,9 @@ impl FloorTriangle {
 pub struct VerticalStep {
     /// New feet height along the world up axis, in integer world units.
     pub vertical: i32,
-    /// Downward velocity after the step, in fixed-point subunits per tick.
-    /// Negative means falling; zero means grounded.
-    pub velocity_subunits: i64,
+    /// Vertical velocity after the step, in world units per 1/30 s frame (the
+    /// original's unit). Negative means falling; zero means grounded.
+    pub velocity: i64,
     /// True when the step ended resting on a walkable floor.
     pub grounded: bool,
 }
@@ -661,10 +642,9 @@ impl CollisionMesh {
     /// Integrate one gravity tick and resolve the player against the floors and
     /// the ceiling.
     ///
-    /// The velocity is signed. Downward movement is negative and accumulates
-    /// [`GRAVITY_SUBUNITS_PER_TICK2`] per tick, capped at
-    /// [`MAX_FALL_SUBUNITS_PER_TICK`]. Upward movement is positive (a jump
-    /// impulse) and loses the same gravity each tick.
+    /// The velocity is signed, in world units per 1/30 s frame, and follows the
+    /// original integrator ([`crate::engine::player_physics::integrate`]) with
+    /// its gravity and per-axis clamp. Upward movement is positive.
     ///
     /// - **Rising**: the candidate feet are `from.y + velocity`. The lowest
     ///   surface strictly above the feet is the ceiling. The feet may rise until
@@ -681,25 +661,20 @@ impl CollisionMesh {
     /// A mesh with no surfaces leaves `from.y` untouched and reports
     /// `grounded = false`: there is no ground geometry, so gravity and the jump
     /// impulse both do nothing.
-    pub fn vertical_step(&self, from: [i32; 3], velocity_subunits: i64) -> VerticalStep {
+    pub fn vertical_step(&self, from: [i32; 3], velocity: i64) -> VerticalStep {
         let up = from[UP];
         let horizontal = horizontal_of(from);
         if self.surfaces.is_empty() {
             return VerticalStep {
                 vertical: up,
-                velocity_subunits: 0,
+                velocity: 0,
                 grounded: false,
             };
         }
-        let velocity = velocity_subunits
-            .saturating_sub(GRAVITY_SUBUNITS_PER_TICK2)
-            .max(-MAX_FALL_SUBUNITS_PER_TICK);
-        let candidate_up = to_world(
-            i64::from(up)
-                .saturating_mul(SUBUNITS)
-                .saturating_add(velocity),
-        );
-        if velocity > 0 {
+        use crate::engine::player_physics::{GRAVITY, integrate};
+        let (delta, velocity) = integrate(velocity, GRAVITY);
+        let candidate_up = saturate_i32(i128::from(up) + i128::from(delta));
+        if delta > 0 {
             if let Some(ceiling) =
                 self.ceiling_height(horizontal[0], horizontal[1], up)
             {
@@ -709,14 +684,14 @@ impl CollisionMesh {
                     // through the floor the player is already standing on.
                     return VerticalStep {
                         vertical: up.max(max_feet),
-                        velocity_subunits: 0,
+                        velocity: 0,
                         grounded: false,
                     };
                 }
             }
             return VerticalStep {
                 vertical: candidate_up,
-                velocity_subunits: velocity,
+                velocity,
                 grounded: false,
             };
         }
@@ -724,12 +699,12 @@ impl CollisionMesh {
         match self.ground_height(horizontal[0], horizontal[1], max_support) {
             Some(surface) if candidate_up <= surface => VerticalStep {
                 vertical: surface,
-                velocity_subunits: 0,
+                velocity: 0,
                 grounded: true,
             },
             _ => VerticalStep {
                 vertical: candidate_up,
-                velocity_subunits: velocity,
+                velocity,
                 grounded: false,
             },
         }
@@ -1475,7 +1450,7 @@ mod tests {
         for _ in 0..200 {
             let step = mesh.vertical_step(position, velocity);
             position[2] = step.vertical;
-            velocity = step.velocity_subunits;
+            velocity = step.velocity;
             assert!(
                 position[2] >= 0,
                 "the player must never pass through the floor: {position:?}"
@@ -1499,9 +1474,9 @@ mod tests {
             let step = mesh.vertical_step(position, velocity);
             assert!(step.grounded, "tick {tick} lost the ground");
             assert_eq!(step.vertical, 0, "tick {tick} moved the resting height");
-            assert_eq!(step.velocity_subunits, 0, "tick {tick} kept falling");
+            assert_eq!(step.velocity, 0, "tick {tick} kept falling");
             position[2] = step.vertical;
-            velocity = step.velocity_subunits;
+            velocity = step.velocity;
         }
     }
 
@@ -1530,7 +1505,7 @@ mod tests {
 
         // Step horizontally off the ledge, then fall.
         position = [300, 0, resting.vertical];
-        velocity = resting.velocity_subunits;
+        velocity = resting.velocity;
         let mut fell = false;
         let mut landed = false;
         for _ in 0..200 {
@@ -1540,7 +1515,7 @@ mod tests {
                 fell = true;
             }
             position[2] = step.vertical;
-            velocity = step.velocity_subunits;
+            velocity = step.velocity;
             if step.grounded {
                 landed = true;
                 assert_eq!(step.vertical, -100, "must land on the lower floor");
@@ -1562,7 +1537,7 @@ mod tests {
         let mesh = CollisionMesh::default();
         let step = mesh.vertical_step([0, 0, -7], -5000);
         assert_eq!(step.vertical, -7);
-        assert_eq!(step.velocity_subunits, 0);
+        assert_eq!(step.velocity, 0);
         assert!(!step.grounded);
     }
 
@@ -1576,8 +1551,8 @@ mod tests {
             for _ in 0..40 {
                 let step = mesh.vertical_step(position, velocity);
                 position[2] = step.vertical;
-                velocity = step.velocity_subunits;
-                observed.push((step.vertical, step.velocity_subunits, step.grounded));
+                velocity = step.velocity;
+                observed.push((step.vertical, step.velocity, step.grounded));
             }
             observed
         }
@@ -1591,13 +1566,13 @@ mod tests {
     /// the caller sees the final grounded sample.
     fn jump_arc(mesh: &CollisionMesh, from_y: i32) -> Vec<(i32, i64, bool)> {
         let mut position = [0, 0, from_y];
-        let mut velocity = super::JUMP_IMPULSE_SUBUNITS_PER_TICK;
+        let mut velocity = crate::engine::player_physics::JUMP_VELOCITY;
         let mut observed = Vec::new();
         for _ in 0..200 {
             let step = mesh.vertical_step(position, velocity);
             position[2] = step.vertical;
-            velocity = step.velocity_subunits;
-            observed.push((step.vertical, step.velocity_subunits, step.grounded));
+            velocity = step.velocity;
+            observed.push((step.vertical, step.velocity, step.grounded));
             if step.grounded {
                 break;
             }
@@ -1611,8 +1586,8 @@ mod tests {
         let arc = jump_arc(&mesh, 0);
 
         let peak = arc.iter().map(|sample| sample.0).max().expect("an arc");
-        let impulse_units = (super::JUMP_IMPULSE_SUBUNITS_PER_TICK / super::SUBUNITS) as i32;
-        let expected_peak = impulse_units * (impulse_units - 1) / 2;
+        // The original integrator's standing jump (`player_physics`).
+        let expected_peak = 741;
         assert!(peak > 0, "the jump must rise: {arc:?}");
         assert_eq!(peak, expected_peak, "the discrete arc peaks at the documented height");
         assert!(arc.iter().all(|sample| sample.0 >= 0), "the jump must not fall through the floor");
@@ -1697,9 +1672,9 @@ mod tests {
 
     #[test]
     fn an_upward_step_without_surfaces_does_nothing() {
-        let step = CollisionMesh::default().vertical_step([0, 0, 42], super::JUMP_IMPULSE_SUBUNITS_PER_TICK);
+        let step = CollisionMesh::default().vertical_step([0, 0, 42], crate::engine::player_physics::JUMP_VELOCITY);
         assert_eq!(step.vertical, 42);
-        assert_eq!(step.velocity_subunits, 0);
+        assert_eq!(step.velocity, 0);
         assert!(!step.grounded);
     }
 
@@ -1715,12 +1690,12 @@ mod tests {
             let mut observed = Vec::new();
             for tick in 0..120 {
                 if tick == 5 {
-                    velocity = super::JUMP_IMPULSE_SUBUNITS_PER_TICK;
+                    velocity = crate::engine::player_physics::JUMP_VELOCITY;
                 }
                 let step = mesh.vertical_step(position, velocity);
                 position[2] = step.vertical;
-                velocity = step.velocity_subunits;
-                observed.push((step.vertical, step.velocity_subunits, step.grounded));
+                velocity = step.velocity;
+                observed.push((step.vertical, step.velocity, step.grounded));
             }
             observed
         }

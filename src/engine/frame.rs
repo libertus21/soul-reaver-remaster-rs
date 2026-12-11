@@ -45,7 +45,22 @@ use crate::engine::actor::{ActorProfile, ActorRuntime};
 use crate::engine::axis::{HORIZONTAL_A, HORIZONTAL_B, UP};
 use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
-use crate::engine::collision::{CollisionMesh, JUMP_IMPULSE_SUBUNITS_PER_TICK};
+use crate::engine::collision::CollisionMesh;
+use crate::engine::player_physics::{
+    AIR_CONTROL_FORWARD, JUMP_VELOCITY, RUNNING_JUMP_FORWARD, RUNNING_TAKEOFF_TICKS,
+    STANDING_TAKEOFF_TICKS, horizontal_step,
+};
+
+/// A jump in progress (`docs/notes/player-physics.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlayerJump {
+    /// Crouching before take-off: ticks left, and whether it is the running
+    /// jump, along `direction` (`[right, forward]`).
+    Prepare { ticks: u32, running: bool, direction: [i32; 2] },
+    /// Airborne: a constant horizontal speed (world units per 1/30 s frame)
+    /// along `direction`. The standing jump steers with the stick.
+    Air { speed: i64, direction: [i32; 2], control: bool },
+}
 use crate::engine::determinism::{WorldEntry, WorldState, world_state_hash_with_interactions};
 use crate::engine::events::{EngineEvent, EventQueue};
 use crate::engine::input::{InputButton, InputEvent, InputFrame, InputQueue};
@@ -309,10 +324,14 @@ pub struct FrameState {
     events: EventQueue,
     current_input: InputFrame,
     player: Option<LiveId>,
-    /// Signed vertical velocity in fixed-point subunits per tick. Positive is
-    /// rising (a jump); negative is falling; zero is grounded or at the apex.
-    /// Not part of the canonical fold.
+    /// Signed vertical velocity in world units per 1/30 s frame (the original's
+    /// unit). Positive is rising (a jump); negative is falling; zero is
+    /// grounded. Not part of the canonical fold.
     player_vertical_velocity: i64,
+    /// The jump in progress, if any.
+    player_jump: Option<PlayerJump>,
+    /// The last non-zero move input `[right, forward]`.
+    player_heading: [i32; 2],
     /// Whether the player ended the last tick resting on a walkable floor.
     player_grounded: bool,
     /// Whether stage 9 committed a non-zero horizontal delta this tick.
@@ -368,6 +387,8 @@ impl FrameState {
             current_input: InputFrame::NONE,
             player: None,
             player_vertical_velocity: 0,
+            player_jump: None,
+            player_heading: [0, 1],
             player_grounded: false,
             player_moving: false,
             player_yaw: None,
@@ -527,6 +548,8 @@ impl FrameState {
         self.scratch = FrameScratch::default();
         self.view = CullView::default();
         self.player_vertical_velocity = 0;
+        self.player_jump = None;
+        self.player_heading = [0, 1];
         self.player_grounded = false;
         self.player_moving = false;
         self.player_yaw = None;
@@ -1063,12 +1086,13 @@ impl FrameState {
     /// tick cannot change the position on its own. The sweep stops before walls
     /// and slides along them.
     ///
-    /// A `Jump` press edge starts a jump only when the player ended the previous
-    /// tick grounded; it replaces the signed vertical velocity with
-    /// [`JUMP_IMPULSE_SUBUNITS_PER_TICK`]. Because the edge is consumed once and
-    /// the flag is `false` while airborne, a held button and a mid-air press do
-    /// nothing, so there is no double jump. Landing sets `grounded` again and the
-    /// next press edge is allowed.
+    /// A `Jump` press edge while grounded starts the original's jump
+    /// (`docs/notes/player-physics.md`): a crouch that holds the player still
+    /// ([`STANDING_TAKEOFF_TICKS`] standing, [`RUNNING_TAKEOFF_TICKS`] when
+    /// moving), then take-off at [`JUMP_VELOCITY`]. The running jump flies
+    /// forward at [`RUNNING_JUMP_FORWARD`]; the standing jump steers at
+    /// [`AIR_CONTROL_FORWARD`] while the stick is held. A held button and a
+    /// mid-air press do nothing; landing ends the jump.
     ///
     /// Vertical motion (`Z`) is resolved after the horizontal sweep, at the
     /// resulting horizontal point: gravity accumulates a signed velocity, a
@@ -1094,11 +1118,58 @@ impl FrameState {
         }
 
         let [right, forward] = self.current_input.move_axis();
+        let axis_held = right != 0 || forward != 0;
+        if axis_held {
+            self.player_heading = [right, forward];
+        }
+        // A press while grounded starts the crouch; take-off follows when the
+        // crouch animation ends (`player_physics`).
+        let mut takeoff = false;
+        match self.player_jump {
+            None if self.player_grounded
+                && self.current_input.is_pressed(InputButton::Jump) =>
+            {
+                let running = self.player_moving;
+                let ticks = if running { RUNNING_TAKEOFF_TICKS } else { STANDING_TAKEOFF_TICKS };
+                self.player_jump =
+                    Some(PlayerJump::Prepare { ticks, running, direction: self.player_heading });
+            }
+            Some(PlayerJump::Prepare { ticks, running, direction }) => {
+                if ticks > 1 {
+                    self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, running, direction });
+                } else {
+                    takeoff = true;
+                    let speed = if running { RUNNING_JUMP_FORWARD } else { 0 };
+                    self.player_jump =
+                        Some(PlayerJump::Air { speed, direction, control: !running });
+                }
+            }
+            Some(PlayerJump::Air { control: true, .. }) if axis_held => {
+                self.player_jump = Some(PlayerJump::Air {
+                    speed: AIR_CONTROL_FORWARD,
+                    direction: [right, forward],
+                    control: true,
+                });
+            }
+            _ => {}
+        }
+        let planned = match self.player_jump {
+            Some(PlayerJump::Prepare { .. }) => None,
+            Some(PlayerJump::Air { speed, direction, .. }) => {
+                Some(horizontal_step(speed, direction)).filter(|step| *step != [0, 0])
+            }
+            None => axis_held.then(|| {
+                [
+                    right.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK),
+                    forward.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK),
+                ]
+            }),
+        };
         let mut horizontal_delta = None;
-        if right != 0 || forward != 0 {
+        if let Some([step_a, step_b]) = planned {
             let mut delta = [0i32; 3];
-            delta[HORIZONTAL_A] = right.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK);
-            delta[HORIZONTAL_B] = forward.saturating_mul(PLAYER_SPEED_UNITS_PER_TICK);
+            delta[HORIZONTAL_A] = step_a;
+            delta[HORIZONTAL_B] = step_b;
             // Closed doors add their walls to the room walls for the horizontal
             // sweep only; open doors and the room-alone case keep the old path.
             self.interaction.rebuild(&self.world.collision);
@@ -1123,8 +1194,8 @@ impl FrameState {
             self.player_yaw_binary = pose::binary_yaw_from_direction(dx as f32, dy as f32);
         }
 
-        if self.player_grounded && self.current_input.is_pressed(InputButton::Jump) {
-            self.player_vertical_velocity = JUMP_IMPULSE_SUBUNITS_PER_TICK;
+        if takeoff {
+            self.player_vertical_velocity = JUMP_VELOCITY;
         }
 
         let Ok(position) = self.live.get(player).map(|object| object.position) else {
@@ -1134,8 +1205,11 @@ impl FrameState {
             .world
             .collision
             .vertical_step(position, self.player_vertical_velocity);
-        self.player_vertical_velocity = step.velocity_subunits;
+        self.player_vertical_velocity = step.velocity;
         self.player_grounded = step.grounded;
+        if step.grounded && matches!(self.player_jump, Some(PlayerJump::Air { .. })) {
+            self.player_jump = None;
+        }
         if let Ok(object) = self.live.get_mut(player) {
             object.position[UP] = step.vertical;
         }
@@ -1604,8 +1678,8 @@ mod tests {
         let mut vertices = vec![
             [100, -500, -100],
             [100, 500, -100],
-            [100, 500, 400],
-            [100, -500, 400],
+            [100, 500, 2000],
+            [100, -500, 2000],
         ];
         let mut faces = vec![[0u32, 1, 2], [0, 2, 3]];
         let base = vertices.len() as u32;
@@ -2455,6 +2529,14 @@ mod tests {
             let y = frame.player_position().expect("the player is bound")[2];
             assert!(y >= 0, "the jump must not fall through the floor: tick {index}");
             peak = peak.max(y);
+            if index <= u64::from(crate::engine::player_physics::STANDING_TAKEOFF_TICKS) {
+                assert_eq!(
+                    (y, frame.player_grounded()),
+                    (0, true),
+                    "the crouch keeps the player on the ground until take-off"
+                );
+                continue;
+            }
             if frame.player_grounded() {
                 landed = true;
                 assert_eq!(y, 0, "the jump must land exactly on the ground");
@@ -2463,7 +2545,7 @@ mod tests {
             }
         }
         assert!(peak > 0, "the jump must rise");
-        assert_eq!(peak, 45, "the documented synthetic arc peaks at 45 units");
+        assert_eq!(peak, 741, "the original standing jump peaks at 741 units");
         assert!(landed, "the jump must come back down");
     }
 
@@ -2490,7 +2572,7 @@ mod tests {
             let y = frame.player_position().expect("the player is bound")[2];
             assert!(y <= clearance, "the head must stop at the ceiling: tick {index}");
             peak = peak.max(y);
-            if frame.player_grounded() {
+            if peak > 0 && frame.player_grounded() {
                 landed = true;
                 assert_eq!(y, 0);
                 break;
@@ -2530,11 +2612,33 @@ mod tests {
         frame.queue_input(InputEvent::release(InputButton::Jump));
         tick(&mut frame, 200);
         frame.queue_input(InputEvent::press(InputButton::Jump));
-        tick(&mut frame, 201);
-        assert!(
-            frame.player_vertical_velocity() > 0,
-            "landing must re-enable the jump"
-        );
+        let mut rose = false;
+        for index in 201..=(201 + u64::from(crate::engine::player_physics::STANDING_TAKEOFF_TICKS)) {
+            tick(&mut frame, index);
+            rose |= frame.player_vertical_velocity() > 0;
+        }
+        assert!(rose, "landing must re-enable the jump");
+    }
+
+    #[test]
+    fn a_running_jump_takes_off_after_four_ticks_at_the_original_forward_speed() {
+        use crate::engine::player_physics::RUNNING_TAKEOFF_TICKS;
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tick(&mut frame, 1);
+        assert!(frame.player_moving(), "the player is walking");
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 2);
+        let crouch = frame.player_position().expect("the player is bound");
+        for index in 3..2 + u64::from(RUNNING_TAKEOFF_TICKS) {
+            tick(&mut frame, index);
+            assert_eq!(frame.player_position(), Some(crouch), "the crouch stands still");
+        }
+        tick(&mut frame, 2 + u64::from(RUNNING_TAKEOFF_TICKS));
+        let flight = frame.player_position().expect("the player is bound");
+        assert_eq!(flight[1] - crouch[1], 41, "83 units per 1/30 s frame forward");
+        assert_eq!(flight[2] - crouch[2], 75, "the 154 take-off, first tick");
     }
 
     #[test]
