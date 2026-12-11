@@ -89,6 +89,30 @@ mostly upper-body motion.
   `interpFrames * 100` units, by quaternion. The new clip's clock starts after
   that interpolation.
 
+## 3a. Alpha curves and out-interpolation (CONFIRMED in the binary)
+
+- The alpha byte indexes a table of curves that the animation system builds at
+  start-up. Each curve is `n` control points in `0..=0x1000`:
+
+  | Alpha | Points | Shape |
+  |---|---|---|
+  | 0 | none | linear |
+  | 1 | `0, 0x100, 0x400, 0x1000` | ease in |
+  | 2 | `0, 0xC00, 0xF00, 0x1000` | ease out |
+  | 3 | `0x1000` | snap to the target |
+  | 4 | `0, 0x100, 0xF00, 0x1000` | ease in and out |
+  | 5 | `0, 0x80, 0x200, 0x1000` | strong ease in |
+  | 6 | `0, 0xE00, 0xF80, 0x1000` | strong ease out |
+
+- During an interpolation, `t = time * 4096 / duration`, `u = (n - 1) * t`,
+  and the weight is `p[u >> 12] + (p[(u >> 12) + 1] - p[u >> 12]) * (u & 0xfff) >> 12`.
+  The interpolation time advances at the section speed. When it reaches the
+  duration, the section jumps to the record's start frame.
+- **Out-interpolation:** when the anim record being *left* has a non-zero
+  `+8` byte, that byte (interpolation frames) and its `+10` byte (alpha)
+  replace the new record's own `+6`/`+9` for the switch.
+- The engine applies both (`alpha_weight`, `ActorAnimation::poses`).
+
 ## 3b. Idle rotation (CONFIRMED in the binary and the data)
 
 - The actor block's count byte `[22]` is the number of **behaviour records**.
@@ -135,11 +159,8 @@ mostly upper-body motion.
   decoded.
 - The game's RNG state is shared and global; the per-actor seed reproduces the
   distribution, not the exact draw sequence of a live session.
-- The interpolation's **alpha curve**: the original reshapes the blend factor
-  through a curve chosen by the record's `+9` byte. The engine blends
-  linearly; the curve table was not decoded.
-- Speed and interpolation are applied for monster idle/walk records only. The
-  player has no record table and keeps speed 1.0 with instant switches.
+- Speed and interpolation are applied to monster idle/walk records and to
+  Raziel's confirmed switches (`raziel-animation.md`).
 - The wander state's non-alert branch plays behaviour-selected idle-list
   records; the engine always uses the looping enum `2` branch.
 - `soul` has no decodable `.SRA` table. (`vlgr*` decode through their

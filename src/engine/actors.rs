@@ -654,6 +654,8 @@ impl SectionPlan {
                     interp_frames,
                     start_frame: 0,
                     alpha: 0,
+                    out_interp: 0,
+                    out_alpha: 0,
                     clips: [anim as i8, -1, -1],
                 };
                 ([anim; 3], record, mode)
@@ -722,6 +724,37 @@ impl SectionPlan {
 struct Blend {
     from: Vec<SlotPose>,
     units: u64,
+    alpha: u8,
+}
+
+/// The interpolation alpha curves the original builds at start-up, indexed by
+/// a record's alpha byte: piecewise-linear control points in `0..=0x1000`.
+/// Alpha `0` (and any index without a curve) is linear.
+const ALPHA_CURVES: [&[i32]; 7] = [
+    &[],
+    &[0, 0x100, 0x400, 0x1000],
+    &[0, 0xC00, 0xF00, 0x1000],
+    &[0x1000],
+    &[0, 0x100, 0xF00, 0x1000],
+    &[0, 0x80, 0x200, 0x1000],
+    &[0, 0xE00, 0xF80, 0x1000],
+];
+
+/// The blend weight (`0..=0x1000`) at `t` (`0..=0x1000`) through an alpha
+/// curve: `u = (n - 1) * t`, then a linear step between points `u >> 12` and
+/// `(u >> 12) + 1` by `u & 0xfff`.
+fn alpha_weight(alpha: u8, t: i32) -> i32 {
+    let Some(points) = ALPHA_CURVES.get(usize::from(alpha)).filter(|points| !points.is_empty())
+    else {
+        return t;
+    };
+    let u = (points.len() as i32 - 1) * t;
+    let segment = (u >> 12) as usize;
+    let Some(&low) = points.get(segment) else {
+        return *points.last().unwrap_or(&0x1000);
+    };
+    let high = points.get(segment + 1).copied().unwrap_or(low);
+    low + (((high - low) * (u & 0xfff)) >> 12)
 }
 
 /// Section time units one 60 Hz tick advances at a record's speed.
@@ -796,6 +829,8 @@ pub struct ActorAnimation {
     /// Section-0 clip shown by the last `poses` call, the pose it produced and
     /// the interpolation running into the current clip.
     playing: Option<(usize, u64)>,
+    /// The record behind the clip that was playing, for its out-interpolation.
+    playing_record: Option<MonsterAnim>,
     shown: Option<Vec<SlotPose>>,
     blend: Option<Blend>,
     /// The idle-rotation entry playing and the tick it started.
@@ -834,6 +869,7 @@ impl ActorAnimation {
             last_tick: None,
             sections: None,
             playing: None,
+            playing_record: None,
             shown: None,
             blend: None,
             rotation: None,
@@ -931,12 +967,20 @@ impl ActorAnimation {
         };
         let clip = clips.map_or(state_clip, |clips| clips[0]);
         if self.playing != Some((clip, start)) {
-            let frames = record.map_or(0, |record| u64::from(record.interp_frames));
+            // The record being left overrides the switch when it names its own
+            // out-interpolation (`docs/notes/monster-animation.md` §3).
+            let (frames, alpha) = match self.playing_record {
+                Some(old) if old.out_interp != 0 => (old.out_interp, old.out_alpha),
+                _ => record.map_or((0, 0), |record| (record.interp_frames, record.alpha)),
+            };
             self.blend = match self.shown.take() {
-                Some(from) if frames > 0 => Some(Blend { from, units: frames * 100 }),
+                Some(from) if frames > 0 => {
+                    Some(Blend { from, units: u64::from(frames) * 100, alpha })
+                }
                 _ => None,
             };
             self.playing = Some((clip, start));
+            self.playing_record = record;
         }
         let elapsed = tick.saturating_sub(start).saturating_mul(per_tick(fps, record));
         let interp = self.blend.as_ref().map_or(0, |blend| blend.units);
@@ -962,7 +1006,8 @@ impl ActorAnimation {
         }
         if let Some(blend) = &self.blend {
             if elapsed < blend.units {
-                let t = elapsed as f32 / blend.units as f32;
+                let t = (elapsed * 0x1000 / blend.units) as i32;
+                let t = alpha_weight(blend.alpha, t) as f32 / 4096.0;
                 for (pose, from) in poses.iter_mut().zip(&blend.from) {
                     *pose = slerp_pose(from, pose, t);
                 }
@@ -2062,6 +2107,8 @@ mod tests {
             interp_frames: 4,
             start_frame: 0,
             alpha: 0,
+            out_interp: 0,
+            out_alpha: 0,
             clips: [0, -1, -1],
         };
         let plan = super::SectionPlan {
@@ -2100,6 +2147,8 @@ mod tests {
             interp_frames: 0,
             start_frame: 0,
             alpha: 0,
+            out_interp: 0,
+            out_alpha: 0,
             clips: [1, -1, -1],
         };
         let mut actor = ActorAnimation::new(
@@ -2153,5 +2202,17 @@ mod tests {
         assert_eq!(plan.record_for(36).map(|record| record.interp_frames), Some(4));
         assert_eq!(plan.mode_for(36), Some(PlaybackLoop::Once));
         assert_eq!(plan.mode_for(2), None, "walk keeps the caller's policy");
+    }
+
+    #[test]
+    fn alpha_curves_shape_the_interpolation_weight() {
+        assert_eq!(super::alpha_weight(0, 0x800), 0x800, "no curve is linear");
+        assert_eq!(super::alpha_weight(1, 0x800), 0x280, "ease-in: 0x100 + 0x300 / 2");
+        assert_eq!(super::alpha_weight(2, 0x555), 0xBFF, "ease-out rises fast");
+        assert_eq!(super::alpha_weight(3, 0), 0x1000, "a one-point curve snaps");
+        for alpha in 0..7 {
+            assert_eq!(super::alpha_weight(alpha, 0x1000), 0x1000, "alpha {alpha} ends at 1");
+        }
+        assert_eq!(super::alpha_weight(9, 0x400), 0x400, "an unknown index is linear");
     }
 }
