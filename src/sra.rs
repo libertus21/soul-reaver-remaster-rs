@@ -587,6 +587,9 @@ pub struct ClipScanStats {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipError {
     OutOfRange { clip: usize, clip_count: usize },
+    /// The animation list has this index, but its keylist does not decode for
+    /// this skeleton (another model's animation) or its reference is unresolved.
+    Missing { clip: usize },
 }
 
 impl std::fmt::Display for ClipError {
@@ -594,6 +597,9 @@ impl std::fmt::Display for ClipError {
         match self {
             Self::OutOfRange { clip, clip_count } => {
                 write!(f, "clip {clip} is outside the {clip_count} decoded clips")
+            }
+            Self::Missing { clip } => {
+                write!(f, "clip {clip} has no keylist for this skeleton")
             }
         }
     }
@@ -612,6 +618,43 @@ struct ClipTable {
     fingerprint: u32,
     legacy_fingerprint: u32,
     additional: bool,
+    /// An animation-list slot with no decodable keylist.
+    missing: bool,
+}
+
+/// First word of an animation-list entry that borrows another object's
+/// animation: `+4` is the `u16` index in that object's list, `+6` its
+/// NUL-terminated name (`docs/notes/sra-anim-list.md`).
+pub const EXTERNAL_REFERENCE: u32 = 0x0FAC_E0FF;
+
+/// How deep a reference may chain through other files.
+const MAX_REFERENCE_DEPTH: usize = 4;
+
+/// The object a reference entry names and the index it borrows.
+fn external_reference(slice: &[u8]) -> Option<(usize, String)> {
+    if read_u32(slice, 0)? != EXTERNAL_REFERENCE {
+        return None;
+    }
+    let index = u16::from_le_bytes([*slice.get(4)?, *slice.get(5)?]);
+    let name = slice.get(6..)?.split(|&byte| byte == 0).next()?;
+    let name = std::str::from_utf8(name).ok().filter(|name| !name.is_empty())?;
+    Some((usize::from(index), name.to_ascii_uppercase()))
+}
+
+impl ClipTable {
+    fn missing(record: usize) -> Self {
+        Self {
+            record,
+            offset: 0,
+            table: 0..0,
+            header: FrameHeader { table_count: 0, frame_count: 0, divisor: 0 },
+            flags: 0,
+            fingerprint: 0,
+            legacy_fingerprint: 0,
+            additional: false,
+            missing: true,
+        }
+    }
 }
 
 /// All packed-channel tables in one `.SRA` file, bound to a model slot count.
@@ -742,6 +785,7 @@ fn scan_additional(
                     fingerprint: located.fingerprint,
                     legacy_fingerprint: located.legacy_fingerprint,
                     additional: true,
+                    missing: false,
                 });
                 stats.additional_distinct += 1;
             } else {
@@ -765,9 +809,135 @@ impl SraAnimation {
     /// the first valid table of each record in file order, so a new table in a
     /// record never shifts an earlier index.
     pub fn load(bytes: Vec<u8>, slot_count: usize) -> Result<Self, String> {
+        Self::load_with_references(bytes, slot_count, &mut |_| None)
+    }
+
+    /// Load a file whose records are the object's animation list, resolving
+    /// entries that borrow another object's animation through `resolve`
+    /// (object name, upper case, to that object's `.SRA` bytes).
+    ///
+    /// When every record is either a keylist at its start or a reference, the
+    /// clip index is the animation-list index, exactly as the original indexes
+    /// it: a reference takes the named object's keylist, and an entry that does
+    /// not decode for this skeleton is kept as a missing clip so later indices
+    /// do not shift. Any other container keeps the structural scan.
+    pub fn load_with_references(
+        bytes: Vec<u8>,
+        slot_count: usize,
+        resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        Self::load_list(bytes, slot_count, resolve, 0)
+    }
+
+    /// Load `bytes` (the `.SRA` at `path`), resolving references from the
+    /// sibling `<NAME>.SRA` files in the same folder.
+    pub fn load_beside(
+        path: &std::path::Path,
+        bytes: Vec<u8>,
+        slot_count: usize,
+    ) -> Result<Self, String> {
+        let dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        Self::load_with_references(bytes, slot_count, &mut |name| {
+            std::fs::read(dir.join(format!("{name}.SRA"))).ok()
+        })
+    }
+
+    fn load_list(
+        mut bytes: Vec<u8>,
+        slot_count: usize,
+        resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        depth: usize,
+    ) -> Result<Self, String> {
         if slot_count == 0 {
             return Err("sra animation: slot count 0 cannot size the bit planes".to_string());
         }
+        let container = parse_container(&bytes).ok_or_else(|| {
+            "sra animation: the .SRA container directory did not parse".to_string()
+        })?;
+        let is_list = container.records.iter().all(|range| {
+            let slice = &bytes[range.clone()];
+            external_reference(slice).is_some() || packed_channel::parse_header(slice).is_ok()
+        });
+        // A list whose every entry decodes in place indexes the same under the
+        // scan, which also reports aliases and extra tables; only references or
+        // undecodable entries would shift the scan's indices.
+        let shifts = container.records.iter().any(|range| {
+            let slice = &bytes[range.clone()];
+            external_reference(slice).is_some() || located_table(slice, slot_count).is_none()
+        });
+        if !is_list || !shifts {
+            return Self::scan(bytes, slot_count);
+        }
+        let mut clips = Vec::with_capacity(container.records.len());
+        let mut stats = ClipScanStats::default();
+        let mut fingerprints = HashSet::new();
+        let mut borrowed: std::collections::HashMap<String, Option<Self>> = Default::default();
+        for (record, range) in container.records.iter().enumerate() {
+            let slice = &bytes[range.clone()];
+            if let Some((index, name)) = external_reference(slice) {
+                let other = borrowed.entry(name.clone()).or_insert_with(|| {
+                    if depth >= MAX_REFERENCE_DEPTH {
+                        return None;
+                    }
+                    let other = resolve(&name)?;
+                    Self::load_list(other, slot_count, resolve, depth + 1).ok()
+                });
+                let found = other.as_ref().and_then(|other| {
+                    let clip = other.clips.get(index).filter(|clip| !clip.missing)?;
+                    Some((clip, &other.bytes))
+                });
+                clips.push(match found {
+                    Some((clip, source)) => {
+                        let shift = bytes.len();
+                        bytes.extend_from_slice(&source[clip.table.clone()]);
+                        stats.base_count += 1;
+                        fingerprints.insert(clip.fingerprint);
+                        ClipTable {
+                            record,
+                            offset: 0,
+                            table: shift..bytes.len(),
+                            ..*clip
+                        }
+                    }
+                    None => ClipTable::missing(record),
+                });
+                continue;
+            }
+            clips.push(match located_table(slice, slot_count) {
+                Some(base) => {
+                    stats.base_count += 1;
+                    fingerprints.insert(base.fingerprint);
+                    ClipTable {
+                        record,
+                        offset: 0,
+                        table: range.clone(),
+                        header: base.header,
+                        flags: base.flags,
+                        fingerprint: base.fingerprint,
+                        legacy_fingerprint: base.legacy_fingerprint,
+                        additional: false,
+                        missing: false,
+                    }
+                }
+                None => ClipTable::missing(record),
+            });
+        }
+        if stats.base_count == 0 {
+            return Err(format!(
+                "sra animation: no packed frame table decoded for {slot_count} slots"
+            ));
+        }
+        stats.distinct_fingerprints = fingerprints.len();
+        Ok(Self {
+            bytes,
+            clips,
+            slot_count,
+            stats,
+        })
+    }
+
+    /// The structural scan for containers that are not an animation list.
+    fn scan(bytes: Vec<u8>, slot_count: usize) -> Result<Self, String> {
         let container = parse_container(&bytes).ok_or_else(|| {
             "sra animation: the .SRA container directory did not parse".to_string()
         })?;
@@ -788,6 +958,7 @@ impl SraAnimation {
                 fingerprint: base.fingerprint,
                 legacy_fingerprint: base.legacy_fingerprint,
                 additional: false,
+                missing: false,
             });
             fingerprints.insert(base.fingerprint);
             stats.base_count += 1;
@@ -868,14 +1039,7 @@ impl SraAnimation {
 
     /// Reject a clip index that is outside the located set.
     pub fn validate_clip(&self, clip: usize) -> Result<(), ClipError> {
-        if clip < self.clips.len() {
-            Ok(())
-        } else {
-            Err(ClipError::OutOfRange {
-                clip,
-                clip_count: self.clips.len(),
-            })
-        }
+        self.clip_at(clip).map(|_| ())
     }
 
     /// Number of frames in one clip.
@@ -1098,10 +1262,14 @@ impl SraAnimation {
     }
 
     fn clip_at(&self, clip: usize) -> Result<&ClipTable, ClipError> {
-        self.clips.get(clip).ok_or(ClipError::OutOfRange {
-            clip,
-            clip_count: self.clips.len(),
-        })
+        match self.clips.get(clip) {
+            Some(table) if table.missing => Err(ClipError::Missing { clip }),
+            Some(table) => Ok(table),
+            None => Err(ClipError::OutOfRange {
+                clip,
+                clip_count: self.clips.len(),
+            }),
+        }
     }
 
     fn table(&self, clip: usize) -> Result<PackedFrameTable<'_>, String> {
@@ -2338,6 +2506,41 @@ mod tests {
                 "an undefined duration falls back to the minimum"
             );
         }
+    }
+
+    fn reference_record(index: u16, name: &str) -> Vec<u8> {
+        let mut record = EXTERNAL_REFERENCE.to_le_bytes().to_vec();
+        record.extend_from_slice(&index.to_le_bytes());
+        record.extend_from_slice(name.as_bytes());
+        record.resize(12, 0);
+        record
+    }
+
+    #[test]
+    fn a_reference_borrows_the_named_files_clip_at_its_list_index() {
+        let own = palette_record(&[0x001], 3, 100, &[&[1.0, 2.0, 3.0]]);
+        let other = multi_record_container(&[
+            palette_record(&[0x001], 2, 400, &[&[4.0, 5.0]]),
+            palette_record(&[0x001], 5, 250, &[&[6.0, 7.0, 8.0, 9.0, 10.0]]),
+        ]);
+        let file = multi_record_container(&[
+            reference_record(1, "human"),
+            own,
+            reference_record(0, "ghost"),
+        ]);
+        let mut asked = Vec::new();
+        let animation = SraAnimation::load_with_references(file, 1, &mut |name| {
+            asked.push(name.to_string());
+            (name == "HUMAN").then(|| other.clone())
+        })
+        .expect("an animation list");
+        assert_eq!(animation.clip_count(), 3, "one clip per list entry");
+        assert_eq!(animation.frame_count_of(0), Ok(5), "entry 0 is human's entry 1");
+        assert_eq!(animation.divisor_of(0), Ok(250));
+        assert_eq!(animation.frame_count_of(1), Ok(3), "the local keylist keeps its index");
+        assert_eq!(animation.frame_count_of(2), Err(ClipError::Missing { clip: 2 }));
+        assert!(animation.decode_clip_index(0, 4).is_ok());
+        assert_eq!(asked, ["HUMAN", "GHOST"]);
     }
 
     #[test]
