@@ -201,10 +201,11 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   out-interpolation).
 - **Raziel's sections and confirmed switches.** With `--sra-dir`, Raziel plays
   on his three animation sections (bones `0..13`, `14..49`, `50..65`). Idle
-  (55, loop, 6 interpolation frames), jump-up (35, once, 0) and fall (36,
-  once, 4) switch as the original's state handlers do. The rest of the player
-  state machine, and the locomotion speed table, are not ported
-  (`docs/notes/raziel-animation.md`).
+  (55, loop, 6 interpolation frames), move (2, loop, 11), jump-up (35, once,
+  0) and fall (36, once, 4) switch as the original's state handlers do.
+  Landing has no clip of its own: it hands over to the idle loop with 10
+  frames. Analog gaits, held objects and the rest of the player state machine
+  are not ported (`docs/notes/raziel-animation.md`).
 - **`.SRA` clips are indexed by the object's animation list.** Entries that
   borrow another object's animation (`0x0FACE0FF` + index + name) are resolved
   from the sibling file, so `hunter` (30/30), `wrshp` (39/39) and the villagers

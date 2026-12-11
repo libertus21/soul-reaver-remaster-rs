@@ -1,6 +1,6 @@
 # Raziel's animation switches
 
-Status: PARTLY. Sections and three state switches are CONFIRMED. The rest of
+Status: PARTLY. Sections, idle, move, jump, fall and landing are CONFIRMED. The rest of
 the player state machine is not ported.
 
 ## 1. Sections (CONFIRMED)
@@ -24,30 +24,60 @@ Constant calls give these confirmed parameters:
 | Idle (entering) | 55 | 0 | 6 (3 from some transitions) | loop |
 | Jump up | 35 | 0 | 0 | once |
 | Fall | 36 | 0 | 4 | once |
+| Move (full magnitude) | 2 | 0 | 11 | loop |
+| Landing (into idle) | 55 | 0 | 10 | loop |
 
 Other constant switches seen in the handlers include anims `0x12/0x11`
 (interp 5, loop), `0x3d` (interp 3 or 9, loop) and `0x3f` (interp 16, loop).
 Their states are not identified yet.
 
-## 3. Locomotion comes from data (UNKNOWN layout)
+## 3. Locomotion (CONFIRMED)
 
-The move state does not pass constants. It reads an 8-byte record per speed
-tier (four tiers): one animation per section (`[0..2]`), interpolation frames
-(`[3]`), two further bytes (`[4]`, `[5]`) and a `u16` start frame (`+6`). The
-table lives in a player data block that has not been located in the shipped
-`raziel` object yet. The object's actor block, signature `0x00BB0630`, is a
-different structure. Walk therefore keeps animation `2`, the stored label,
-with an instant switch.
+The move state's entry picks the animation from input:
 
-Landing (`37`) is reached through a computed switch, and its parameters are
-not confirmed.
+- **Stick magnitude** (`0..0x1000`) with hysteresis:
+
+  | Magnitude | Animation |
+  |---|---|
+  | below `0xADF` | `123` (slow walk) |
+  | `0xADF..0xEB8` | `124` (walk) |
+  | from `0xEB9` | `2` |
+
+  All loop. The start frame is chosen from the footstep phase of the previous
+  gait (`7/13/20/25` or `5/11/17/23`), so changing gait keeps the stride.
+- **Two input modifiers** select fixed records instead: a data record
+  (`[1, 1, 0]`, i.e. clip 1 on sections 0-1 and clip 0 on section 2,
+  3 frames, loop), or anim `74` (3 frames, loop).
+- The interpolation frames come with the switch into the move state:
+  start-move passes **11** once it has run more than 10 frames, or 0 when
+  it hands over mid-stride.
+
+Keyboard input is always full magnitude, so the engine's move state is anim
+`2`, loop, 11 frames.
+
+## 3a. Held objects (CONFIRMED layout, not used yet)
+
+With an object in hand (a held-object type `1..=4`), the idle, move and other
+states read 8-byte records from the player data block (the attribute block's
+second-level table): `[0..2]` animation per section, `[3]` interpolation
+frames, `[4]` mode, `[5]` alpha, `+6` `u16` start frame, one row per type.
+For example, idle-with-object plays `55` on the legs and `127/126/98/137` on
+the torso. The engine has no held objects yet.
+
+## 3b. Landing (CONFIRMED)
+
+There is no landing clip. When the fall state touches ground it switches to
+the idle state, passing the jump record's landing interpolation (`[9]`, **10**
+frames in every shipped record). The idle animation starts there and keeps
+looping when the idle state proper begins. The stored `land = 37` label is
+not what the game plays.
 
 ## 4. Engine
 
-- `SectionPlan::raziel` binds the three sections and the table in §2 to the
-  player actor (`--sra-dir` path; 66-bone skeleton only). A switch into idle,
-  jump-up or fall blends from the shown pose over its interpolation frames,
-  plays in its mode, and every section plays the state's animation.
+- `SectionPlan::raziel` binds the three sections and the per-state table in
+  §2 to the player actor (66-bone skeleton). Each motion state switches with
+  its interpolation and mode, and landing then idle keeps one idle loop
+  running.
 - The legacy single-file `--sra` player path is unchanged.
 - Presentation only: digests do not change.
 
@@ -56,4 +86,5 @@ not confirmed.
 - The full player state machine (attacks, glyphs, swim, climb, soul-reaver
   states, per-section divergence such as section 2 holding animation `0` while
   idle in some branches).
-- The locomotion speed-tier table (§3) and landing parameters.
+- Analog magnitude (keyboard is always full), the two move modifiers and
+  held objects (§3a).
