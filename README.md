@@ -38,7 +38,7 @@ your own install; nothing is bundled.
 | Level reachability | `cargo run -- --level-reach --bigfile <BIGFILE.DAT> [--start <UNIT>] [--names]` | BFS from `under1` over the decoded link graph, then groups reachable, in-degree islands and inbound-but-unreachable units. `--names` lists each island unit. Corrected reader: 372 discovered / 334 reachable / 38 unreachable / 1 island (`push1`). |
 | Engine play mode | `cargo run -- --play --bigfile <BIGFILE.DAT> --textures <TEXTURES.BIG>` / `cargo run -- --play --headless --bigfile <BIGFILE.DAT> --ticks <N>` | Opens a deterministic engine window (orbit, fly or player camera; player mode is `WASD`, `Space` jumps, `Q` shifts between the material and spectral realms, `F` cycles the camera, `Esc` exits 0), or prints one headless acceptance line with the FNV-1a 64 state digest. Fixed 60 Hz clock, 48-slot tracker, name-keyed spawning, 18-stage frame loop, solid room walls, Z-up gravity with ground/landing, ceiling blocking, a synthetic ground-only jump and a Z-up third-person player camera. The authored placed-object seed pass runs in both windowed and headless modes. `--sra <FILE>` optionally animates the player mesh from the shipped packed-channel table (presentation only; each clip plays at a constant time-unit clock rate divided by its own divisor, default 50 fps for a divisor-100 clip, `--anim-fps <N>`, `--anim-once`). The state map follows five confirmed clips — idle `55`, walk `2`, jump-up `35`, fall `36`, land `37` — with `--clip-idle/--clip-walk/--clip-jump-up/--clip-fall/--clip-land` overrides and the `--clip-jump` all-three shortcut. Still no AI, scripts or audio. Distance culling follows the player, so
 offset zones draw their actors (`docs/notes/play-culling.md`). Current 60-tick
-digests: `under1` `ede39c540a10ee39`, `skinnr1` `147cf200b042dbcd`. |
+digests: `under1` `ede39c540a10ee39`, `skinnr1` `3ec0f457b5b1d0b4`. |
 
 | Unified CLI | `cargo run -- --help` / `cargo run -- menu` / `cargo run -- texture list <BIG>` | `--help` lists the 37 capabilities in six groups (`texture` 4, `archive` 2, `mesh` 9, `audio` 2, `level` 17, `game` 3); grouped commands rewrite to the exact legacy argv; `menu` is a numbered terminal picker (`q` quits). |
 
@@ -228,11 +228,11 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   walls are solid, gravity lands the player on floors, ceilings block upward
   motion and a ground-only jump works (synthetic constants), but there is no
   step-height climbing and no water/lava. This is not a playable engine.
-- **The realm shift moves geometry, collision and the back colour only.** The
-  original morph (`docs/notes/realm-morph.md`) is reproduced 1:1 for room
-  vertices, timing, collision and the clear colour, but the spectral vertex
-  colours and fog are computed and not drawn, placed objects do not morph, the
-  spectral-health gate is not modelled and `--group` worlds do not morph.
+- **The realm shift moves geometry, collision, placed objects and the back
+  colour only.** The original morph (`docs/notes/realm-morph.md`) is reproduced
+  1:1 for room vertices, placed objects with a spectral offset, timing,
+  collision and the clear colour, but the spectral vertex colours and fog are
+  computed and not drawn, the spectral-health gate is not modelled and `--group` worlds do not morph.
 - **No sound sequences.** `.SND` waves export to WAV and loops are reported, but
   they are decoded one-shot; there is no `QSMa`/sequence playback, mixing or ADSR.
 - **Objects are real archived models, not markers.** `--level-render --objects`
