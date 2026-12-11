@@ -210,7 +210,9 @@ non-ASCII paths are out of scope across platforms. `--unit` defaults to
   borrow another object's animation (`0x0FACE0FF` + index + name) are resolved
   from the sibling file, so `hunter` (30/30), `wrshp` (39/39) and the villagers
   (26/26) get every animation at its true index. The old scan compacted the
-  list and shifted indices (`docs/notes/sra-anim-list.md`).
+  list and shifted indices (`docs/notes/sra-anim-list.md`). Each clip's
+  keyed event list (sound cues and effects) is read and fired per frame as the
+  original does (`--animate --list-events`); nothing consumes the events yet.
 - **Body animation beyond that is from the packed channel only.** The original SR1
   spline system does not drive actors in the remaster: a read-only Frida capture
   on the live game armed its hooks with zero failures, the spline set selector

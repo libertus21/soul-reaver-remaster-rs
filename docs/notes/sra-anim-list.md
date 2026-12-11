@@ -69,7 +69,31 @@ kept as a missing index, not a decoder failure.
   to the same records: `HUNTER` idle `2→9`, walk `7→14`; `WRSHP` idle
   `5→17`, walk `11→26`.
 
+## 6b. Events (CONFIRMED in the binary and the data)
+
+- Keylist `+0x10` points (relative to the payload base) to an event list.
+- Entry layout:
+  - `byte0` low nibble = section, and `(byte0 >> 4) * 4` = entry size;
+  - `byte1` = type (`0xFF` ends the list);
+  - `u16 +2` = key;
+  - then the payload.
+- The event time is `key * keylist[+1]`. While a section's clock advances
+  (not while it interpolates), the original fires every event of that section
+  with `prev < time <= cur`, and an event at time 0 when the clock starts. It
+  delivers each one to the instance's animation callback with the type and
+  payload.
+- Shipped counts (`--animate --list-events`): `RAZIEL` 619 (types 0/1/2),
+  `HUNTER` 132, `SKINNER` 2, `KAIN` 1. Raziel's walk (clip 2) has a type-0
+  entry at key 2 that looks like a footstep sound cue.
+- The engine parses the lists, including borrowed clips, and fires them per
+  frame into `ActorPose::events` with the same crossing rule (a loop wrap fires
+  the events past the old time and up to the new one). **Nothing consumes
+  them yet:** the meaning of each type (sound id, volume, effects) needs the
+  callbacks, and the engine has no audio.
+
 ## 7. UNKNOWN
+
+- The payload meaning of event types 0, 1 and 2.
 
 - The original resolves a reference only once the named object is loaded, and
   a reference to an object that never loads stays unresolved in-game. The

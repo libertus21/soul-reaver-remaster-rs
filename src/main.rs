@@ -503,6 +503,7 @@ struct AnimateInput<'a> {
     time: Option<u16>,
     clip: Option<usize>,
     list_clips: bool,
+    list_events: bool,
     dump_unmapped: Option<&'a str>,
     anim_fps: u32,
     anim_once: bool,
@@ -541,7 +542,7 @@ fn run_animate(args: &[String]) -> ExitCode {
     }
     // An offline mode (`--list-clips`, `--dump-unmapped`) can stand on an
     // explicit `--slots`; the decode mode needs the model to skin vertices.
-    let offline = input.list_clips || input.dump_unmapped.is_some();
+    let offline = input.list_clips || input.list_events || input.dump_unmapped.is_some();
     let model = match (input.dat, input.entry) {
         (Some(dat), Some(entry)) => {
             let entry_bytes = match object::read_entry_bytes(Path::new(dat), entry) {
@@ -586,6 +587,21 @@ fn run_animate(args: &[String]) -> ExitCode {
     }
     if input.list_clips {
         outln!("{}", clip_listing(&animation, &sra_label));
+        return ExitCode::SUCCESS;
+    }
+    if input.list_events {
+        let mut total = 0;
+        for clip in 0..animation.clip_count() {
+            for event in animation.events_of(clip) {
+                total += 1;
+                let data: String = event.data.iter().map(|byte| format!("{byte:02x}")).collect();
+                outln!(
+                    "event clip={clip} section={} type={} key={} time={} data={data}",
+                    event.section, event.kind, event.key, event.time
+                );
+            }
+        }
+        outln!("sra events={total} clips={} ({sra_label})", animation.clip_count());
         return ExitCode::SUCCESS;
     }
     let Some(model) = model else {
@@ -1040,12 +1056,13 @@ fn animate_choice(
 }
 
 fn animate_input(args: &[String]) -> Result<AnimateInput<'_>, String> {
-    let usage = "expected --animate --sra <FILE> --bigfile <DAT> --entry <INDEX> [--frame <N> | --time <T>] [--clip <N>] [--anim-fps <N>] [--anim-once]; or --animate --sra <FILE> (--bigfile <DAT> --entry <INDEX> | --slots <N>) --list-clips|--rank-clips|--dump-unmapped <FILE> [--top <N>]";
+    let usage = "expected --animate --sra <FILE> --bigfile <DAT> --entry <INDEX> [--frame <N> | --time <T>] [--clip <N>] [--anim-fps <N>] [--anim-once]; or --animate --sra <FILE> (--bigfile <DAT> --entry <INDEX> | --slots <N>) --list-clips|--list-events|--rank-clips|--dump-unmapped <FILE> [--top <N>]";
     let (mut sra, mut dat, mut entry, mut frame, mut time, mut clip, mut dump_unmapped) =
         (None, None, None, None, None, None, None);
     let mut anim_fps = sra::ANIMATION_FPS;
     let mut anim_once = false;
     let mut list_clips = false;
+    let mut list_events = false;
     let mut rank_clips = false;
     let mut top = None;
     let mut slots = None;
@@ -1058,6 +1075,10 @@ fn animate_input(args: &[String]) -> Result<AnimateInput<'_>, String> {
             }
             "--list-clips" => {
                 list_clips = true;
+                at += 1;
+            }
+            "--list-events" => {
+                list_events = true;
                 at += 1;
             }
             "--rank-clips" => {
@@ -1129,7 +1150,7 @@ fn animate_input(args: &[String]) -> Result<AnimateInput<'_>, String> {
     }
     let have_model = dat.is_some() && entry.is_some();
     let have_slots = slots.is_some();
-    let offline = rank_clips || list_clips || dump_unmapped.is_some();
+    let offline = rank_clips || list_clips || list_events || dump_unmapped.is_some();
     if offline {
         if have_model == have_slots {
             return Err(usage.to_string());
@@ -1148,6 +1169,7 @@ fn animate_input(args: &[String]) -> Result<AnimateInput<'_>, String> {
         time,
         clip,
         list_clips,
+        list_events,
         dump_unmapped,
         anim_fps,
         anim_once,
