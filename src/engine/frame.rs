@@ -408,6 +408,8 @@ pub struct FrameState {
     player_glide_requested: bool,
     /// The airborne clip of the current jump (take-off, then the fall).
     player_air_clip: Option<PlayerClip>,
+    /// In the crouch state (`player-physics.md` §5f).
+    player_crouching: bool,
     /// The last non-zero move input `[right, forward]`.
     player_heading: [i32; 2],
     /// Raziel's facing, a binary angle (`player_physics` convention); `None`
@@ -471,6 +473,7 @@ impl FrameState {
             player_jump: None,
             player_glide_requested: false,
             player_air_clip: None,
+            player_crouching: false,
             player_heading: [0, 1],
             player_facing: None,
             player_grounded: false,
@@ -635,6 +638,7 @@ impl FrameState {
         self.player_jump = None;
         self.player_glide_requested = false;
         self.player_air_clip = None;
+        self.player_crouching = false;
         self.player_heading = [0, 1];
         self.player_facing = None;
         self.player_grounded = false;
@@ -730,6 +734,10 @@ impl FrameState {
     /// The clip Raziel's jump, fall or glide state plays, or `None` when the
     /// grounded/ledge-fall motion map applies. Presentation only.
     pub fn player_clip(&self) -> Option<PlayerClip> {
+        if self.player_crouching {
+            // The crouch state's hold: clip 4, 8 interpolation frames, loop.
+            return Some(PlayerClip { clip: 4, interp_frames: 8, looping: true });
+        }
         match self.player_jump? {
             PlayerJump::Prepare { kind, .. } => Some(kind.crouch_clip()),
             PlayerJump::Air { .. } => self.player_air_clip,
@@ -1229,6 +1237,26 @@ impl FrameState {
         if axis_held {
             self.player_heading = [right, forward];
         }
+        // The crouch state: a crouch press while standing still enters it; it
+        // holds Raziel in place. The release, the stick (which pops back to
+        // the idle state and walks from the next tick) or leaving the ground
+        // stands him up. A jump press there is the high jump.
+        let mut stood_up_by_stick = false;
+        if self.player_crouching {
+            if !self.player_grounded || !self.current_input.is_held(InputButton::Crouch) {
+                self.player_crouching = false;
+            } else if axis_held {
+                self.player_crouching = false;
+                stood_up_by_stick = true;
+            }
+        } else if self.player_grounded
+            && self.player_jump.is_none()
+            && !self.player_moving
+            && !axis_held
+            && self.current_input.is_pressed(InputButton::Crouch)
+        {
+            self.player_crouching = true;
+        }
         // A press while grounded starts the crouch; take-off follows when the
         // crouch animation ends (`player_physics`).
         let mut takeoff = None;
@@ -1236,6 +1264,7 @@ impl FrameState {
             None if self.player_grounded
                 && self.current_input.is_pressed(InputButton::Jump) =>
             {
+                self.player_crouching = false;
                 let moving = self.player_moving;
                 let kind = if self.current_input.is_held(InputButton::Crouch) {
                     JumpKind::High { moving }
@@ -1304,6 +1333,7 @@ impl FrameState {
             }
             // The move state turns toward the stick at its rate and pushes
             // the root forward along the facing (60 per frame for a key).
+            None if self.player_crouching || stood_up_by_stick => None,
             None => direction_angle([right, forward]).map(|target| {
                 let facing = self.player_facing.unwrap_or(target);
                 let facing = approach(facing, target, turn_step(angle_diff(facing, target)));
@@ -2825,6 +2855,45 @@ mod tests {
         frame.queue_input(InputEvent::release(InputButton::Jump));
         tick(&mut frame, open + 3);
         assert_eq!(clip_of(&frame), Some(36), "the release falls");
+    }
+
+    #[test]
+    fn crouching_holds_raziel_until_release_or_the_stick() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        tick(&mut frame, 1);
+        assert_eq!(clip_of(&frame), Some(4), "the crouch hold loops clip 4");
+        tick(&mut frame, 2);
+        assert_eq!(clip_of(&frame), Some(4));
+        frame.queue_input(InputEvent::release(InputButton::Crouch));
+        tick(&mut frame, 3);
+        assert_eq!(clip_of(&frame), None, "the release stands up to idle");
+
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        tick(&mut frame, 4);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tick(&mut frame, 5);
+        assert_eq!(clip_of(&frame), None, "the stick stands up");
+        assert_eq!(frame.player_position(), Some([0, 0, 0]), "and walks from the next tick");
+        tick(&mut frame, 6);
+        assert_eq!(frame.player_position(), Some([0, PLAYER_SPEED_UNITS_PER_TICK, 0]));
+    }
+
+    #[test]
+    fn a_crouch_press_while_walking_does_not_crouch() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        tick(&mut frame, 2);
+        assert_eq!(clip_of(&frame), None, "the move state ignores the crouch press");
+        assert_eq!(
+            frame.player_position(),
+            Some([0, 2 * PLAYER_SPEED_UNITS_PER_TICK, 0]),
+            "Raziel keeps walking"
+        );
     }
 
     #[test]
