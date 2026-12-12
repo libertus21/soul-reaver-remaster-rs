@@ -151,7 +151,7 @@ Measured after `shift:1,forward:100`: `fill1` and `add1` move 5 objects each,
 
 - **Health gate.** Now modelled (`player-health.md`): the return to material
   needs full spectral health, and material health running out forces the shift.
-  The planar-portal requirement is still not reproduced.
+  The planar-portal requirement is modelled too (`player-health.md` §3a).
 - **Vertex colours and fog are computed, not drawn**: the engine renderer has
   no per-vertex colour or fog term yet. How the remaster's own shader consumes
   the lit colour is UNKNOWN.

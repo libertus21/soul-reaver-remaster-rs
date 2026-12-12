@@ -61,9 +61,42 @@ Each step is `rate * t >> 12`, truncated toward zero. At 60 Hz
 - **Spectral → material:**
   - only at exactly `100000`, or with a cheat flag;
   - the new health is `(upgrades+1)*100000`, full material.
-  - The player-facing check also asks for a **planar portal** (two flag tests
-    that read the unit's portal state). This is not reproduced: the engine
-    allows the return anywhere at full health.
+  - The player must also stand at a **planar portal** (§3a).
+
+### 3a. The planar portal (CONFIRMED, position source INFERRED)
+
+**The ability gate.** The player's ability query masks the shift ability (bit
+`0x1000000`) with a check that is always true in material. In spectral it is
+true only when health is `100000` (or the cheat flag is set) **and** a
+"portal" bit is set. With the alternative ability bit `0x40` of the
+progress-flag word, a second bit set by a script message is used instead; not
+reproduced.
+
+**When the portal bit is set.** It is cleared every frame (message
+`0x200000`). The per-frame proximity query then sends one record per nearby
+instance (message `0x200001`), and the bit is set when all of these hold:
+- the instance's **object class flags** (file `+0x2C`, runtime `+0x48`) have
+  bit `0x1000000`;
+- the instance is not disabled (instance flags `+0x24` bit `0x800`);
+- a progress flag from the save data is non-zero (the engine assumes normal
+  play);
+- the player is in spectral;
+- the record's approximate horizontal distance is below `0x1C2` (450). The
+  distance is `(30 * max + 12 * min) >> 5` of `|dx|, |dy|`;
+- the record's height difference is within `-63..=63`.
+
+**Which objects.** A census of every object container in `BIGFILE.DAT` finds
+the bit on exactly **`portal`** (`0x3040004`) and **`wportal`** (`0x3040000`).
+
+**In the engine.** `FrameState::player_at_planar_portal`:
+- matches live objects by those two names, case-insensitively;
+- uses their live positions. The original measures to the instance's
+  collision/bone point (INFERRED close to the position).
+
+Measured on `add1` (portal at `-2884,1,797`), `--player-pos -2884,100,797`,
+`shift:1,action:120,shift:1`:
+- the return succeeds, with `health=199842` after 79 material ticks;
+- 800 units away it is refused.
 
 ## 4. Units named `under*` (CONFIRMED)
 
@@ -95,7 +128,8 @@ The return to material is therefore never allowed there.
 - `under*` units start the realm in spectral in the original; the engine
   still starts every unit in material (changing that moves the world morph and
   the digests; next slice).
-- The planar-portal requirement for the return to material.
+- The planar portal's script-message alternative (ability bit `0x40`), the
+  disabled-instance test and the exact measuring point.
 - Damage, the dying state, death and respawn, soul pick-ups (which add
   health), health upgrades, and the low-health warning.
 - The health HUD.

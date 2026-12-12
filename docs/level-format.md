@@ -231,8 +231,9 @@ functions in this build.
 ### 5.4 Health and the unit name (CONFIRMED)
 
 The shift is also gated by Raziel's health (`notes/player-health.md`):
-- Returning to material needs full spectral health (`100000`), and the
-  player-facing check also asks for a planar portal.
+- Returning to material needs full spectral health (`100000`), with the
+  player at a planar portal. A planar portal is a `portal` or `wportal`
+  placed object: within 450 units horizontally and 63 vertically.
 - Material health drains at 2 per 60 Hz tick and forces the shift to
   spectral when the material bar empties.
 
@@ -243,8 +244,9 @@ return to material there.
 **For a level editor:**
 - A new or renamed unit must not start with `under` unless it is meant to be
   an underworld (spectral-only) unit.
-- A unit meant for the material realm needs a reachable planar portal for the
-  return.
+- A unit meant for the material realm needs a reachable `portal` or
+  `wportal` placed object for the return. These are the only objects whose
+  class flags carry the planar-portal bit `0x1000000`.
 
 ## 6. Placed objects (`0x4C` bytes, CONFIRMED)
 
