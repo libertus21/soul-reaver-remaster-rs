@@ -29,6 +29,8 @@ your own install; nothing is bundled.
 | Level links | `cargo run -- --level-links <PATH>` | Prints the decoded link table (`target`, `index`, `target_id`, five raw prelude words). The corrected parser accepts mixed-case targets and gates the prologue on the observed prelude; dumps keep stored case and graph work folds it. |
 | Level geometry | `cargo run -- --level-geometry <PATH>` | Prints vertex/face counts, both offsets, the position axis box and centre, and face-index validation. |
 | Level objects | `cargo run -- --level-objects <PATH>` / `cargo run -- --level-objects --bigfile <BIGFILE.DAT> --entry <INDEX>` / `cargo run -- --level-objects --bigfile <BIGFILE.DAT> --group under` | Prints each placed object's name, world position, type and flags, plus its per-instance parameter list when it has one (`params=command:args ...`; monster behaviour, sense radius, zones and soul drop, `docs/notes/monster-params.md`). |
+| Parameter census | `cargo run -- --param-census --bigfile <BIGFILE.DAT>` | Counts every placed record's per-instance parameter list per command: uses, names and the most common argument lists (6142 records, 729 lists, 22 commands). |
+| Module pointer reader | `cargo run -- --pe-read --dll <sr1.dll> --va <HEX> [--count <N>]` | Prints 8-byte words of the game module at a virtual address through its section table, read-only. For pointer tables a decompiler shows as one symbol. Addresses are never committed. |
 | Archived object model info | `cargo run -- --object-info --bigfile <BIGFILE.DAT> --entry 66` | Reads one object container in memory and prints vertex/polygon/material counts, both array-boundary identities and the out-of-range index count. Entry 66 is `raziel` (299 V / 640 P). No extraction. |
 | Archived object model render | `cargo run -- --object-mesh --bigfile <BIGFILE.DAT> --entry 66` / `cargo run -- --object-mesh --bigfile <BIGFILE.DAT> --entry 66 --textures <TEXTURES.BIG>` / `cargo run -- --object-mesh --bigfile <BIGFILE.DAT> --entry 66 --pose <FILE> --hierarchy [--bounds]` | Parses the same container, applies the 24-byte bone rest pose and draws its triangles through the flat-shaded viewer. `--textures` draws each face with its `TextureFT3` page. `--pose` skins the bone ranges; `--hierarchy` first composes the descriptor parent tree so a root rotation carries its children; `--bounds` prints the box without opening a window. Louder refusals happen before any window opens. |
 | Bone hierarchy | `cargo run -- --bone-hierarchy --bigfile <BIGFILE.DAT> [--entry <INDEX>]` | Reads the descriptor `+18` signed parent index, validates exactly one `-1` root, in-range parents and acyclicity, then prints one entry's tree (`raziel`: 1 root, depth 9, topological) or the corpus census (199/394 = 50.5% valid; the 195 failures are 194 one-bone self-parent props and one two-root model). |
@@ -341,6 +343,16 @@ rules) and §6.1 (object offsets).
 - **`.PMF` is undecoded**; the SR2 side is unscoped.
 - **Menu prompts show only the operand token** (no path hint), so a menu-style
   number typed as a path fails downstream by design.
+
+## Reverse-engineering toolkit
+
+`docs/tools/reverse-engineering.md` documents how the game's behaviour is worked out:
+- the census commands above and how to use them to confirm a guessed data layout;
+- the headless Ghidra workflow, with the generic `DumpAll.java` and `Refs.java` scripts;
+- the shell helpers over the decompiler dump;
+- the recipes behind the current notes.
+
+Dumps, databases and addresses always stay outside the repository.
 
 ## Repository rules
 
