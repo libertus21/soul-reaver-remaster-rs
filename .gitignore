@@ -11,6 +11,12 @@
 !.gitignore
 !.gitattributes
 
+# Our own research tools (docs/tools/reverse-engineering.md): Python and
+# generic Ghidra scripts only, under tools/. They read the game read-only and
+# hold no game bytes, addresses or decompiled code.
+!tools/**/*.py
+!tools/**/*.java
+
 # The measured clip-label store is our own data, not a game asset: it holds
 # only clip indices and `.SRA` file names. It is versioned so a lost home
 # directory cannot lose every measurement. See docs/notes/clip-label-store.md.

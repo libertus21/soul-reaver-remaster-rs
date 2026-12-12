@@ -11,7 +11,10 @@ mark it UNKNOWN in `docs/notes/`.
 2. Whitelist `.gitignore` stays: only `*.rs`, `Cargo.toml`, `Cargo.lock`,
    `*.md`, `.gitignore`, `.gitattributes`, and the measured clip-label store
    at `data/clip-labels.json` may be committed. The store holds only clip
-   indices and `.SRA` names, never game bytes or addresses. Run
+   indices and `.SRA` names, never game bytes or addresses. Our own
+   research scripts are allowed under `tools/` (`*.py`, `*.java`): they take
+   paths and addresses as arguments and hold no game bytes, addresses or
+   decompiled code (`docs/tools/reverse-engineering.md`). Run
    `git status --short` before every commit and abort on surprises.
 3. Never commit: `*.dds`, `*.big`, `*.dat`, `*.ogg`, `*.ogv`, extracted
    files, decompiled code, Ghidra DBs, retail offsets/addresses.
