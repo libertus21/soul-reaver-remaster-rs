@@ -158,6 +158,7 @@ mod tests {
                     instance_id: 0,
                     flags: *flags,
                     spectral_offset: [0; 3],
+                    params: Vec::new(),
                 })
                 .collect(),
             ..ObjectReport::default()

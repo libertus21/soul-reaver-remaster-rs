@@ -265,7 +265,7 @@ Evidence: `docs/notes/level-geometry.md` §2, `docs/notes/placed-flags.md`,
 | `0x26` | `u16` per-name code ("archetype") | INFERRED |
 | `0x28` | `u32`: low 16 = instance id, high 16 = type (0..1376, an enum) | CONFIRMED split |
 | `0x2C` | flags: always a single bit (`0x8`, `0x20`, `0x80`, `0x8000`, `0x10000` = campath) | CONFIRMED values |
-| `0x30` | pointer to a tagged parameter blob (`0xBE 0xEF`) | CONFIRMED shape |
+| `0x30` | pointer to the **per-instance parameter list**, or 0: `u16 command, u16 count, count × i32`, ended by command `0`. On all 6142 shipped records it is null (5413) or such a list (729). Monsters read their initial behaviour, sense radius, vision cone, allowed zones and soul drop from it (`docs/notes/monster-params.md`) | CONFIRMED |
 | `0x38` | pointer to a sub-object block | CONFIRMED shape |
 | `0x44` | 3 × `i16` **spectral offset** (§6.1) | CONFIRMED |
 
@@ -360,5 +360,5 @@ result.
   geometry in place (same counts) is safe, while adding faces is not.
 - The two tail words of a link record.
 - How a portal object is tied to its link record.
-- The placed record's `0x10`, `0x14`, `0x26` fields, and the parameter blob
-  and sub-object contents.
+- The placed record's `0x10`, `0x14`, `0x26` fields, the sub-object block, and
+  the roles of several parameter commands (`docs/notes/monster-params.md` §5).

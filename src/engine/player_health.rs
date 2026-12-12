@@ -223,7 +223,9 @@ impl Health {
 
     /// Environmental damage `amount` (fixed point): scales the realm's rate,
     /// draining material faster, or spectral (outside the pause and the
-    /// dying range).
+    /// dying range). Its in-game source is not decoded yet, so only the tests
+    /// call it.
+    #[allow(dead_code)]
     pub fn environment(&mut self, plane: Plane, amount: i64) {
         let units = scale12(amount, 1);
         match plane {
