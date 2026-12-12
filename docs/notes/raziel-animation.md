@@ -93,6 +93,7 @@ its interpolation frames and the play mode.
 
 | State moment | Clip | Interp. | Mode | Source |
 |---|---|---|---|---|
+| crouch hold (crouch state) | 4 | 8 | loop | crouch state |
 | standing crouch (idle state, jump press) | 34 | 2 | once | idle state |
 | running crouch (move state) | 26 | 0 | once | move state |
 | high jump from the move state (crouch held) | 26 | 1 | once | move state |

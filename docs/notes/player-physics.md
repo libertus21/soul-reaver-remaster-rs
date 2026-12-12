@@ -248,6 +248,31 @@ The crouch, take-off, fall and glide clips are listed in
 `raziel-animation.md` §4a. They follow these states (presentation only; the
 digests do not change).
 
+## 5f. The crouch state (CONFIRMED, stick hand-over INFERRED)
+
+**Entry.** A crouch press (`0x80000008`) in the idle state enters the crouch
+state through the shared handler. The move state ignores the press (§5d). On
+entry the crouch state:
+- selects physics mode 0 (no push, no turn);
+- sets jump mode `0x40`;
+- plays clip `4` looping, with 8 interpolation frames. The entry with an
+  argument plays clip `3` once first; not reproduced.
+
+**Every frame.** If the crouch button is no longer held, the state queues its
+own release message.
+
+**Exits:**
+- **Release** (`0x20000008`): back to the previous state (idle). The engine's
+  motion map plays the idle switch (`55`, 6).
+- **Stick** (`0x10000000`): the same pop to the previous state. Walking then
+  starts from the idle state's next stick message: in the engine, from the
+  next tick (INFERRED: one tick).
+- **Jump press:** the high jump (§5d).
+- Leaving the ground ends it in the engine (the fall state takes over).
+
+**In the engine:** `player_crouching` in stage 9. `player_clip` names clip
+`4` while crouching. The digests are unchanged.
+
 ## 6. Not reproduced / UNKNOWN
 
 - **Ground speed and turning** are now the original's (§5, §5b). The
