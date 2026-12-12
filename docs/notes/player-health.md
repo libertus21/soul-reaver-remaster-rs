@@ -1,0 +1,101 @@
+# Raziel's health and the realm shift
+
+Status: the per-frame update and the shift gates are **CONFIRMED** from the
+binary's player health update and the two shift routines. Damage, death and
+the upgrade pick-ups are not reproduced. Engine: `src/engine/player_health.rs`.
+
+## 1. One value, two bars (CONFIRMED)
+
+A single integer holds Raziel's health (soul energy). The game also keeps:
+- the player's realm: `1` material, `2` spectral;
+- an **upgrade count**, `1` in a new game.
+
+| Realm | Range | Full | Bar shown |
+|---|---|---|---|
+| spectral | `0..=100000` | `100000` | `value` of `100000` |
+| material | `100000..=(upgrades+1)*100000` | `200000` with one upgrade | `value - 100000` of `upgrades*100000` |
+
+When a new game starts in spectral, health is `100000`. When it starts in
+material, health is `200000`.
+
+## 2. Per-frame update (CONFIRMED)
+
+The update runs once per frame. It is skipped while a **pause** is non-zero;
+during the skip, the pause counts down by the time multiplier. The rates come
+from Raziel's player data block, at runtime offsets and their `RAZIEL` file
+offsets (runtime − `0x1C`):
+
+| Field | Runtime | File | Value |
+|---|---|---|---|
+| material rate per frame | `+0x4C` | `+0x30` | `-5` |
+| spectral rate per frame | `+0x4E` | `+0x32` | `10` |
+| pause after a forced shift (×`0x1E000` time units) | `+0x52` | `+0x36` | `2` |
+
+Each step is `rate * t >> 12`, truncated toward zero. At 60 Hz
+(`t = 0x800`) that is −2 per tick in material and +5 in spectral.
+
+- **Material:**
+  - health += −5 per frame. The drain is skipped when health is full while
+    a particular player-linked object is set (which object is UNKNOWN).
+  - When an instance field (`+0x1C8`) is set, an extra damage call with
+    `0xA000` runs first. Its cause (water or sunlight?) is UNKNOWN; not
+    reproduced.
+  - If health is now below `100000`, the shift to spectral is **forced** and
+    the pause becomes `2 * 0x1E000` (120 ticks).
+  - Between `100000` and `150000` a timed effect repeats (INFERRED: the
+    low-health warning sound and vibration); not reproduced.
+- **Spectral:**
+  - Below `0x20E` (526) health *drains* by the spectral rate (the dying
+    range). Below `0x20D` the player is forced into a dying state (clip
+    `214`), and below `0` the death and respawn path runs (health `50000`).
+    Only damage can reach this range, and damage is not reproduced.
+  - Below `100000` it **regenerates** by +10 per frame.
+  - Otherwise it is clamped to `100000`. The last regeneration step can
+    overshoot by up to 4 for one frame, before the clamp.
+
+## 3. Shift gates (CONFIRMED)
+
+- **Material → spectral** (always allowed unless a global lock is set):
+  - from full material health, the new health is `100000` (full spectral);
+  - otherwise it is `0x14586` (83334).
+- **Spectral → material:**
+  - only at exactly `100000`, or with a cheat flag;
+  - the new health is `(upgrades+1)*100000`, full material.
+  - The player-facing check also asks for a **planar portal** (two flag tests
+    that read the unit's portal state). This is not reproduced: the engine
+    allows the return anywhere at full health.
+
+## 4. Units named `under*` (CONFIRMED)
+
+At creation, and on the unit's load message, a unit whose name starts with
+`under` leaves a global flag clear:
+- the health update is skipped entirely, and health is set to `100`;
+- the realm is forced to spectral.
+
+The return to material is therefore never allowed there.
+
+## 5. In the engine
+
+- `FrameState` owns a `Health`.
+- In stage 9:
+  - the `Shift` press is honoured only when `can_shift_from(plane)`, then
+    `shifted_from(plane)` applies the new value;
+  - `tick(plane)` runs the per-frame update, and a forced shift calls
+    `Realm::request_shift`.
+- Health is global: `enter_unit` keeps it. It re-initialises only between an
+  `under*` unit and another one.
+- The `realm` diagnostic line after `--input-script` ends with `health=N`.
+- Measured on `cathy28`: `forward:150,shift:1,forward:200` over 400 ticks.
+  The shift comes from a material bar that is no longer full, so it gives
+  83334, and 250 spectral ticks then give `health=84584`.
+- No-input digests are unchanged. Health is not folded into the state hash.
+
+## 6. Not reproduced / UNKNOWN
+
+- `under*` units start the realm in spectral in the original; the engine
+  still starts every unit in material (changing that moves the world morph and
+  the digests; next slice).
+- The planar-portal requirement for the return to material.
+- Damage, the dying state, death and respawn, soul pick-ups (which add
+  health), health upgrades, and the low-health warning.
+- The health HUD.

@@ -1894,8 +1894,9 @@ pub fn realm_line(frame: &FrameState) -> String {
     let [far, near] = realm.fog(morph.fog, morph.spectral_fog);
     let [r, g, b] = realm.back_color(morph.back_color, morph.spectral_back_color);
     let (anchored, displaced) = frame.realm_anchors();
+    let health = frame.player_health();
     format!(
-        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b} anchored={anchored} displaced={displaced}",
+        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b} anchored={anchored} displaced={displaced} health={health}",
         name(realm.player_plane()),
         realm.settled().map_or("morphing", name),
         realm.morph_time(),

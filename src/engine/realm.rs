@@ -82,8 +82,8 @@ impl Realm {
     /// The player's shift request.
     ///
     /// From material the player always shifts to spectral. From spectral the
-    /// original also requires full spectral health; health is not modelled in
-    /// this engine, so that gate is treated as met (see the note). The world
+    /// original also requires full spectral health; the caller checks it
+    /// (`player_health::Health::can_shift_from`, `player-health.md`). The world
     /// morph restarts only when `morph_type` still names the player's old plane,
     /// exactly as in the original, so a second press mid-morph flips the player
     /// plane without restarting the world.

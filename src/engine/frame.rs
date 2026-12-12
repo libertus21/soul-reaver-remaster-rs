@@ -451,6 +451,8 @@ pub struct FrameState {
     /// Material/spectral morph state. It moves room geometry (and therefore
     /// positions) only after a `Shift` press, so it is not folded separately.
     realm: Realm,
+    /// Raziel's health, which gates and forces the realm shift.
+    player_health: crate::engine::player_health::Health,
 }
 
 impl FrameState {
@@ -460,6 +462,10 @@ impl FrameState {
     /// like the original player spawn path. When the unit has no `raziel`
     /// record the state stays playerless instead of panicking.
     pub fn new(world: World) -> Self {
+        let player_health = crate::engine::player_health::Health::for_unit(
+            &world.level.name,
+            crate::engine::realm::Plane::Material,
+        );
         let mut state = Self {
             world,
             live: LiveArena::new(),
@@ -494,6 +500,7 @@ impl FrameState {
             tick_index: 0,
             stage_trace: Vec::with_capacity(STAGE_ORDER.len()),
             realm: Realm::default(),
+            player_health,
         };
         state.bind_player();
         state
@@ -587,6 +594,7 @@ impl FrameState {
     /// used the fallback elsewhere) spawns the player at `player_position`
     /// instead of staying playerless.
     pub fn enter_unit(&mut self, world: World, player_position: [i32; 3]) {
+        self.player_health.enter_unit(&world.level.name, self.realm.player_plane());
         self.world = world;
         match self.player {
             Some(player) => {
@@ -729,6 +737,11 @@ impl FrameState {
     /// Diagnostic only.
     pub fn player_vertical_velocity(&self) -> i64 {
         self.player_vertical_velocity
+    }
+
+    /// Raziel's health value (`player-health.md`). Not folded.
+    pub fn player_health(&self) -> i64 {
+        self.player_health.value()
     }
 
     /// The clip Raziel's jump, fall or glide state plays, or `None` when the
@@ -1228,8 +1241,19 @@ impl FrameState {
 
         // The shift request belongs to the player's input; the world morph it
         // starts advances from the next tick's stage 3.
-        if self.current_input.is_pressed(InputButton::Shift) {
+        // Shifting from spectral needs full spectral health; material health
+        // running out forces the shift (`player-health.md`).
+        let plane = self.realm.player_plane();
+        if self.current_input.is_pressed(InputButton::Shift)
+            && self.player_health.can_shift_from(plane)
+        {
             self.realm.request_shift();
+            self.player_health.shifted_from(plane);
+        }
+        let plane = self.realm.player_plane();
+        if self.player_health.tick(plane) {
+            self.realm.request_shift();
+            self.player_health.shifted_from(plane);
         }
 
         let [right, forward] = self.current_input.move_axis();

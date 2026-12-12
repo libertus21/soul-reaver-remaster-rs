@@ -1,0 +1,214 @@
+//! Raziel's health (soul energy) and how it gates the realm shift
+//! (`docs/notes/player-health.md`).
+//!
+//! One integer holds both realms' bars:
+//! - spectral: `0..=100_000`;
+//! - material: `100_000..=(upgrades + 1) * 100_000`, so the material bar is
+//!   `value - 100_000`.
+//!
+//! Material health drains and spectral health regenerates every frame, at
+//! rates from Raziel's player data block. Material health dropping below
+//! `100_000` forces the shift to the spectral realm. Returning to material
+//! needs full spectral health.
+
+use crate::engine::player_physics::TIME_MULT_PER_TICK;
+use crate::engine::realm::Plane;
+
+/// One full bar.
+pub const BAR: i64 = 100_000;
+
+/// The health-upgrade count a new game starts with (one material bar).
+pub const START_UPGRADES: i64 = 1;
+
+/// Spectral health after a shift from a material bar that was not full.
+pub const SPECTRAL_AFTER_PARTIAL: i64 = 0x14586;
+
+/// Material change per 1/30 s frame (player data block runtime `+0x4C`,
+/// `RAZIEL` file offset `+0x30`).
+pub const MATERIAL_RATE_PER_FRAME: i64 = -5;
+
+/// Spectral change per frame (runtime `+0x4E`).
+pub const SPECTRAL_RATE_PER_FRAME: i64 = 10;
+
+/// Below this the spectral rate turns into a drain (the dying range).
+pub const SPECTRAL_DYING_BELOW: i64 = 0x20E;
+
+/// The pause after a forced shift: runtime `+0x52` (2) times `0x1E000`
+/// time units, counted down by the time multiplier (120 ticks at 60 Hz).
+pub const FORCED_SHIFT_PAUSE: i64 = 2 * 0x1E000;
+
+/// The health value units named `under*` hold: their health never updates.
+pub const UNDER_HEALTH: i64 = 100;
+
+/// `rate * t >> 12` with C truncation toward zero, as the update scales it.
+fn per_tick(rate: i64) -> i64 {
+    let product = rate * TIME_MULT_PER_TICK;
+    let magnitude = product.abs() >> 12;
+    if product < 0 { -magnitude } else { magnitude }
+}
+
+/// Raziel's health state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Health {
+    value: i64,
+    upgrades: i64,
+    /// Remaining pause in time units; the update is skipped while non-zero.
+    pause: i64,
+    /// `false` in the `under*` units, where health is frozen.
+    enabled: bool,
+}
+
+impl Health {
+    /// Health for a unit: full for the plane, or frozen at
+    /// [`UNDER_HEALTH`] in a unit whose name starts with `under`.
+    pub fn for_unit(unit: &str, plane: Plane) -> Self {
+        let enabled = !unit.to_ascii_lowercase().starts_with("under");
+        let mut health = Self { value: 0, upgrades: START_UPGRADES, pause: 0, enabled };
+        health.value = if !enabled {
+            UNDER_HEALTH
+        } else {
+            health.full(plane)
+        };
+        health
+    }
+
+    /// Entering another unit keeps the (global) health; only a change between
+    /// an `under*` unit and any other re-initialises it.
+    pub fn enter_unit(&mut self, unit: &str, plane: Plane) {
+        let next = Self::for_unit(unit, plane);
+        if next.enabled != self.enabled {
+            *self = next;
+        }
+    }
+
+    pub fn value(&self) -> i64 {
+        self.value
+    }
+
+    /// The full value for a plane: one bar in spectral, `upgrades + 1` bars
+    /// in material.
+    pub fn full(&self, plane: Plane) -> i64 {
+        match plane {
+            Plane::Spectral => BAR,
+            Plane::Material => (self.upgrades + 1) * BAR,
+        }
+    }
+
+    /// One tick of the per-frame update. Returns `true` when material health
+    /// ran out and the shift to spectral is forced.
+    pub fn tick(&mut self, plane: Plane) -> bool {
+        if self.pause != 0 || !self.enabled {
+            self.pause = (self.pause - TIME_MULT_PER_TICK).max(0);
+            return false;
+        }
+        match plane {
+            Plane::Spectral => {
+                if self.value < SPECTRAL_DYING_BELOW {
+                    self.value -= per_tick(SPECTRAL_RATE_PER_FRAME);
+                } else if self.value < BAR {
+                    self.value += per_tick(SPECTRAL_RATE_PER_FRAME);
+                } else {
+                    self.value = BAR;
+                }
+                false
+            }
+            Plane::Material => {
+                self.value += per_tick(MATERIAL_RATE_PER_FRAME);
+                if self.value < BAR {
+                    self.pause = FORCED_SHIFT_PAUSE;
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    /// Whether the player may shift away from `plane`: always from material,
+    /// only at full spectral health from spectral.
+    pub fn can_shift_from(&self, plane: Plane) -> bool {
+        match plane {
+            Plane::Material => true,
+            Plane::Spectral => self.value == BAR,
+        }
+    }
+
+    /// Apply a shift away from `from`. From material: a full material bar
+    /// becomes full spectral health, anything else [`SPECTRAL_AFTER_PARTIAL`].
+    /// From spectral: full material health.
+    pub fn shifted_from(&mut self, from: Plane) {
+        if !self.enabled {
+            return;
+        }
+        self.value = match from {
+            Plane::Material if self.value == self.full(Plane::Material) => BAR,
+            Plane::Material => SPECTRAL_AFTER_PARTIAL,
+            Plane::Spectral => self.full(Plane::Material),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rates_scale_to_ticks_with_c_truncation() {
+        assert_eq!(per_tick(MATERIAL_RATE_PER_FRAME), -2, "-2.5 truncates toward zero");
+        assert_eq!(per_tick(SPECTRAL_RATE_PER_FRAME), 5);
+    }
+
+    #[test]
+    fn material_health_drains_until_the_forced_shift() {
+        let mut health = Health::for_unit("cathy28", Plane::Material);
+        assert_eq!(health.value(), 200_000, "one upgrade: two bars in material");
+        let mut ticks = 0;
+        while !health.tick(Plane::Material) {
+            ticks += 1;
+        }
+        assert_eq!(ticks, 50_000, "100 000 units at 2 per tick, forced on the next");
+        health.shifted_from(Plane::Material);
+        assert_eq!(health.value(), SPECTRAL_AFTER_PARTIAL);
+        for _ in 0..119 {
+            health.tick(Plane::Spectral);
+        }
+        assert_eq!(health.value(), SPECTRAL_AFTER_PARTIAL, "paused for 120 ticks");
+        health.tick(Plane::Spectral);
+        health.tick(Plane::Spectral);
+        assert_eq!(health.value(), SPECTRAL_AFTER_PARTIAL + 5, "then regenerates 5 per tick");
+    }
+
+    #[test]
+    fn returning_to_material_needs_full_spectral_health() {
+        let mut health = Health::for_unit("cathy28", Plane::Material);
+        health.tick(Plane::Material);
+        assert!(health.can_shift_from(Plane::Material));
+        health.shifted_from(Plane::Material);
+        assert_eq!(health.value(), SPECTRAL_AFTER_PARTIAL, "the bar was no longer full");
+        assert!(!health.can_shift_from(Plane::Spectral));
+        let mut ticks = 0;
+        while health.value() < BAR {
+            health.tick(Plane::Spectral);
+            ticks += 1;
+        }
+        assert_eq!(ticks, 3_334, "16 666 units at 5 per tick");
+        assert_eq!(health.value(), 100_004, "the last step overshoots by 4");
+        assert!(!health.can_shift_from(Plane::Spectral), "not exactly full yet");
+        health.tick(Plane::Spectral);
+        assert!(health.can_shift_from(Plane::Spectral), "the next tick clamps to full");
+        health.shifted_from(Plane::Spectral);
+        assert_eq!(health.value(), 200_000, "full material health");
+        health.shifted_from(Plane::Material);
+        assert_eq!(health.value(), BAR, "a full material bar keeps full spectral health");
+    }
+
+    #[test]
+    fn under_units_freeze_health() {
+        let mut health = Health::for_unit("under1", Plane::Material);
+        assert_eq!(health.value(), UNDER_HEALTH);
+        assert!(!health.tick(Plane::Material));
+        health.shifted_from(Plane::Material);
+        assert_eq!(health.value(), UNDER_HEALTH);
+        assert!(!health.can_shift_from(Plane::Spectral), "no return to material there");
+    }
+}
