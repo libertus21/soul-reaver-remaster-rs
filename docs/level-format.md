@@ -238,8 +238,9 @@ The shift is also gated by Raziel's health (`notes/player-health.md`):
   spectral when the material bar empties.
 
 **The unit name matters.** A unit whose name starts with `under` freezes
-health at `100` and forces the realm to spectral. The player can never
-return to material there.
+health at `100` and forces the realm to spectral: it loads already settled in
+the spectral realm, so its morph list's spectral positions are the ones in
+play. The player can never return to material there.
 
 **For a level editor:**
 - A new or renamed unit must not start with `under` unless it is meant to be

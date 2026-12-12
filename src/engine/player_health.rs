@@ -90,7 +90,7 @@ impl Health {
     /// Health for a unit: full for the plane, or frozen at
     /// [`UNDER_HEALTH`] in a unit whose name starts with `under`.
     pub fn for_unit(unit: &str, plane: Plane) -> Self {
-        let enabled = !unit.to_ascii_lowercase().starts_with("under");
+        let enabled = !crate::engine::realm::Realm::is_underworld_unit(unit);
         let mut health = Self { value: 0, upgrades: START_UPGRADES, pause: 0, enabled };
         health.value = if !enabled {
             UNDER_HEALTH
