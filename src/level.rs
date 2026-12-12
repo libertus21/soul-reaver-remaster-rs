@@ -160,6 +160,58 @@ pub struct ObjectRecord {
     /// Offset from `position` to the spectral-realm position; zero for an
     /// object that does not move with the realm shift.
     pub spectral_offset: [i16; 3],
+    /// The per-instance parameter list behind `+0x30` (empty when the pointer
+    /// is null). See [`InstanceParam`].
+    pub params: Vec<InstanceParam>,
+}
+
+/// One per-instance parameter command of a placed object: `u16 command`,
+/// `u16 count`, then `count` × `i32` arguments. A command `0` ends the list.
+/// The monster initialiser applies them (`docs/notes/monster-params.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceParam {
+    pub command: u16,
+    pub args: Vec<i32>,
+}
+
+/// Most commands one list may hold; the shipped maximum is far lower.
+const MAX_PARAMS: usize = 64;
+/// Most arguments one command may carry.
+const MAX_PARAM_ARGS: usize = 32;
+
+/// Decode the parameter list at `at`. `None` when it runs past the data, a
+/// count is out of range, or no terminator comes within [`MAX_PARAMS`].
+pub fn instance_params(data: &[u8], at: usize) -> Option<Vec<InstanceParam>> {
+    let mut cursor = at;
+    let mut params = Vec::new();
+    for _ in 0..=MAX_PARAMS {
+        let command = read_u16(data, cursor)?;
+        if command == 0 {
+            return Some(params);
+        }
+        let count = usize::from(read_u16(data, cursor + 2)?);
+        if count > MAX_PARAM_ARGS {
+            return None;
+        }
+        let args = (0..count)
+            .map(|index| read_u32(data, cursor + 4 + 4 * index).map(|word| word as i32))
+            .collect::<Option<Vec<_>>>()?;
+        params.push(InstanceParam { command, args });
+        cursor += 4 + 4 * count;
+    }
+    None
+}
+
+/// The list as `command:arg,arg` words separated by spaces.
+pub fn params_text(params: &[InstanceParam]) -> String {
+    params
+        .iter()
+        .map(|param| {
+            let args = param.args.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+            format!("{}:{args}", param.command)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Object array beside the room geometry: count, data-base-relative offset and
@@ -399,6 +451,7 @@ const OBJECT_X: usize = 0x20;
 const OBJECT_ARCHETYPE: usize = 0x26;
 const OBJECT_TYPE: usize = 0x28;
 const OBJECT_FLAGS: usize = 0x2C;
+const OBJECT_PARAMS: usize = 0x30;
 /// Spectral offset `dx, dy, dz` (`i16`) added to the position in the spectral
 /// realm (`docs/notes/realm-morph.md`).
 const OBJECT_SPECTRAL_OFFSET: usize = 0x44;
@@ -771,6 +824,11 @@ fn object_report(data: &[u8]) -> Result<ObjectReport, LevelError> {
             spectral_offset: [0, 2, 4].map(|step| {
                 read_i16(data, at + OBJECT_SPECTRAL_OFFSET + step).unwrap_or(0)
             }),
+            params: match read_u32(data, at + OBJECT_PARAMS) {
+                Some(0) | None => Vec::new(),
+                Some(offset) => instance_params(data, offset as usize)
+                    .ok_or(LevelError::ObjectArrayOutOfRange)?,
+            },
         });
     }
     Ok(report)
@@ -2069,7 +2127,7 @@ pub fn object_lines(name: &str, report: &ObjectReport) -> Vec<String> {
     let mut lines =
         vec![format!("objects {name} count={} array={}", report.count, report.array_offset)];
     lines.extend(report.objects.iter().map(|object| {
-        format!(
+        let mut line = format!(
             "  object {} pos={},{},{} type={} flags={}",
             object.name,
             object.position[0],
@@ -2077,7 +2135,11 @@ pub fn object_lines(name: &str, report: &ObjectReport) -> Vec<String> {
             object.position[2],
             object.object_type,
             object.flags
-        )
+        );
+        if !object.params.is_empty() {
+            line.push_str(&format!(" params={}", params_text(&object.params)));
+        }
+        line
     }));
     lines
 }
@@ -2275,6 +2337,37 @@ fn accepted_name(run: &[u8]) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn param_bytes(words: &[(u16, &[i32])]) -> Vec<u8> {
+        let mut bytes = vec![0xAA; 4];
+        for (command, args) in words {
+            bytes.extend_from_slice(&command.to_le_bytes());
+            bytes.extend_from_slice(&(args.len() as u16).to_le_bytes());
+            for arg in *args {
+                bytes.extend_from_slice(&arg.to_le_bytes());
+            }
+        }
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
+        bytes
+    }
+
+    #[test]
+    fn instance_params_decode_commands_until_the_zero_word() {
+        let bytes = param_bytes(&[(6, &[0]), (1, &[4]), (9, &[]), (14, &[-4796, -4795])]);
+        let params = instance_params(&bytes, 4).expect("terminated list");
+        assert_eq!(params.len(), 4);
+        assert_eq!(params[3], InstanceParam { command: 14, args: vec![-4796, -4795] });
+        assert_eq!(params_text(&params), "6:0 1:4 9: 14:-4796,-4795");
+    }
+
+    #[test]
+    fn instance_params_reject_truncated_or_oversized_lists() {
+        let bytes = param_bytes(&[(1, &[4])]);
+        assert_eq!(instance_params(&bytes[..bytes.len() - 4], 4), None, "no terminator");
+        let mut huge = vec![1, 0, 33, 0];
+        huge.extend_from_slice(&[0; 33 * 4 + 4]);
+        assert_eq!(instance_params(&huge, 0), None, "count above the cap");
+    }
 
     fn pcm_bytes(offsets: &[u32], body: &[u8]) -> Vec<u8> {
         let mut bytes = (offsets.len() as u32).to_le_bytes().to_vec();
