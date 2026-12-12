@@ -228,6 +228,24 @@ That is the whole visible "distortion": geometry morph plus colour and fog
 blend. The remaster's two hooks for an extra screen effect are empty
 functions in this build.
 
+### 5.4 Health and the unit name (CONFIRMED)
+
+The shift is also gated by Raziel's health (`notes/player-health.md`):
+- Returning to material needs full spectral health (`100000`), and the
+  player-facing check also asks for a planar portal.
+- Material health drains at 2 per 60 Hz tick and forces the shift to
+  spectral when the material bar empties.
+
+**The unit name matters.** A unit whose name starts with `under` freezes
+health at `100` and forces the realm to spectral. The player can never
+return to material there.
+
+**For a level editor:**
+- A new or renamed unit must not start with `under` unless it is meant to be
+  an underworld (spectral-only) unit.
+- A unit meant for the material realm needs a reachable planar portal for the
+  return.
+
 ## 6. Placed objects (`0x4C` bytes, CONFIRMED)
 
 Evidence: `docs/notes/level-geometry.md` §2, `docs/notes/placed-flags.md`,

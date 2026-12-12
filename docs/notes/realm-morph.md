@@ -149,8 +149,9 @@ Measured after `shift:1,forward:100`: `fill1` and `add1` move 5 objects each,
 
 ## 6. Not reproduced / UNKNOWN
 
-- **Health gate.** Spectral health is not modelled; the return to material is
-  always allowed. INFERRED deviation, documented in `Realm::request_shift`.
+- **Health gate.** Now modelled (`player-health.md`): the return to material
+  needs full spectral health, and material health running out forces the shift.
+  The planar-portal requirement is still not reproduced.
 - **Vertex colours and fog are computed, not drawn**: the engine renderer has
   no per-vertex colour or fog term yet. How the remaster's own shader consumes
   the lit colour is UNKNOWN.
