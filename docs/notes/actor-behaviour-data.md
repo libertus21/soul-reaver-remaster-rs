@@ -128,7 +128,7 @@ The block begins at data `+0x1C` (data-base relative) and has this shape:
 | `+0x10` | 4 | flags/format word; varies per actor | CONFIRMED shape / UNKNOWN meaning |
 | `+0x14` | 2 | small value 0..15; per actor | UNKNOWN |
 | `+0x16` | 2 | small flags/version word | UNKNOWN |
-| `+0x18` | 24 | 8 rows x 3 one-byte clip-set ids | CONFIRMED shape |
+| `+0x18` | 24 | 8 rows x 3 one-byte clip-set ids. **Superseded:** these are the record's counters; byte 16 (`+0x28`) is the variant count (`monster-params.md` §6) | CONFIRMED shape |
 | `+0x30` | 4*N | pointer table into the block's sub-tables | CONFIRMED shape |
 
 The block length ranges roughly 0.3 KiB (degenerate system object) to 3 KiB
