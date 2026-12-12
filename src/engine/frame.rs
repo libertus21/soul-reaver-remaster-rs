@@ -140,6 +140,7 @@ use crate::engine::interaction::{
     ActivateTarget, InteractOutcome, InteractTrigger, InteractionLayer,
 };
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
+use crate::engine::monster::{GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup};
 use crate::engine::player_health::HealthEvent;
 use crate::engine::realm::{self, Realm, RealmAnchor, TICK_TIME_MULT};
 use crate::engine::synthetic_locomotion::{self, SyntheticPatrol};
@@ -366,6 +367,8 @@ pub struct DeferredSpawn {
     /// The authored record's realm anchor, when it moves with the realm shift.
     /// Its spawn position replaces `position` (`docs/notes/realm-morph.md`).
     pub anchor: Option<RealmAnchor>,
+    /// The monster's creation settings, for a monster model.
+    pub monster: Option<MonsterSetup>,
 }
 
 /// What the frame driver can fail on.
@@ -440,6 +443,8 @@ pub struct FrameState {
     patrols: BTreeMap<LiveId, SyntheticPatrol>,
     /// Placed objects that follow the realm shift, keyed by live id.
     anchors: BTreeMap<LiveId, RealmAnchor>,
+    /// Live monsters' AI states (`docs/notes/monster-params.md`).
+    monsters: BTreeMap<LiveId, MonsterBrain>,
     /// Player-driven open/closed state, closed-door collision and the activation
     /// log. See [`crate::engine::interaction`].
     interaction: InteractionLayer,
@@ -493,6 +498,7 @@ impl FrameState {
             npc_motion: true,
             patrols: BTreeMap::new(),
             anchors: BTreeMap::new(),
+            monsters: BTreeMap::new(),
             interaction: InteractionLayer::new(true),
             spawn_queue: Vec::new(),
             despawn_queue: Vec::new(),
@@ -641,6 +647,7 @@ impl FrameState {
         self.tracker = ObjectTracker::new();
         self.patrols.clear();
         self.anchors.clear();
+        self.monsters.clear();
         self.interaction.enter_unit();
         self.spawn_queue.clear();
         self.despawn_queue.clear();
@@ -947,6 +954,7 @@ impl FrameState {
             position,
             actor,
             anchor: None,
+            monster: None,
         });
     }
 
@@ -964,13 +972,44 @@ impl FrameState {
         spectral_offset: [i16; 3],
         actor: Option<ActorProfile>,
     ) {
+        self.queue_spawn_monster(name, class, position, spectral_offset, actor, None);
+    }
+
+    /// [`Self::queue_spawn_placed`] for a record whose model is a monster: the
+    /// settings become a [`MonsterBrain`] when the spawn is realised.
+    pub fn queue_spawn_monster(
+        &mut self,
+        name: impl Into<String>,
+        class: Option<RenderClass>,
+        position: [i16; 3],
+        spectral_offset: [i16; 3],
+        actor: Option<ActorProfile>,
+        monster: Option<MonsterSetup>,
+    ) {
         self.spawn_queue.push(DeferredSpawn {
             name: name.into(),
             class,
             position: position.map(i32::from),
             actor,
             anchor: RealmAnchor::new(position, spectral_offset),
+            monster,
         });
+    }
+
+    /// The live monsters' AI states, in id order.
+    pub fn monsters(&self) -> impl Iterator<Item = (&LiveId, &MonsterBrain)> {
+        self.monsters.iter()
+    }
+
+    /// The creation ground probe: a floor within [`GROUND_PROBE_DEPTH`] plus
+    /// the variant's extra height of the origin, above or below it (shipped
+    /// monsters sit up to ~50 units under their floor).
+    fn monster_on_ground(&self, position: [i32; 3], setup: &MonsterSetup) -> bool {
+        let reach = GROUND_PROBE_DEPTH + i32::from(setup.variant.probe_height);
+        self.world
+            .collision
+            .ground_height(position[0], position[1], position[2] + reach)
+            .is_some_and(|ground| (position[2] - ground).abs() <= reach)
     }
 
     /// Attach an actor profile to an already-live object (the bound player).
@@ -1697,6 +1736,7 @@ impl FrameState {
         for id in std::mem::take(&mut self.despawn_queue) {
             if self.live.despawn(id).is_ok() {
                 self.anchors.remove(&id);
+                self.monsters.remove(&id);
                 if self.player == Some(id) {
                     self.player = None;
                 }
@@ -1722,9 +1762,16 @@ impl FrameState {
                 // into the class.
                 actor: spawn.actor.map(ActorRuntime::initial),
             };
+            let position = object.position;
             let id = self.live.spawn(object);
             if let Some(anchor) = spawn.anchor {
                 self.anchors.insert(id, anchor);
+            }
+            if let Some(setup) = spawn.monster {
+                let on_ground = self.monster_on_ground(position, &setup);
+                let mut brain = MonsterBrain::new(setup);
+                brain.create(on_ground);
+                self.monsters.insert(id, brain);
             }
             self.stats.spawned = self.stats.spawned.saturating_add(1);
         }
@@ -2939,6 +2986,23 @@ mod tests {
         let mut world = World::from_report(unit.to_string(), 1, &report);
         world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
         world
+    }
+
+    #[test]
+    fn placed_monsters_get_a_brain_and_their_first_state() {
+        use crate::engine::monster::{MonsterSetup, NO_STATE};
+        use crate::monster_data::{MonsterAttributes, tests::synthetic_monster};
+        let attributes = MonsterAttributes::parse(&synthetic_monster(0, &[(640, 240, 2, 11, false)]))
+            .expect("monster record");
+        let setup = |flags: u32| MonsterSetup { model_flags: flags, ..MonsterSetup::new(&attributes, &[]).unwrap() };
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        frame.queue_spawn_monster("ronin", None, [0, 0, 30], [0; 3], None, Some(setup(0x202)));
+        frame.queue_spawn_monster("ronin", None, [0, 0, 3000], [0; 3], None, Some(setup(0x202)));
+        frame.queue_spawn_monster("soul", None, [0, 0, 3000], [0; 3], None, Some(setup(0x4)));
+        frame.queue_spawn_placed("marker", None, [0, 0, 0], [0; 3], None);
+        tick(&mut frame, 0);
+        let states: Vec<(i32, i32)> = frame.monsters().map(|(_, brain)| (brain.state(), brain.previous())).collect();
+        assert_eq!(states, vec![(2, NO_STATE), (4, NO_STATE), (2, NO_STATE)], "ground, air, soul kind");
     }
 
     #[test]

@@ -39,6 +39,9 @@ pub struct MonsterSetup {
     pub spectral: bool,
     /// Model flag `0x10000`.
     pub boss: bool,
+    /// The whole model flags word: the kind key of the function-table
+    /// registry (`docs/notes/monster-params.md` §8).
+    pub model_flags: u32,
 }
 
 /// `arg × 4096 / 360` truncated toward zero, as the initialiser converts
@@ -99,6 +102,7 @@ impl MonsterSetup {
             soul,
             spectral: variant.spectral,
             boss: attributes.flags & 0x10000 != 0,
+            model_flags: attributes.flags,
         };
         // Pass 3: the held commands. Distances and the radius apply only
         // when non-zero.
@@ -150,6 +154,93 @@ impl MonsterSetup {
     }
 }
 
+/// How far below a monster the creation probe looks for ground before the
+/// "on ground" flag is set (the probe's minimum depth while the flag is clear).
+pub const GROUND_PROBE_DEPTH: i32 = 400;
+
+/// The first state for a fresh monster, as the default creation routine picks
+/// it from the behaviour: 4 → 20, 16 → 26, 13 → 23, otherwise 2 on ground and
+/// 4 in the air.
+pub fn initial_state(behaviour: u8, on_ground: bool) -> i32 {
+    match behaviour {
+        4 => 20,
+        16 => 26,
+        13 => 23,
+        _ if on_ground => 2,
+        _ => 4,
+    }
+}
+
+/// The kinds whose own creation routine switches to state 2 after the
+/// default one, unconditionally for a fresh monster: the soul (`4`) and four
+/// boss kinds. The wall crawler (`0x102`) does it only when an attach probe
+/// succeeds, which is not modelled.
+pub const KINDS_STARTING_IN_STATE_2: [u32; 5] = [0x4, 0x10202, 0x10082, 0x410002, 0x10102];
+
+/// One live monster's AI state: its settings, the state number and the
+/// state-switch bookkeeping (`docs/notes/monster-params.md` §3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonsterBrain {
+    pub setup: MonsterSetup,
+    state: i32,
+    previous: i32,
+    entry_pending: bool,
+    on_ground: bool,
+}
+
+impl MonsterBrain {
+    /// A fresh monster: no state until [`MonsterBrain::create`].
+    pub fn new(setup: MonsterSetup) -> Self {
+        Self { setup, state: NO_STATE, previous: NO_STATE, entry_pending: false, on_ground: false }
+    }
+
+    /// The creation step: the ground probe sets the "on ground" flag, the
+    /// initial state is switched to and its entry runs at once.
+    pub fn create(&mut self, on_ground: bool) {
+        self.on_ground = on_ground;
+        self.switch(initial_state(self.setup.behaviour, on_ground));
+        // A kind's own routine runs the default one first, then may switch
+        // again before the pending entry runs.
+        if KINDS_STARTING_IN_STATE_2.contains(&self.setup.model_flags) {
+            self.switch(2);
+        }
+        self.run_pending_entry();
+    }
+
+    pub fn state(&self) -> i32 {
+        self.state
+    }
+
+    pub fn previous(&self) -> i32 {
+        self.previous
+    }
+
+    pub fn on_ground(&self) -> bool {
+        self.on_ground
+    }
+
+    pub fn entry_pending(&self) -> bool {
+        self.entry_pending
+    }
+
+    /// The deferred switch: the previous state is remembered only when no
+    /// entry is already pending; the new state's entry runs after the current
+    /// process returns.
+    pub fn switch(&mut self, state: i32) {
+        if !self.entry_pending {
+            self.previous = self.state;
+        }
+        self.state = state;
+        self.entry_pending = true;
+    }
+
+    /// Run the pending entry. The state entries are not modelled yet, so this
+    /// only clears the pending bit.
+    pub fn run_pending_entry(&mut self) {
+        self.entry_pending = false;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +287,35 @@ mod tests {
         assert_eq!(setup.soul, Some(70));
         assert!(setup.spectral, "command 3 toggles the realm flag");
         assert_eq!(setup.distance_b, 500, "a zero distance keeps the default");
+    }
+
+    #[test]
+    fn the_initial_state_follows_the_behaviour_and_the_ground() {
+        assert_eq!(initial_state(4, true), 20);
+        assert_eq!(initial_state(16, false), 26);
+        assert_eq!(initial_state(13, true), 23);
+        assert_eq!(initial_state(2, true), 2);
+        assert_eq!(initial_state(2, false), 4);
+        assert_eq!(initial_state(0, true), 2);
+    }
+
+    #[test]
+    fn switching_remembers_the_previous_state_once_per_entry() {
+        let setup = MonsterSetup::new(&attributes(&[(640, 240, 2, 6, false)]), &[]).unwrap();
+        let mut brain = MonsterBrain::new(setup.clone());
+        assert_eq!(brain.state(), NO_STATE);
+        brain.create(true);
+        assert_eq!((brain.state(), brain.previous(), brain.entry_pending()), (2, NO_STATE, false));
+        brain.switch(13);
+        brain.switch(19);
+        assert_eq!((brain.state(), brain.previous()), (19, 2), "the second switch keeps the first previous");
+        brain.run_pending_entry();
+        brain.switch(2);
+        assert_eq!(brain.previous(), 19);
+
+        let mut soul = MonsterBrain::new(MonsterSetup { model_flags: 0x4, ..setup });
+        soul.create(false);
+        assert_eq!((soul.state(), soul.previous()), (2, NO_STATE), "the soul kind starts in 2 even in the air");
     }
 
     #[test]

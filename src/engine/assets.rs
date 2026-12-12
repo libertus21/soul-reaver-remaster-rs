@@ -54,6 +54,8 @@ pub struct ModelAsset {
     pub textured: object::TexturedMesh,
     pub class: RenderClass,
     pub actor: Option<ActorProfile>,
+    /// The monster attribute record, for a monster model.
+    pub monster: Option<crate::monster_data::MonsterAttributes>,
 }
 
 /// The result of one load. Completions carry their request so a later
@@ -184,6 +186,7 @@ impl AssetSource for ImmediateSource {
                     textured,
                     class,
                     actor,
+                    monster: crate::monster_data::MonsterAttributes::parse(&bytes),
                 },
             ));
         }

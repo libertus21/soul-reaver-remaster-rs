@@ -25,6 +25,8 @@ pub struct PlacedObject {
     pub instance_id: u32,
     /// Offset to the spectral-realm position (`docs/notes/realm-morph.md`).
     pub spectral_offset: [i16; 3],
+    /// The per-instance parameter list (`docs/notes/monster-params.md`).
+    pub params: Vec<crate::level::InstanceParam>,
 }
 
 impl PlacedObject {
@@ -39,6 +41,7 @@ impl PlacedObject {
             flags: record.flags,
             instance_id: u32::from(record.instance_id),
             spectral_offset: record.spectral_offset,
+            params: record.params.clone(),
         }
     }
 }
@@ -121,6 +124,7 @@ mod tests {
             flags: 0,
             instance_id,
             spectral_offset: [0; 3],
+            params: Vec::new(),
         }
     }
 

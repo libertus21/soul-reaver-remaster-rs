@@ -46,6 +46,7 @@ only).
 | `level_params.py <DAT> <unit,unit or *> [--names a,b]` | Prints every placed object's per-instance parameter list, unit by unit, optionally only for some names. This is the script that found the `+0x30` list (`monster-params.md` §1). | `--level-objects` |
 | `param_census.py <DAT>` | For every parameter command over the whole archive: uses, names and top argument lists, plus null, list and unterminated counts. It proved that all 729 lists decode. | `--param-census` |
 | `monster_variants.py <DAT> [--dump]` | Finds every monster record (signature `0xACE00065` behind `+0x1C`) and prints its fields and variants. `--dump` adds hex dumps of the record and each variant, which is how the widened layout was matched (`monster-params.md` §6). | `--actor-census` variant lines |
+| `pe_find_refs.py <module> va <hex-va> [context]` / `... string <text> [context]` | Lists every 8-byte word in the module equal to an address, or to the place a string is stored, with the words around it. It found the kind registry: searching one kind table's address shows the (model flags, table) pairs around it (`monster-params.md` §8). | none |
 | `pe_va_read.py <module> <hex-va> [count]` | Reads 8-byte words of the game module at a virtual address through its section table. | `--pe-read` |
 
 **How to extend.** Start a new layout guess as a Python script. Once a census
