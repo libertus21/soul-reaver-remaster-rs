@@ -70,6 +70,7 @@ mod level;
 mod menu;
 mod mesh_entry;
 mod monster_anim;
+mod monster_data;
 mod object;
 mod object_texture;
 // Pure packed-channel frame-table decoder; the `.SRA` loader and `--animate`
@@ -3208,8 +3209,14 @@ fn run_actor_census(args: &[String]) -> ExitCode {
         (None, None) => left.1.cmp(&right.1),
     });
     let (mut distinct, mut entries) = (BTreeSet::new(), 0);
-    for (index, name, block) in &rows {
+    for (index, name, block, attributes) in &rows {
         outln!("{}", actor::census_line(name, *index, block));
+        // The variant records the AI reads (`docs/notes/monster-params.md` §6).
+        if let Some(attributes) = attributes {
+            for line in attributes.lines(name).iter().skip(1) {
+                outln!("{line}");
+            }
+        }
         if block.entry_array == actor::EntryArrayKind::Clean {
             entries += block.entries.len();
             distinct.extend(block.entries.iter().map(|entry| entry.id));
@@ -3219,7 +3226,7 @@ fn run_actor_census(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-type Row = (Option<usize>, String, actor::ActorBlock);
+type Row = (Option<usize>, String, actor::ActorBlock, Option<monster_data::MonsterAttributes>);
 
 fn push_actor(bytes: &[u8], index: Option<usize>, rows: &mut Vec<Row>) -> Result<(), object::ObjectError> {
     let Some(block) = actor::parse_actor_block(bytes)? else { return Ok(()) };
@@ -3227,7 +3234,7 @@ fn push_actor(bytes: &[u8], index: Option<usize>, rows: &mut Vec<Row>) -> Result
         return Ok(());
     }
     let model = object::parse_object(bytes)?;
-    rows.push((index, model.name, block));
+    rows.push((index, model.name, block, monster_data::MonsterAttributes::parse(bytes)));
     Ok(())
 }
 

@@ -141,3 +141,69 @@ state from this table without reading its entry and process.
 - The roles of cmds 4, 6, 7, 10–13, 15–17, 20 and 25.
 - The model-data record the defaults come from (`+0x26`, `+0x2C`, `+0x2E`,
   `+0x30`), and the monster data signature `0xACE00065`'s full layout.
+
+## 6. The model's attribute record (CONFIRMED)
+
+**Pointer widening.** The object container's `+0x1C` pointer leads to a
+record that starts with `0xACE00065`. The file keeps the original 32-bit
+layout, and the loader widens each pointer to 8 bytes. A runtime offset
+therefore maps back to the file by removing 4 bytes per pointer before it:
+the runtime `+0x20` is file `+0x10`, and the runtime `+0x40` is file `+0x30`.
+
+**Census of all 16 monster models.** Every field below gives sensible values:
+- only `sluagh` and `vwraith` (spectral creatures) carry the spectral byte;
+- only the bosses carry `0x10000`;
+- the default behaviours (2 and 11) also appear as placed commands 1 and 2;
+- a sense radius of 640 appears as a placed command 22 value.
+
+| File | Field | Read by |
+|---|---|---|
+| `+0x10` | model flags (`0x10000` boss: no instance flag `0x100`) | initialiser |
+| `+0x16` | default variant index | command-6 default |
+| `+0x28` | variant count (1..3 shipped) | variant clamp |
+| `+0x30` | pointer to the variant pointer array | variant lookup |
+
+**Correction to `actor-behaviour-data.md`.** The 24 bytes at `+0x18` are not
+an 8×3 clip table. They are the record's counters, and byte 16 (`+0x28`) is
+the variant count: "row 5, column 1" in the old reading.
+
+**One variant record.** It opens with five pointers, so the runtime adds
+`0x14` to each offset below:
+
+| File | Field | Default for |
+|---|---|---|
+| `+0x14` | scale, `0x1000` = 1 (3500..4946 shipped) | instance scale |
+| `+0x18` | sense radius (640, or 0 for `kain`/`soul`) | command 22 |
+| `+0x1A` | close range (3840 everywhere) | state 2's test |
+| `+0x1C` | turn rate (48..256) | state 2's turn |
+| `+0x26` | collision set index | collision |
+| `+0x30` | distance A (1000..8000) | command 4 |
+| `+0x32` | distance B (100..1280) | command 5 |
+| `+0x34` | initial behaviour (1 or 2) | command 1 |
+| `+0x35` | triggered behaviour (6, 9 or 11) | command 2 |
+| `+0x37` | spectral byte | realm flag, toggled by command 3 |
+
+`--actor-census` prints the variants under each actor line.
+
+## 7. The creation order (CONFIRMED)
+
+1. **The command walk.** Some commands store at once:
+   - the variant selector (6);
+   - the vision cone (23/24, `arg × 4096 / 360`, truncated);
+   - the lists (10, 14);
+   - the soul (9).
+
+   The others are held.
+2. **The variant defaults.**
+   - The selector is clamped to `count - 1`.
+   - The variant then writes both behaviours, distances A and B, the sense
+     radius and the realm flag.
+3. **The held commands.**
+   - Commands 1, 2 and 20 always apply.
+   - Command 3 toggles the realm flag.
+   - Commands 4, 5 and 22 apply only when non-zero.
+4. **Triggered behaviour 8.** It forces the behaviour to 4, unless the
+   behaviour is 4 or 16.
+
+`engine::monster::MonsterSetup::new` follows these steps. It is not wired to
+live monsters yet; the state machine slice does that.

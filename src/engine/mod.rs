@@ -28,6 +28,8 @@ pub mod determinism;
 #[allow(dead_code)]
 pub mod events;
 #[allow(dead_code)]
+pub mod monster;
+#[allow(dead_code)]
 pub mod frame;
 #[allow(dead_code)]
 pub mod input;
