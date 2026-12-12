@@ -53,6 +53,18 @@ impl Default for Realm {
 }
 
 impl Realm {
+    /// Settled in the spectral realm, player and world alike: the state of a
+    /// unit named `under*` (`player-health.md` §4).
+    pub fn settled_spectral() -> Self {
+        Self { morph_time: MORPH_DONE, morph_type: 1, player: Plane::Spectral, instant: false }
+    }
+
+    /// `true` for a unit whose name starts with `under`: the original forces
+    /// the player's realm to spectral there.
+    pub fn is_underworld_unit(unit: &str) -> bool {
+        unit.to_ascii_lowercase().starts_with("under")
+    }
+
     pub fn morph_time(&self) -> i16 {
         self.morph_time
     }

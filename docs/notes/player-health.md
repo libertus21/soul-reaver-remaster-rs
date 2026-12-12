@@ -78,8 +78,10 @@ instance (message `0x200001`), and the bit is set when all of these hold:
 - the instance's **object class flags** (file `+0x2C`, runtime `+0x48`) have
   bit `0x1000000`;
 - the instance is not disabled (instance flags `+0x24` bit `0x800`);
-- a progress flag from the save data is non-zero (the engine assumes normal
-  play);
+- `morph_type != 0`: the world is spectral, or a morph started from
+  spectral. The global sits next to `morph_time`, is flipped when a morph
+  completes, and is saved per unit. An earlier revision of this note read it
+  as a save-progress flag; that was wrong;
 - the player is in spectral;
 - the record's approximate horizontal distance is below `0x1C2` (450). The
   distance is `(30 * max + 12 * min) >> 5` of `|dx|, |dy|`;
@@ -107,6 +109,17 @@ At creation, and on the unit's load message, a unit whose name starts with
 
 The return to material is therefore never allowed there.
 
+**The world realm** follows the player's. At creation the original aligns
+them: a material world (`morph_type == 0`) makes the player material, a
+spectral one makes him spectral. For the `under*` units the engine therefore
+starts **settled in spectral**, player and world alike
+(`Realm::settled_spectral`). That world part is INFERRED from that alignment
+together with the forced player realm.
+- `under1` has no morph vertices; `under2`, `under3` and `under4` have 130,
+  53 and 142. Those vertices now start at their spectral positions.
+- The no-input digests of `under1` (`ede39c540a10ee39`) and `under2`
+  (`da7dc48389b18ac1`) do not change.
+
 ## 5. In the engine
 
 - `FrameState` owns a `Health`.
@@ -125,9 +138,6 @@ The return to material is therefore never allowed there.
 
 ## 6. Not reproduced / UNKNOWN
 
-- `under*` units start the realm in spectral in the original; the engine
-  still starts every unit in material (changing that moves the world morph and
-  the digests; next slice).
 - The planar portal's script-message alternative (ability bit `0x40`), the
   disabled-instance test and the exact measuring point.
 - Damage, the dying state, death and respawn, soul pick-ups (which add

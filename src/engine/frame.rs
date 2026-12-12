@@ -502,6 +502,10 @@ impl FrameState {
             realm: Realm::default(),
             player_health,
         };
+        if Realm::is_underworld_unit(&state.world.level.name) {
+            state.realm = Realm::settled_spectral();
+            state.apply_realm_geometry();
+        }
         state.bind_player();
         state
     }
@@ -594,6 +598,9 @@ impl FrameState {
     /// used the fallback elsewhere) spawns the player at `player_position`
     /// instead of staying playerless.
     pub fn enter_unit(&mut self, world: World, player_position: [i32; 3]) {
+        if Realm::is_underworld_unit(&world.level.name) {
+            self.realm = Realm::settled_spectral();
+        }
         self.player_health.enter_unit(&world.level.name, self.realm.player_plane());
         self.world = world;
         match self.player {
@@ -742,6 +749,11 @@ impl FrameState {
     /// Whether the player stands at a planar portal (`player-health.md` §3).
     fn player_at_planar_portal(&self, player: LiveId) -> bool {
         use crate::engine::player_health::{PLANAR_PORTALS, at_portal};
+        // The contact test also asks for `morph_type != 0`: a spectral world,
+        // or a morph that started from it.
+        if self.realm.morph_type() == 0 {
+            return false;
+        }
         let Ok(position) = self.live.get(player).map(|object| object.position) else {
             return false;
         };
@@ -2892,6 +2904,62 @@ mod tests {
         frame.queue_input(InputEvent::release(InputButton::Jump));
         tick(&mut frame, open + 3);
         assert_eq!(clip_of(&frame), Some(36), "the release falls");
+    }
+
+    use crate::engine::realm::Plane;
+
+    fn portal_world(unit: &str, portal: [i16; 3]) -> World {
+        let report = ObjectReport {
+            room_offset: 0,
+            count: 2,
+            array_offset: 0,
+            objects: vec![record("raziel", [0, 0, 0]), record("portal", portal)],
+        };
+        let mut world = World::from_report(unit.to_string(), 1, &report);
+        world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
+        world
+    }
+
+    #[test]
+    fn underworld_units_start_spectral_and_never_return() {
+        let mut frame = FrameState::new(portal_world("under9", [0, 100, 0]));
+        frame.queue_spawn_placed("portal", None, [0, 100, 0], [0; 3], None);
+        assert_eq!(frame.realm().player_plane(), Plane::Spectral);
+        assert_eq!(frame.realm().settled(), Some(Plane::Spectral));
+        assert_eq!(frame.player_health(), 100, "health is frozen there");
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 1);
+        assert_eq!(frame.realm().player_plane(), Plane::Spectral, "even at a portal");
+    }
+
+    #[test]
+    fn the_portal_returns_to_material_only_from_a_spectral_world() {
+        let mut frame = FrameState::new(portal_world("test", [0, 100, 0]));
+        frame.queue_spawn_placed("portal", None, [0, 100, 0], [0; 3], None);
+        // Shift on the first tick, before any drain: spectral health is full.
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 1);
+        assert_eq!(frame.player_health(), 100_000);
+        frame.queue_input(InputEvent::release(InputButton::Shift));
+        tick(&mut frame, 2);
+        assert_eq!(frame.realm().player_plane(), Plane::Spectral);
+        assert_eq!(frame.realm().morph_type(), 0, "the world morph is still running");
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 3);
+        assert_eq!(
+            frame.realm().player_plane(),
+            Plane::Spectral,
+            "the portal needs morph_type != 0, set when the morph to spectral ends"
+        );
+        frame.queue_input(InputEvent::release(InputButton::Shift));
+        for index in 4..110 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.realm().settled(), Some(Plane::Spectral));
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 110);
+        assert_eq!(frame.realm().player_plane(), Plane::Material, "now the portal works");
     }
 
     #[test]
