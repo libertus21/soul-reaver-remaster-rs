@@ -100,6 +100,57 @@ Measured on `add1` (portal at `-2884,1,797`), `--player-pos -2884,100,797`,
 - the return succeeds, with `health=199842` after 79 material ticks;
 - 800 units away it is refused.
 
+### 3b. Damage, dying and death (CONFIRMED)
+
+**A hit** (the player's hit state on message `0x100001`) carries a damage
+value at the hit record's `+0x14`, fixed point with `0x1000` per unit.
+- It is applied only when all of these hold:
+  - no pause is running;
+  - an invulnerability flag of the player is clear;
+  - health is above `0x20D`.
+- It removes `damage * 20000 >> 12`: one unit is 20000, a fifth of a bar.
+  The same amount is subtracted from a second accumulator (INFERRED: the
+  HUD's trailing bar).
+- It starts a pause of `+0x50` (1) × `0x1E000` time units: 60 ticks with no
+  further hit and no regeneration.
+- The hit clip is `0x38` (56) for damage above `0x1000`, else `0x7D` (125).
+  Not reproduced yet, together with the knock-back (`-16`) the hit state
+  applies.
+- In material it also restarts an effect object (INFERRED: the material-bar
+  flash).
+
+**Environmental damage** (message `0x40006`, and every frame in material while
+a per-instance pointer at `+0x1C8` is set, with amount `0xA000`):
+- in material it adds `rate(-5) * t * (amount >> 12) >> 12`;
+- in spectral it subtracts the spectral rate scaled the same way, outside the
+  pause and at health above `0x20D`.
+- `Health::environment` models it. Nothing in the engine calls it yet: the
+  `+0x1C8` source is UNKNOWN.
+
+**Dying.** Below `0x20E`, spectral health drains at 5 per tick.
+- The first time it drops below `0x20D`:
+  - the dying flag is set;
+  - health is set to `0x20D`;
+  - the idle state restarts with clip `0xD6` (214), 3 interpolation frames.
+- The flag clears when the follow-up clip `0xD7` (215) ends. The engine
+  clears it at death instead (INFERRED close: 214 then 215 last about as long
+  as the 106-tick drain).
+
+**Death** happens when health goes below `0`:
+- health becomes `50000`;
+- the world realm is set to spectral (`morph_type = 1`);
+- two player flags request the respawn;
+- four effect objects are spawned.
+
+**Not reproduced:** the respawn itself (the move to the last checkpoint) and
+the effects.
+
+**In the engine:**
+- `Health::hit`, `Health::tick`, which returns `HealthEvent::Dying` or
+  `HealthEvent::Died`, and `FrameState::hit_player`.
+- The dying clip is reported by `FrameState::player_clip`.
+- Nothing hits Raziel yet; enemy attacks are the next slices.
+
 ## 4. Units named `under*` (CONFIRMED)
 
 At creation, and on the unit's load message, a unit whose name starts with
@@ -140,6 +191,7 @@ together with the forced player realm.
 
 - The planar portal's script-message alternative (ability bit `0x40`), the
   disabled-instance test and the exact measuring point.
-- Damage, the dying state, death and respawn, soul pick-ups (which add
-  health), health upgrades, and the low-health warning.
+- The hit clip and knock-back, the respawn position, the `+0x1C8`
+  environmental source, soul pick-ups (which add health), health upgrades,
+  and the low-health warning.
 - The health HUD.
