@@ -140,6 +140,7 @@ use crate::engine::interaction::{
     ActivateTarget, InteractOutcome, InteractTrigger, InteractionLayer,
 };
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
+use crate::engine::player_health::HealthEvent;
 use crate::engine::realm::{self, Realm, RealmAnchor, TICK_TIME_MULT};
 use crate::engine::synthetic_locomotion::{self, SyntheticPatrol};
 use crate::engine::tracker::{ObjectTracker, TrackerError};
@@ -771,7 +772,18 @@ impl FrameState {
 
     /// The clip Raziel's jump, fall or glide state plays, or `None` when the
     /// grounded/ledge-fall motion map applies. Presentation only.
+    /// A hit on Raziel carrying `damage` (the hit record's fixed-point
+    /// `+0x14`, `0x1000` per unit): the entry of the hit state, as far as
+    /// health goes. Returns whether it applied (`player-health.md` §3b).
+    pub fn hit_player(&mut self, damage: i64) -> bool {
+        self.player_health.hit(damage)
+    }
+
     pub fn player_clip(&self) -> Option<PlayerClip> {
+        if self.player_health.dying() {
+            // The dying state: clip 214 with 3 interpolation frames, once.
+            return Some(PlayerClip::once(214, 3));
+        }
         if self.player_crouching {
             // The crouch state's hold: clip 4, 8 interpolation frames, loop.
             return Some(PlayerClip { clip: 4, interp_frames: 8, looping: true });
@@ -1276,9 +1288,17 @@ impl FrameState {
             self.player_health.shifted_from(plane);
         }
         let plane = self.realm.player_plane();
-        if self.player_health.tick(plane) {
-            self.realm.request_shift();
-            self.player_health.shifted_from(plane);
+        match self.player_health.tick(plane) {
+            HealthEvent::ForcedShift => {
+                self.realm.request_shift();
+                self.player_health.shifted_from(plane);
+            }
+            // The dying state restarts the idle state with clip 214
+            // (`player_clip`).
+            HealthEvent::Dying => self.player_jump = None,
+            // Death sets the world realm to spectral (`morph_type = 1`).
+            HealthEvent::Died => self.realm = Realm::settled_spectral(),
+            HealthEvent::None => {}
         }
 
         let [right, forward] = self.current_input.move_axis();
@@ -2918,6 +2938,29 @@ mod tests {
         let mut world = World::from_report(unit.to_string(), 1, &report);
         world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
         world
+    }
+
+    #[test]
+    fn spectral_death_respawns_at_half_health_in_a_spectral_world() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        frame.queue_input(InputEvent::press(InputButton::Shift));
+        tick(&mut frame, 1);
+        assert!(frame.hit_player(0x5000));
+        assert_eq!(frame.player_health(), 0);
+        let mut index = 2;
+        while frame.player_clip() != Some(super::PlayerClip::once(214, 3)) {
+            tick(&mut frame, index);
+            index += 1;
+            assert!(index < 200, "the dying state must start");
+        }
+        assert_eq!(frame.player_health(), 0x20D);
+        while frame.player_health() != 50_000 {
+            tick(&mut frame, index);
+            index += 1;
+            assert!(index < 400, "death must follow");
+        }
+        assert_eq!(frame.player_clip(), None, "the dying clip ends with death");
+        assert_eq!(frame.realm().settled(), Some(Plane::Spectral));
     }
 
     #[test]

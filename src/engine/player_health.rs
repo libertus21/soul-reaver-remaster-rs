@@ -68,6 +68,40 @@ pub fn at_portal(player: [i32; 3], portal: [i32; 3]) -> bool {
     approx_distance(dx, dy) < PORTAL_REACH && dz.abs() <= PORTAL_HEIGHT
 }
 
+/// Health one hit of damage `0x1000` removes (the hit record's `+0x14` is
+/// fixed point, `0x1000` per unit).
+pub const HIT_HEALTH_PER_UNIT: i64 = 20_000;
+
+/// The pause (invulnerability) after a hit: runtime `+0x50` (1) times
+/// `0x1E000` time units, 60 ticks at 60 Hz.
+pub const HIT_PAUSE: i64 = 0x1E000;
+
+/// Spectral health below this enters the dying state, which sets it here.
+pub const DYING_AT: i64 = 0x20D;
+
+/// Health after a spectral death.
+pub const RESPAWN_HEALTH: i64 = 50_000;
+
+/// What one health update decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthEvent {
+    None,
+    /// Material health ran out: the shift to spectral is forced.
+    ForcedShift,
+    /// Spectral health dropped below [`DYING_AT`]: the dying state starts.
+    Dying,
+    /// Spectral health dropped below zero: death; health is reset to
+    /// [`RESPAWN_HEALTH`].
+    Died,
+}
+
+/// `value * mult >> 12` with C truncation toward zero.
+fn scale12(value: i64, mult: i64) -> i64 {
+    let product = value * mult;
+    let magnitude = product.abs() >> 12;
+    if product < 0 { -magnitude } else { magnitude }
+}
+
 /// `rate * t >> 12` with C truncation toward zero, as the update scales it.
 fn per_tick(rate: i64) -> i64 {
     let product = rate * TIME_MULT_PER_TICK;
@@ -84,6 +118,8 @@ pub struct Health {
     pause: i64,
     /// `false` in the `under*` units, where health is frozen.
     enabled: bool,
+    /// In the dying state (a player-flag bit in the original).
+    dying: bool,
 }
 
 impl Health {
@@ -91,7 +127,8 @@ impl Health {
     /// [`UNDER_HEALTH`] in a unit whose name starts with `under`.
     pub fn for_unit(unit: &str, plane: Plane) -> Self {
         let enabled = !crate::engine::realm::Realm::is_underworld_unit(unit);
-        let mut health = Self { value: 0, upgrades: START_UPGRADES, pause: 0, enabled };
+        let mut health =
+            Self { value: 0, upgrades: START_UPGRADES, pause: 0, enabled, dying: false };
         health.value = if !enabled {
             UNDER_HEALTH
         } else {
@@ -122,12 +159,22 @@ impl Health {
         }
     }
 
-    /// One tick of the per-frame update. Returns `true` when material health
-    /// ran out and the shift to spectral is forced.
-    pub fn tick(&mut self, plane: Plane) -> bool {
+    /// In the dying state (entered once below [`DYING_AT`]).
+    pub fn dying(&self) -> bool {
+        self.dying
+    }
+
+    /// Whether a hit is taken now: not during the pause after the last hit
+    /// or a forced shift, and not at or below [`DYING_AT`].
+    pub fn can_be_hit(&self) -> bool {
+        self.enabled && self.pause == 0 && self.value > DYING_AT
+    }
+
+    /// One tick of the per-frame update.
+    pub fn tick(&mut self, plane: Plane) -> HealthEvent {
         if self.pause != 0 || !self.enabled {
             self.pause = (self.pause - TIME_MULT_PER_TICK).max(0);
-            return false;
+            return HealthEvent::None;
         }
         match plane {
             Plane::Spectral => {
@@ -138,17 +185,55 @@ impl Health {
                 } else {
                     self.value = BAR;
                 }
-                false
+                if !self.dying && self.value < DYING_AT {
+                    self.dying = true;
+                    self.value = DYING_AT;
+                    HealthEvent::Dying
+                } else if self.value < 0 {
+                    self.dying = false;
+                    self.value = RESPAWN_HEALTH;
+                    HealthEvent::Died
+                } else {
+                    HealthEvent::None
+                }
             }
             Plane::Material => {
                 self.value += per_tick(MATERIAL_RATE_PER_FRAME);
                 if self.value < BAR {
                     self.pause = FORCED_SHIFT_PAUSE;
-                    true
+                    HealthEvent::ForcedShift
                 } else {
-                    false
+                    HealthEvent::None
                 }
             }
+        }
+    }
+
+    /// A hit of `damage` (fixed point, `0x1000` per unit): removes
+    /// `damage * 20000 >> 12` and starts the [`HIT_PAUSE`]. Ignored during a
+    /// pause and at or below [`DYING_AT`]. Returns whether it applied.
+    pub fn hit(&mut self, damage: i64) -> bool {
+        if !self.can_be_hit() {
+            return false;
+        }
+        self.value -= scale12(damage, HIT_HEALTH_PER_UNIT);
+        self.pause = HIT_PAUSE;
+        true
+    }
+
+    /// Environmental damage `amount` (fixed point): scales the realm's rate,
+    /// draining material faster, or spectral (outside the pause and the
+    /// dying range).
+    pub fn environment(&mut self, plane: Plane, amount: i64) {
+        let units = scale12(amount, 1);
+        match plane {
+            Plane::Material => {
+                self.value += scale12(MATERIAL_RATE_PER_FRAME * TIME_MULT_PER_TICK, units);
+            }
+            Plane::Spectral if self.pause == 0 && self.value > DYING_AT => {
+                self.value -= scale12(SPECTRAL_RATE_PER_FRAME * TIME_MULT_PER_TICK, units);
+            }
+            Plane::Spectral => {}
         }
     }
 
@@ -191,7 +276,7 @@ mod tests {
         let mut health = Health::for_unit("cathy28", Plane::Material);
         assert_eq!(health.value(), 200_000, "one upgrade: two bars in material");
         let mut ticks = 0;
-        while !health.tick(Plane::Material) {
+        while health.tick(Plane::Material) != HealthEvent::ForcedShift {
             ticks += 1;
         }
         assert_eq!(ticks, 50_000, "100 000 units at 2 per tick, forced on the next");
@@ -242,10 +327,58 @@ mod tests {
     }
 
     #[test]
+    fn a_hit_removes_20000_per_unit_then_pauses_60_ticks() {
+        let mut health = Health::for_unit("cathy28", Plane::Spectral);
+        assert!(health.hit(0x1000));
+        assert_eq!(health.value(), 80_000);
+        assert!(!health.can_be_hit());
+        assert!(!health.hit(0x1000), "invulnerable during the pause");
+        for _ in 0..60 {
+            assert_eq!(health.tick(Plane::Spectral), HealthEvent::None);
+        }
+        assert!(health.can_be_hit(), "the pause is 60 ticks");
+        assert_eq!(health.value(), 80_000, "no regeneration during the pause");
+        assert!(health.hit(0x800));
+        assert_eq!(health.value(), 70_000, "half a unit");
+    }
+
+    #[test]
+    fn spectral_health_runs_out_through_dying_to_death() {
+        let mut health = Health::for_unit("cathy28", Plane::Spectral);
+        assert!(health.hit(0x5000));
+        assert_eq!(health.value(), 0);
+        for _ in 0..60 {
+            health.tick(Plane::Spectral);
+        }
+        assert_eq!(health.tick(Plane::Spectral), HealthEvent::Dying);
+        assert_eq!(health.value(), DYING_AT);
+        assert!(health.dying());
+        assert!(!health.can_be_hit(), "no hit at or below the dying value");
+        let mut ticks = 1;
+        while health.tick(Plane::Spectral) != HealthEvent::Died {
+            ticks += 1;
+        }
+        assert_eq!(ticks, 106, "525 drains at 5 per tick below zero");
+        assert_eq!(health.value(), RESPAWN_HEALTH);
+        assert!(health.can_be_hit());
+        assert!(!health.dying());
+    }
+
+    #[test]
+    fn environment_damage_scales_the_realm_rate() {
+        let mut health = Health::for_unit("cathy28", Plane::Material);
+        health.environment(Plane::Material, 0xA000);
+        assert_eq!(health.value(), 200_000 - 25, "-5 * t * 10 >> 12");
+        let mut spectral = Health::for_unit("cathy28", Plane::Spectral);
+        spectral.environment(Plane::Spectral, 0x1000);
+        assert_eq!(spectral.value(), 100_000 - 5);
+    }
+
+    #[test]
     fn under_units_freeze_health() {
         let mut health = Health::for_unit("under1", Plane::Material);
         assert_eq!(health.value(), UNDER_HEALTH);
-        assert!(!health.tick(Plane::Material));
+        assert_eq!(health.tick(Plane::Material), HealthEvent::None);
         health.shifted_from(Plane::Material);
         assert_eq!(health.value(), UNDER_HEALTH);
         assert!(!health.can_shift_from(Plane::Spectral, true), "no return to material there");
