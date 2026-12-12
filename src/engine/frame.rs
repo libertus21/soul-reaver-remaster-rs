@@ -739,6 +739,19 @@ impl FrameState {
         self.player_vertical_velocity
     }
 
+    /// Whether the player stands at a planar portal (`player-health.md` §3).
+    fn player_at_planar_portal(&self, player: LiveId) -> bool {
+        use crate::engine::player_health::{PLANAR_PORTALS, at_portal};
+        let Ok(position) = self.live.get(player).map(|object| object.position) else {
+            return false;
+        };
+        self.live.iter().any(|(id, object)| {
+            id != player
+                && PLANAR_PORTALS.iter().any(|name| object.name.eq_ignore_ascii_case(name))
+                && at_portal(position, object.position)
+        })
+    }
+
     /// Raziel's health value (`player-health.md`). Not folded.
     pub fn player_health(&self) -> i64 {
         self.player_health.value()
@@ -1245,7 +1258,7 @@ impl FrameState {
         // running out forces the shift (`player-health.md`).
         let plane = self.realm.player_plane();
         if self.current_input.is_pressed(InputButton::Shift)
-            && self.player_health.can_shift_from(plane)
+            && self.player_health.can_shift_from(plane, self.player_at_planar_portal(player))
         {
             self.realm.request_shift();
             self.player_health.shifted_from(plane);

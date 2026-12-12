@@ -40,6 +40,34 @@ pub const FORCED_SHIFT_PAUSE: i64 = 2 * 0x1E000;
 /// The health value units named `under*` hold: their health never updates.
 pub const UNDER_HEALTH: i64 = 100;
 
+/// The objects whose class-flags word (file `+0x2C`, runtime `+0x48`) carries
+/// the planar-portal bit `0x1000000`: a census of every object container in
+/// `BIGFILE.DAT` finds exactly these two.
+pub const PLANAR_PORTALS: [&str; 2] = ["portal", "wportal"];
+
+/// A portal counts while its approximate horizontal distance is below this.
+pub const PORTAL_REACH: i64 = 0x1C2;
+
+/// ... and its height difference lies in `-63..=63`.
+pub const PORTAL_HEIGHT: i64 = 0x3F;
+
+/// The engine's approximate horizontal length: `(30 * max + 12 * min) >> 5`
+/// of the absolute components, rounded toward zero.
+pub fn approx_distance(dx: i64, dy: i64) -> i64 {
+    let (a, b) = (dx.abs(), dy.abs());
+    let (max, min) = if a < b { (b, a) } else { (a, b) };
+    (max * 30 + min * 12) >> 5
+}
+
+/// Whether a planar portal at `portal` lets the player at `player` return to
+/// material: the contact query's distance and height tests.
+pub fn at_portal(player: [i32; 3], portal: [i32; 3]) -> bool {
+    let dx = i64::from(portal[0]) - i64::from(player[0]);
+    let dy = i64::from(portal[1]) - i64::from(player[1]);
+    let dz = i64::from(portal[2]) - i64::from(player[2]);
+    approx_distance(dx, dy) < PORTAL_REACH && dz.abs() <= PORTAL_HEIGHT
+}
+
 /// `rate * t >> 12` with C truncation toward zero, as the update scales it.
 fn per_tick(rate: i64) -> i64 {
     let product = rate * TIME_MULT_PER_TICK;
@@ -124,12 +152,12 @@ impl Health {
         }
     }
 
-    /// Whether the player may shift away from `plane`: always from material,
-    /// only at full spectral health from spectral.
-    pub fn can_shift_from(&self, plane: Plane) -> bool {
+    /// Whether the player may shift away from `plane`: always from material;
+    /// from spectral only at full spectral health while at a planar portal.
+    pub fn can_shift_from(&self, plane: Plane, at_portal: bool) -> bool {
         match plane {
             Plane::Material => true,
-            Plane::Spectral => self.value == BAR,
+            Plane::Spectral => self.value == BAR && at_portal,
         }
     }
 
@@ -182,10 +210,10 @@ mod tests {
     fn returning_to_material_needs_full_spectral_health() {
         let mut health = Health::for_unit("cathy28", Plane::Material);
         health.tick(Plane::Material);
-        assert!(health.can_shift_from(Plane::Material));
+        assert!(health.can_shift_from(Plane::Material, false));
         health.shifted_from(Plane::Material);
         assert_eq!(health.value(), SPECTRAL_AFTER_PARTIAL, "the bar was no longer full");
-        assert!(!health.can_shift_from(Plane::Spectral));
+        assert!(!health.can_shift_from(Plane::Spectral, true));
         let mut ticks = 0;
         while health.value() < BAR {
             health.tick(Plane::Spectral);
@@ -193,13 +221,24 @@ mod tests {
         }
         assert_eq!(ticks, 3_334, "16 666 units at 5 per tick");
         assert_eq!(health.value(), 100_004, "the last step overshoots by 4");
-        assert!(!health.can_shift_from(Plane::Spectral), "not exactly full yet");
+        assert!(!health.can_shift_from(Plane::Spectral, true), "not exactly full yet");
         health.tick(Plane::Spectral);
-        assert!(health.can_shift_from(Plane::Spectral), "the next tick clamps to full");
+        assert!(health.can_shift_from(Plane::Spectral, true), "the next tick clamps to full");
         health.shifted_from(Plane::Spectral);
         assert_eq!(health.value(), 200_000, "full material health");
         health.shifted_from(Plane::Material);
         assert_eq!(health.value(), BAR, "a full material bar keeps full spectral health");
+    }
+
+    #[test]
+    fn the_portal_test_uses_the_approximate_distance_and_height() {
+        assert_eq!(approx_distance(300, 400), (400 * 30 + 300 * 12) >> 5);
+        assert!(at_portal([0, 0, 0], [0, 449, 0]));
+        assert!(!at_portal([0, 0, 0], [0, 480, 0]), "30*480/32 = 450 is not below 450");
+        assert!(at_portal([0, 0, 0], [300, 300, 63]));
+        assert!(!at_portal([0, 0, 0], [0, 0, 64]), "too far above");
+        assert!(!Health::for_unit("cathy28", Plane::Spectral).can_shift_from(Plane::Spectral, false));
+        assert!(Health::for_unit("cathy28", Plane::Spectral).can_shift_from(Plane::Spectral, true));
     }
 
     #[test]
@@ -209,6 +248,6 @@ mod tests {
         assert!(!health.tick(Plane::Material));
         health.shifted_from(Plane::Material);
         assert_eq!(health.value(), UNDER_HEALTH);
-        assert!(!health.can_shift_from(Plane::Spectral), "no return to material there");
+        assert!(!health.can_shift_from(Plane::Spectral, true), "no return to material there");
     }
 }
