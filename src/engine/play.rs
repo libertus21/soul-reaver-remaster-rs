@@ -25,6 +25,8 @@ use winit::window::{Window, WindowId};
 
 use crate::cli_out::outln;
 use crate::engine::actor::ActorProfile;
+use crate::engine::monster::MonsterSetup;
+use crate::monster_data::MonsterAttributes;
 use crate::engine::actors::{ActorAnimations, LabelStore};
 use crate::engine::assets::{AssetRequest, AssetStore, ImmediateSource};
 use crate::engine::backend_wgpu::WgpuBackend;
@@ -1262,8 +1264,9 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
     let player = frame.player();
     let mut player_profile: Option<ActorProfile> = None;
     let mut counts = SeedCounts::default();
-    let mut resolved: BTreeMap<String, (bool, Option<ActorProfile>, RenderClass)> = BTreeMap::new();
-    let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], Option<ActorProfile>)> =
+    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>);
+    let mut resolved: BTreeMap<String, Resolved> = BTreeMap::new();
+    let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>)> =
         Vec::new();
 
     let records = frame.world().placed.records_for_boot();
@@ -1297,9 +1300,9 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
             continue;
         }
 
-        let (loaded, actor, class) = match resolved.get(name) {
-            Some((loaded, actor, class)) => {
-                (*loaded, actor.clone(), *class)
+        let (loaded, actor, class, monster) = match resolved.get(name) {
+            Some((loaded, actor, class, monster)) => {
+                (*loaded, actor.clone(), *class, monster.clone())
             }
             None => {
                 let completion = assets
@@ -1312,13 +1315,17 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
                 // class-flags word and padded prototype, before the actor
                 // profile was parsed. The boot pass must not re-derive it.
                 let class = asset.map_or(RenderClass::Unclassified, |asset| asset.class);
+                let monster = asset.and_then(|asset| asset.monster.clone());
                 if !loaded {
                     counts.unresolved += 1;
                 }
-                resolved.insert(name.clone(), (loaded, actor.clone(), class));
-                (loaded, actor, class)
+                resolved.insert(name.clone(), (loaded, actor.clone(), class, monster.clone()));
+                (loaded, actor, class, monster)
             }
         };
+        // A monster model's settings combine its variant record with this
+        // placement's parameter list (`docs/notes/monster-params.md` §7).
+        let monster = monster.and_then(|attributes| MonsterSetup::new(&attributes, &record.params));
         if loaded {
             spawns.push((
                 name.clone(),
@@ -1326,12 +1333,13 @@ fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedCounts, RunE
                 record.position,
                 record.spectral_offset,
                 actor,
+                monster,
             ));
         }
     }
 
-    for (name, class, position, offset, actor) in spawns {
-        frame.queue_spawn_placed(name, Some(class), position, offset, actor);
+    for (name, class, position, offset, actor, monster) in spawns {
+        frame.queue_spawn_monster(name, Some(class), position, offset, actor, monster);
     }
     if let (Some(player), Some(profile)) = (player, player_profile) {
         let _ = frame.attach_actor(player, profile);
@@ -1876,10 +1884,27 @@ fn run_scripted(
     print_interaction_lines(&mut frame);
     outln!("{}", report.line());
     outln!("{}", realm_line(&frame));
+    if let Some(line) = monster_line(&frame) {
+        outln!("{line}");
+    }
     if options.cull_report {
         outln!("{}", cull_report(&frame).line());
     }
     Ok(())
+}
+
+/// One diagnostic line for the live monsters' AI states after a scripted run,
+/// or `None` when the unit has none: `monsters count=N states=S:n,...`.
+pub fn monster_line(frame: &FrameState) -> Option<String> {
+    let mut states: BTreeMap<i32, usize> = BTreeMap::new();
+    for (_, brain) in frame.monsters() {
+        *states.entry(brain.state()).or_default() += 1;
+    }
+    let count: usize = states.values().sum();
+    (count > 0).then(|| {
+        let states = states.iter().map(|(state, n)| format!("{state}:{n}")).collect::<Vec<_>>().join(",");
+        format!("monsters count={count} states={states}")
+    })
 }
 
 /// One diagnostic line for the realm state after a scripted run.

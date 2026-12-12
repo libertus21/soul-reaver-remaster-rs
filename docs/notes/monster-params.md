@@ -207,3 +207,79 @@ the variant count: "row 5, column 1" in the old reading.
 
 `engine::monster::MonsterSetup::new` follows these steps. It is not wired to
 live monsters yet; the state machine slice does that.
+
+## 8. Kinds and the first state (CONFIRMED, probe INFERRED)
+
+**Kind tables.** A registry in the module maps the model flags word (§6, file
+`+0x10`) to a kind's function table. The match is exact. A kind without an
+entry, or whose table leaves the creation slot null, uses the default one.
+
+| Flags | Kind | | Flags | Kind |
+|---|---|---|---|---|
+| `0x4` | `soul` | | `0x82` | `aluka` |
+| `0x802` | `sluagh` | | `0x102` | `wallcr` |
+| `0x1002` | `vwraith` | | `0x10002` | `kain` |
+| `0x2008` | `wrshp` | | `0x10042` | `skinbos` |
+| `0x8008` | `vlgra`/`vlgrb`/`vlgrc` | | `0x10202` | `roninbss` |
+| `0x4008` | `hunter` | | `0x10082` | `alukabss` |
+| `0x42` | `skinner` (all slots null) | | `0x10102` | `walboss` |
+
+The registry also lists `0x12008`, `0x10402` and `0x410002`. No shipped
+archive model carries `0x12008` or `0x10402`; `0x410002` is the
+`walbosb` record. `morlock` (`0x402`) and `ronin` (`0x202`) have no entry
+and use the defaults.
+
+**The default creation routine** sets these AI flags first:
+- `2`, "on ground", from a ground probe under the monster;
+- the soul flag, from command 9.
+
+It then switches to the first state by behaviour:
+
+| Behaviour | First state |
+|---|---|
+| 4 | 20 |
+| 16 | 26 |
+| 13 | 23 (also clears a counter) |
+| otherwise, on ground | 2 |
+| otherwise, in the air | 4 |
+| an instance restored from a save | 0 |
+
+**Kind routines.** Every kind's own creation routine calls the default one
+first.
+- **Switch to 2 afterwards:** the soul and the four bosses `0x10202`,
+  `0x10082`, `0x410002` and `0x10102` always do. The wall crawler (`0x102`)
+  does only when its wall-attach probe succeeds; that is not modelled.
+- **The pending entry.** The deferred switch keeps the first remembered
+  previous state, so the final state is 2 with previous state `-1`. The
+  entry then runs once, immediately.
+
+**The probe** (INFERRED extent). The original runs a box query around the
+monster:
+- vertical extent at least 400 while flag 2 is clear, plus the variant's
+  `+0x4E` (0, or 300/320 on two bosses);
+- horizontal extent at least 100, plus `+0x50`.
+
+The engine takes "a floor within 400 + `+0x4E` above or below the origin",
+because shipped `sluagh` sit up to about 50 units under their floor.
+
+**In the engine:**
+- `FrameState::queue_spawn_monster` carries the setup from the boot pass;
+- stage 18 creates a `MonsterBrain`;
+- `--input-script` runs print `monsters count=N states=state:count,...`.
+
+**Measured:**
+
+| Unit | States |
+|---|---|
+| `cathy57` | `2:3` |
+| `fill1` | `2:8` |
+| `out4` | `2:5,26:1` |
+| `aluka3` | `2:8,26:1` |
+| `stone2` | `2:3,4:1` |
+
+The `stone2` exception is a `skinner` 464 units above its floor.
+
+**Not yet:**
+- the state entries and processes;
+- the per-frame monster process;
+- monster state in the determinism hash.

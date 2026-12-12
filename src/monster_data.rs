@@ -47,6 +47,9 @@ pub struct MonsterVariant {
     pub triggered_behaviour: u8,
     /// `+0x37`: non-zero for a spectral-realm monster.
     pub spectral: bool,
+    /// `+0x4E`: extra height added to the creation ground probe (0, or 300
+    /// and 320 on two bosses).
+    pub probe_height: i16,
 }
 
 fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
@@ -71,6 +74,7 @@ impl MonsterVariant {
             initial_behaviour: byte(0x34)?,
             triggered_behaviour: byte(0x35)?,
             spectral: byte(0x37)? != 0,
+            probe_height: read_i16(data, at + 0x4E)?,
         })
     }
 }
