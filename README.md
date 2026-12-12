@@ -346,7 +346,11 @@ rules) and §6.1 (object offsets).
 
 ## Reverse-engineering toolkit
 
-`docs/tools/reverse-engineering.md` documents how the game's behaviour is worked out:
+`docs/tools/reverse-engineering.md` documents how the game's behaviour is worked out. The tools themselves are committed:
+- `tools/py/`: the Python research scripts (`level_params.py`, `param_census.py`, `monster_variants.py`, `pe_va_read.py`), standard library only, read-only, run with `python -I`;
+- `tools/ghidra/`: generic `DumpAll.java` and `Refs.java`.
+
+The guide covers:
 - the census commands above and how to use them to confirm a guessed data layout;
 - the headless Ghidra workflow, with the generic `DumpAll.java` and `Refs.java` scripts;
 - the shell helpers over the decompiler dump;

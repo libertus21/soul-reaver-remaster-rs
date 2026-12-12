@@ -33,6 +33,26 @@ These are ordinary commands of `soul-reaver-remaster-rs`. They read
    monster variant record was confirmed when only the spectral monsters
    carried the spectral byte and only the bosses the boss flag.
 
+## 1b. The Python scripts (`tools/py/`)
+
+These are the original research scripts. They came before the Rust commands
+and are kept because they are quick to change while a format is still being
+guessed. Each one is self-contained, reads the game read-only and takes its
+paths as arguments. Run them with `python -I` (Python 3, standard library
+only).
+
+| Script | What it does | Rust equivalent |
+|---|---|---|
+| `level_params.py <DAT> <unit,unit or *> [--names a,b]` | Prints every placed object's per-instance parameter list, unit by unit, optionally only for some names. This is the script that found the `+0x30` list (`monster-params.md` §1). | `--level-objects` |
+| `param_census.py <DAT>` | For every parameter command over the whole archive: uses, names and top argument lists, plus null, list and unterminated counts. It proved that all 729 lists decode. | `--param-census` |
+| `monster_variants.py <DAT> [--dump]` | Finds every monster record (signature `0xACE00065` behind `+0x1C`) and prints its fields and variants. `--dump` adds hex dumps of the record and each variant, which is how the widened layout was matched (`monster-params.md` §6). | `--actor-census` variant lines |
+| `pe_va_read.py <module> <hex-va> [count]` | Reads 8-byte words of the game module at a virtual address through its section table. | `--pe-read` |
+
+**How to extend.** Start a new layout guess as a Python script. Once a census
+over the whole archive agrees, port it to a Rust command and keep both.
+Every new script must state its usage, take its inputs as arguments and keep
+its output outside the repository.
+
 ## 2. Decompiling the module with Ghidra (headless)
 
 Ghidra 12 runs headless; the project lives outside the repository. Import and
@@ -44,6 +64,9 @@ analyzeHeadless <project-dir> <project-name> -import <game>/1/sr1.dll
 analyzeHeadless <project-dir> <project-name> -process sr1.dll -noanalysis -readOnly \
     -scriptPath <scripts-dir> -postScript DumpAll.java <scratch>/all.c
 ```
+
+Both scripts below are also files under `tools/ghidra/`; pass that folder as
+`-scriptPath`.
 
 ### 2.1 `DumpAll.java`: every function to one text file
 
