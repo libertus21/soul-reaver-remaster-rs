@@ -852,9 +852,32 @@ pub struct ActorAnimation {
     /// The idle-rotation entry playing and the tick it started.
     rotation: Option<(usize, u64)>,
     seed: u32,
+    /// A state clip that overrides the motion map (the player's jump, fall
+    /// and glide states): `(clip, interpolation frames, mode)` and its start.
+    forced: Option<((usize, u8, PlaybackLoop), u64)>,
 }
 
 impl ActorAnimation {
+    /// Play `clip` instead of the motion map's choice, or return to the map
+    /// with `None`. The same clip keeps playing; a new one starts at `tick`.
+    /// A `--clip` selector and a clip outside the file are never overridden.
+    pub fn force_clip(&mut self, tick: u64, clip: Option<(usize, u8, PlaybackLoop)>) {
+        let clip = clip.filter(|&(index, _, _)| {
+            !self.selector.is_fixed() && index < self.animation.clip_count()
+        });
+        self.forced = match (self.forced, clip) {
+            (Some((current, start)), Some(next)) if current == next => Some((current, start)),
+            (_, Some(next)) => Some((next, tick)),
+            (_, None) => None,
+        };
+    }
+
+    /// `true` when the actor plays a section plan (Raziel's 66-slot plan for
+    /// the player), the only case whose clip indices the states name.
+    pub fn has_sections(&self) -> bool {
+        self.sections.is_some()
+    }
+
     /// Play each animation section's own clip on its bone range.
     /// Drive this actor from an existing selector (the `--sra` player's map
     /// with its command-line overrides).
@@ -906,6 +929,7 @@ impl ActorAnimation {
             blend: None,
             rotation: None,
             seed: id.index,
+            forced: None,
             event_clock: None,
             fired: Vec::new(),
         }
@@ -988,6 +1012,18 @@ impl ActorAnimation {
     ///   the new clip only starts advancing once that interpolation ends;
     /// - sections after the first play their own clip on their bone range.
     pub fn poses(&mut self, tick: u64, fps: u32, policy: PlaybackLoop) -> Option<Vec<SlotPose>> {
+        if let Some(((clip, interp_frames, mode), start)) = self.forced {
+            let record = MonsterAnim {
+                speed: 0x1000,
+                interp_frames,
+                start_frame: 0,
+                alpha: 0,
+                out_interp: 0,
+                out_alpha: 0,
+                clips: [clip as i8, -1, -1],
+            };
+            return self.pose_clip(tick, fps, [clip; 3], Some(record), start, mode);
+        }
         let state_clip = self.selector.clip_opt()?;
         let state_start = tick.saturating_sub(self.selector.local_tick(tick));
         let (clips, record, start, policy) = match self.idle_pick(state_clip, state_start, tick, fps) {
@@ -1024,7 +1060,22 @@ impl ActorAnimation {
                 }
             }
         };
-        let clip = clips.map_or(state_clip, |clips| clips[0]);
+        let clips = clips.unwrap_or([state_clip; 3]);
+        self.pose_clip(tick, fps, clips, record, start, policy)
+    }
+
+    /// Pose `clips` (section 0 drives the clock) from `start` with `record`'s
+    /// speed and interpolation, blending from the pose last shown.
+    fn pose_clip(
+        &mut self,
+        tick: u64,
+        fps: u32,
+        clips: [usize; 3],
+        record: Option<MonsterAnim>,
+        start: u64,
+        policy: PlaybackLoop,
+    ) -> Option<Vec<SlotPose>> {
+        let clip = clips[0];
         if self.playing != Some((clip, start)) {
             // The record being left overrides the switch when it names its own
             // out-interpolation (`docs/notes/monster-animation.md` §3).
@@ -1057,9 +1108,7 @@ impl ActorAnimation {
             self.animation.events_crossed(clip, prev, time, policy).into_iter().cloned().collect()
         };
         let mut poses = self.clip_poses(clip, time, policy)?;
-        if let Some(plan) = &self.sections
-            && let Some(clips) = clips
-        {
+        if let Some(plan) = &self.sections {
             for (range, &section_clip) in plan.ranges.iter().zip(clips.iter()).skip(1) {
                 if section_clip == clip {
                     continue;
@@ -2278,6 +2327,37 @@ mod tests {
             Some((55, 10, PlaybackLoop::Loop)),
             "landing hands over to idle; there is no landing clip"
         );
+    }
+
+    #[test]
+    fn a_forced_state_clip_overrides_the_map_and_hands_back() {
+        let mut actor = ActorAnimation::new(
+            LiveId { index: 0, generation: 0 },
+            "raziel".to_string(),
+            "RAZIEL.SRA".to_string(),
+            multi_clip_animation(&[(2, 100); 60]),
+            ClipLabels { idle: Some(55), walk: Some(2), jump_up: None, fall: None, land: None },
+        );
+        let plan = super::SectionPlan::raziel(66).expect("Raziel's plan");
+        actor.sections = Some(super::SectionPlan { ranges: vec![0..=0], ..plan });
+        let loop_ = crate::sra::PlaybackLoop::Loop;
+        let fps = crate::sra::ANIMATION_FPS;
+        actor.selector.observe(0, crate::sra::MotionState::Idle);
+        actor.poses(0, fps, loop_);
+        assert_eq!(actor.playing.map(|(clip, _)| clip), Some(55));
+
+        let once = crate::sra::PlaybackLoop::Once;
+        actor.force_clip(3, Some((34, 2, once)));
+        actor.poses(3, fps, loop_);
+        assert!(actor.blend.is_some(), "the switch interpolates from the idle pose");
+        actor.force_clip(9, Some((34, 2, once)));
+        actor.poses(9, fps, loop_);
+        assert_eq!(actor.playing, Some((34, 3)), "the same state clip keeps its start");
+
+        actor.force_clip(10, Some((99, 0, once)));
+        assert_eq!(actor.forced, None, "a clip outside the file is ignored");
+        actor.poses(10, fps, loop_);
+        assert_eq!(actor.playing.map(|(clip, _)| clip), Some(55), "back on the map");
     }
 
     #[test]

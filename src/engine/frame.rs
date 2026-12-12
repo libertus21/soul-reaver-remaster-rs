@@ -47,7 +47,7 @@ use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::player_physics::{
-    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
+    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
     HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GLIDE_FORWARD, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
     RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
     glide_turn_step, ground_forward_per_frame, step_along, turn_step,
@@ -63,6 +63,25 @@ enum JumpKind {
 }
 
 impl JumpKind {
+    /// The crouch clip the press plays (the idle/move/crouch state's switch).
+    fn crouch_clip(self) -> PlayerClip {
+        match self {
+            Self::Standing => PlayerClip::once(34, 2),
+            Self::Running => PlayerClip::once(26, 0),
+            Self::High { moving: false } => PlayerClip::once(38, 1),
+            Self::High { moving: true } => PlayerClip::once(26, 1),
+        }
+    }
+
+    /// The clip the jump state plays at take-off.
+    fn air_clip(self) -> PlayerClip {
+        match self {
+            Self::Standing => PlayerClip::once(35, 0),
+            Self::Running => PlayerClip::once(27, 0),
+            Self::High { .. } => PlayerClip::once(39, 0),
+        }
+    }
+
     fn takeoff_ticks(self) -> u32 {
         match self {
             Self::Standing => STANDING_TAKEOFF_TICKS,
@@ -94,8 +113,26 @@ enum PlayerJump {
     Air { speed: i64, angle: i64, control: i64 },
     /// Gliding while the jump button is held: no gravity, a constant descent,
     /// forward along the facing, which turns toward `target`.
-    Glide { target: i64 },
+    Glide { target: i64, ticks: u32, lean: i8 },
 }
+
+/// The clip Raziel's jump, fall or glide state switches to
+/// (`docs/notes/player-physics.md` §5e): presentation only, never folded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerClip {
+    pub clip: usize,
+    pub interp_frames: u8,
+    pub looping: bool,
+}
+
+impl PlayerClip {
+    const fn once(clip: usize, interp_frames: u8) -> Self {
+        Self { clip, interp_frames, looping: false }
+    }
+}
+
+/// The fall state's clip: `36`, 4 interpolation frames, once.
+const FALL_CLIP: PlayerClip = PlayerClip::once(36, 4);
 use crate::engine::determinism::{WorldEntry, WorldState, world_state_hash_with_interactions};
 use crate::engine::events::{EngineEvent, EventQueue};
 use crate::engine::input::{InputButton, InputEvent, InputFrame, InputQueue};
@@ -369,6 +406,8 @@ pub struct FrameState {
     player_jump: Option<PlayerJump>,
     /// A jump press made in the air, waiting for the fall state to glide.
     player_glide_requested: bool,
+    /// The airborne clip of the current jump (take-off, then the fall).
+    player_air_clip: Option<PlayerClip>,
     /// The last non-zero move input `[right, forward]`.
     player_heading: [i32; 2],
     /// Raziel's facing, a binary angle (`player_physics` convention); `None`
@@ -431,6 +470,7 @@ impl FrameState {
             player_vertical_velocity: 0,
             player_jump: None,
             player_glide_requested: false,
+            player_air_clip: None,
             player_heading: [0, 1],
             player_facing: None,
             player_grounded: false,
@@ -594,6 +634,7 @@ impl FrameState {
         self.player_vertical_velocity = 0;
         self.player_jump = None;
         self.player_glide_requested = false;
+        self.player_air_clip = None;
         self.player_heading = [0, 1];
         self.player_facing = None;
         self.player_grounded = false;
@@ -684,6 +725,24 @@ impl FrameState {
     /// Diagnostic only.
     pub fn player_vertical_velocity(&self) -> i64 {
         self.player_vertical_velocity
+    }
+
+    /// The clip Raziel's jump, fall or glide state plays, or `None` when the
+    /// grounded/ledge-fall motion map applies. Presentation only.
+    pub fn player_clip(&self) -> Option<PlayerClip> {
+        match self.player_jump? {
+            PlayerJump::Prepare { kind, .. } => Some(kind.crouch_clip()),
+            PlayerJump::Air { .. } => self.player_air_clip,
+            PlayerJump::Glide { ticks, lean, .. } => Some(if ticks < GLIDE_OPEN_TICKS {
+                PlayerClip::once(16, 5)
+            } else {
+                match lean {
+                    1 => PlayerClip::once(43, 6),
+                    -1 => PlayerClip::once(44, 6),
+                    _ => PlayerClip { clip: 18, interp_frames: 5, looping: true },
+                }
+            }),
+        }
     }
 
     pub fn stats(&self) -> FrameStats {
@@ -1198,6 +1257,7 @@ impl FrameState {
                 } else {
                     let (vertical, speed, control) = kind.takeoff();
                     takeoff = Some(vertical);
+                    self.player_air_clip = Some(kind.air_clip());
                     self.player_jump = Some(PlayerJump::Air { speed, angle, control });
                 }
             }
@@ -1207,8 +1267,9 @@ impl FrameState {
                     self.player_jump = Some(PlayerJump::Air { speed: control, angle, control });
                 }
             }
-            Some(PlayerJump::Glide { target }) => {
+            Some(PlayerJump::Glide { target, ticks, .. }) => {
                 if !self.current_input.is_held(InputButton::Jump) {
+                    self.player_air_clip = Some(FALL_CLIP);
                     // Release: the fall state, no forward speed, gravity again.
                     self.player_jump = Some(PlayerJump::Air {
                         speed: 0,
@@ -1219,8 +1280,15 @@ impl FrameState {
                 } else {
                     let target = direction_angle([right, forward]).unwrap_or(target);
                     let facing = self.player_facing.unwrap_or(target);
+                    // The lean follows the turn still to make, while steering.
+                    let lean = if axis_held {
+                        angle_diff(facing, target).signum() as i8
+                    } else {
+                        0
+                    };
                     self.player_facing = Some(approach(facing, target, glide_turn_step()));
-                    self.player_jump = Some(PlayerJump::Glide { target });
+                    let ticks = ticks.saturating_add(1);
+                    self.player_jump = Some(PlayerJump::Glide { target, ticks, lean });
                 }
             }
             _ => {}
@@ -1303,6 +1371,12 @@ impl FrameState {
         }
         if step.grounded {
             self.player_glide_requested = false;
+            self.player_air_clip = None;
+        } else if matches!(self.player_jump, Some(PlayerJump::Air { .. }))
+            && step.velocity < FALL_STATE_BELOW
+        {
+            // The jump state hands over to the fall state.
+            self.player_air_clip = Some(FALL_CLIP);
         }
         if let Ok(object) = self.live.get_mut(player) {
             object.position[UP] = step.vertical;
@@ -1335,7 +1409,7 @@ impl FrameState {
             let facing = self.player_facing.or_else(|| direction_angle(self.player_heading));
             let target = facing.unwrap_or(1024);
             self.player_facing = Some(target);
-            self.player_jump = Some(PlayerJump::Glide { target });
+            self.player_jump = Some(PlayerJump::Glide { target, ticks: 0, lean: 0 });
             self.player_vertical_velocity = GLIDE_DESCENT;
         }
     }
@@ -2672,6 +2746,85 @@ mod tests {
         assert!(peak > 0, "the jump must rise");
         assert_eq!(peak, 741, "the original standing jump peaks at 741 units");
         assert!(landed, "the jump must come back down");
+    }
+
+    fn clip_of(frame: &FrameState) -> Option<usize> {
+        frame.player_clip().map(|clip| clip.clip)
+    }
+
+    #[test]
+    fn the_jump_states_name_their_clips_from_crouch_to_landing() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        assert_eq!(clip_of(&frame), None, "grounded idle uses the motion map");
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 1);
+        assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(34, 2)), "standing crouch");
+        for index in 2..=17 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(35, 0)), "take-off");
+        let mut seen_fall = false;
+        for index in 18..200 {
+            tick(&mut frame, index);
+            if frame.player_grounded() {
+                break;
+            }
+            if frame.player_vertical_velocity() < -32 {
+                assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(36, 4)));
+                seen_fall = true;
+            }
+        }
+        assert!(seen_fall, "the fall state's clip plays below -32");
+        assert_eq!(clip_of(&frame), None, "landing hands back to the motion map");
+    }
+
+    #[test]
+    fn running_and_high_jumps_use_their_own_clips() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 2);
+        assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(26, 0)), "running crouch");
+        for index in 3..=6 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(clip_of(&frame), Some(27), "running take-off");
+
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 1);
+        assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(38, 1)), "crouch-state crouch");
+        for index in 2..=13 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(clip_of(&frame), Some(39), "high take-off");
+    }
+
+    #[test]
+    fn the_glide_opens_then_loops_and_leans_while_steering() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        assert!(frame.place_player([0, 0, 20_000]), "the player is bound");
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 1);
+        assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(16, 5)), "the glide opens");
+        let open = u64::from(crate::engine::player_physics::GLIDE_OPEN_TICKS);
+        for index in 2..=open + 1 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(clip_of(&frame), Some(18), "then the glide loop");
+        assert!(frame.player_clip().is_some_and(|clip| clip.looping));
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        tick(&mut frame, open + 2);
+        assert_eq!(clip_of(&frame), Some(44), "turning clockwise leans with clip 44");
+        frame.queue_input(InputEvent::release(InputButton::Jump));
+        tick(&mut frame, open + 3);
+        assert_eq!(clip_of(&frame), Some(36), "the release falls");
     }
 
     #[test]

@@ -1791,6 +1791,11 @@ impl ClipSelector {
         self.clip.unwrap_or(0)
     }
 
+    /// `true` for a `--clip <N>` selector, which no state may override.
+    pub fn is_fixed(&self) -> bool {
+        matches!(self.plan, ClipPlan::Fixed(_))
+    }
+
     /// The active clip index, or `None` when the state is the rest pose.
     pub fn clip_opt(&self) -> Option<usize> {
         self.clip

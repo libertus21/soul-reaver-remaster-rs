@@ -29,6 +29,10 @@ pub const HIGH_JUMP_VELOCITY: i64 = 195;
 /// take-off itself has no forward speed).
 pub const HIGH_JUMP_AIR_CONTROL_FORWARD: i64 = 21;
 
+/// Ticks the glide's opening clip (`16`: 28 keys at 100, 5 interpolation
+/// frames) plays before the glide loop: `(500 + 2800) / 50`.
+pub const GLIDE_OPEN_TICKS: u32 = 66;
+
 /// Ticks from the press to take-off for the high jump from the crouch state:
 /// clip `38`, 1 interpolation frame, end `(5 - 1) * 100 + 100 = 500`
 /// (the tail is INFERRED to be 100 like clips 26 and 34): `(100 + 500) / 50`.
