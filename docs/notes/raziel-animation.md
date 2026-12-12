@@ -85,6 +85,46 @@ not what the game plays.
   switch); landing always hands over to idle.
 - Presentation only: digests do not change.
 
+## 4a. Jump, fall and glide clips (CONFIRMED, timing INFERRED)
+
+These are the switches the jump-related states make. In the engine they come
+from the jump state, not from the motion signals. Each row gives the clip,
+its interpolation frames and the play mode.
+
+| State moment | Clip | Interp. | Mode | Source |
+|---|---|---|---|---|
+| standing crouch (idle state, jump press) | 34 | 2 | once | idle state |
+| running crouch (move state) | 26 | 0 | once | move state |
+| high jump from the move state (crouch held) | 26 | 1 | once | move state |
+| high jump from the crouch state | 38 | 1 | once | crouch state |
+| standing take-off (crouch done) | 35 | 0 | once | jump state, mode `0x10` |
+| running take-off | 27 | 0 | once | jump state, mode 8 |
+| high take-off | 39 | 0 | once | jump state, mode `0x20` |
+| fall (jump below `-32`, glide release, ledge fall) | 36 | 4 | once | fall state |
+| glide entry | 16 | 5 | once | glide state |
+| glide loop (when 16 is done) | 18 | 5 | loop | glide state |
+| glide lean (stick held, turn difference > 0 / < 0) | 43 / 44 | 6 | once | glide state |
+
+How the engine applies them:
+- `FrameState::player_clip` names the clip for the current jump state:
+  - `JumpKind::crouch_clip` and `air_clip`;
+  - the fall clip from the take-off until the speed drops below `-32`;
+  - the glide clips.
+- `ActorAnimation::force_clip` plays it over the motion map, with the same
+  interpolation blend. A `--clip N` selector is never overridden, and only
+  Raziel's 66-slot section plan accepts it.
+- When the state ends (landing), the motion map's landing/idle takes over.
+- A ledge fall keeps the map's fall (`36`, 4).
+
+The glide loop starts after `GLIDE_OPEN_TICKS` = 66 ticks:
+`(5 * 100 + (28 - 1) * 100 + 100) / 50`. The keylist tail of 100 is INFERRED.
+The original starts it on clip 16's done message.
+
+Leaning is simplified. In the original, a lean clip played once is followed
+by the loop (the done message), and the lean re-enters on the next stick
+frame. The engine instead holds the lean clip while the turn difference is
+non-zero.
+
 ## 5. Not reproduced
 
 - The full player state machine (attacks, glyphs, swim, climb, soul-reaver

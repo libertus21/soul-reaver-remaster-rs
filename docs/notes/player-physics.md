@@ -242,6 +242,12 @@ stick is held: the facing snaps to the stick and the forward speed becomes
   pushed) is not reproduced. The engine treats "crouch held and jump pressed
   while standing" as the crouch-state high jump.
 
+## 5e. Clips of the jump states
+
+The crouch, take-off, fall and glide clips are listed in
+`raziel-animation.md` §4a. They follow these states (presentation only; the
+digests do not change).
+
 ## 6. Not reproduced / UNKNOWN
 
 - **Ground speed and turning** are now the original's (§5, §5b). The

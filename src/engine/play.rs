@@ -2779,6 +2779,10 @@ impl PlayApp {
         let grounded = self.frame.player_grounded();
         let moving = self.frame.player_moving();
         let vertical_velocity = self.frame.player_vertical_velocity();
+        let state_clip = self.frame.player_clip().map(|clip| {
+            let mode = if clip.looping { PlaybackLoop::Loop } else { PlaybackLoop::Once };
+            (clip.clip, clip.interp_frames, mode)
+        });
         if self.player_anim.is_none()
             && let (Some(animation), Some(selector)) = (&self.animation, &self.clip_selector)
         {
@@ -2799,6 +2803,10 @@ impl PlayApp {
         let animation = match self.player_anim.as_mut() {
             Some(actor) => {
                 actor.observe_signals(tick, grounded, moving, vertical_velocity);
+                // The jump, fall and glide states name Raziel's own clips.
+                if actor.has_sections() {
+                    actor.force_clip(tick, state_clip);
+                }
                 actor.poses(tick, self.anim_fps, self.anim_policy)
             }
             None => None,
