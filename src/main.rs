@@ -77,6 +77,7 @@ mod object_texture;
 // decode one frame through it.
 #[allow(dead_code)]
 mod packed_channel;
+mod pe_read;
 // Read-only whole-archive census of the placed-object `flags` word; the
 // `--flag-census` arm supplies the per-unit reports.
 mod placed_census;
@@ -219,6 +220,12 @@ fn dispatch(args: &[String]) -> ExitCode {
     }
     if args.first().is_some_and(|a| a == "--flag-census") {
         return run_flag_census(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "--param-census") {
+        return run_param_census(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "--pe-read") {
+        return run_pe_read(&args[1..]);
     }
     if args.first().is_some_and(|a| a == "--level-geometry") {
         return run_level_geometry(&args[1..]);
@@ -2694,6 +2701,77 @@ fn run_level_objects(args: &[String]) -> ExitCode {
     if let Some(prefix) = prefix {
         let objects: u32 = rows.iter().map(|(_, report)| report.count).sum();
         outln!("group {prefix} rooms={} objects={objects}", rows.len());
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--param-census --bigfile <DAT>`: every placed record's per-instance
+/// parameter list, counted per command (`docs/notes/monster-params.md`).
+fn run_param_census(args: &[String]) -> ExitCode {
+    let usage = "expected --param-census --bigfile <DAT>";
+    let [flag, dat] = args else {
+        eprintln!("error: {usage}");
+        return ExitCode::from(1);
+    };
+    if flag != "--bigfile" {
+        eprintln!("error: {usage}");
+        return ExitCode::from(1);
+    }
+    let rows = match level::scan_archive_objects(Path::new(dat)) {
+        Ok(rows) => rows,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::from(error.exit_code());
+        }
+    };
+    let mut census = placed_census::ParamsCensus::default();
+    for (_, report) in &rows {
+        census.record_unit(report);
+    }
+    for line in census.render() {
+        outln!("{line}");
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--pe-read --dll <FILE> --va <HEX> [--count <N>]`: print 8-byte words of a
+/// PE image at a virtual address (`docs/tools/reverse-engineering.md`).
+fn run_pe_read(args: &[String]) -> ExitCode {
+    let usage = "expected --pe-read --dll <FILE> --va <HEX> [--count <N>]";
+    let (mut dll, mut va, mut count) = (None, None, 16usize);
+    for pair in args.chunks(2) {
+        match pair {
+            [flag, value] if flag == "--dll" => dll = Some(value.as_str()),
+            [flag, value] if flag == "--va" => {
+                va = u64::from_str_radix(value.trim_start_matches("0x"), 16).ok();
+            }
+            [flag, value] if flag == "--count" => match value.parse::<usize>() {
+                Ok(parsed) if (1..=4096).contains(&parsed) => count = parsed,
+                _ => va = None,
+            },
+            _ => {
+                eprintln!("error: {usage}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    let (Some(dll), Some(va)) = (dll, va) else {
+        eprintln!("error: {usage}");
+        return ExitCode::from(1);
+    };
+    let bytes = match std::fs::read(dll) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::from(3);
+        }
+    };
+    let Some(image) = pe_read::PeImage::parse(&bytes) else {
+        eprintln!("error: not a PE32+ image");
+        return ExitCode::from(2);
+    };
+    for line in image.words(&bytes, va, count) {
+        outln!("{line}");
     }
     ExitCode::SUCCESS
 }

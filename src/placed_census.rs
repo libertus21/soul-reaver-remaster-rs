@@ -238,3 +238,102 @@ mod tests {
         assert!(names[1].contains("name=zeta"), "{names:?}");
     }
 }
+
+/// Whole-archive census of the per-instance parameter lists
+/// (`docs/notes/monster-params.md`): per command, how many records use it,
+/// which names carry it and the most common argument lists. Nothing is
+/// interpreted.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ParamsCensus {
+    records: usize,
+    with_list: usize,
+    commands: BTreeMap<u16, CommandUse>,
+}
+
+/// One command's uses.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommandUse {
+    uses: usize,
+    names: BTreeSet<String>,
+    values: BTreeMap<Vec<i32>, usize>,
+}
+
+/// Most argument lists printed per command.
+const TOP_VALUES: usize = 8;
+
+impl ParamsCensus {
+    pub fn record_unit(&mut self, report: &ObjectReport) {
+        for object in &report.objects {
+            self.records += 1;
+            if object.params.is_empty() {
+                continue;
+            }
+            self.with_list += 1;
+            for param in &object.params {
+                let entry = self.commands.entry(param.command).or_default();
+                entry.uses += 1;
+                entry.names.insert(object.name.to_ascii_lowercase());
+                *entry.values.entry(param.args.clone()).or_default() += 1;
+            }
+        }
+    }
+
+    pub fn render(&self) -> Vec<String> {
+        let mut lines = vec![format!(
+            "params-census records={} with_list={} commands={}",
+            self.records,
+            self.with_list,
+            self.commands.len()
+        )];
+        for (command, entry) in &self.commands {
+            let mut top: Vec<_> = entry.values.iter().collect();
+            top.sort_by(|left, right| right.1.cmp(left.1).then(left.0.cmp(right.0)));
+            let values = top
+                .iter()
+                .take(TOP_VALUES)
+                .map(|(args, count)| {
+                    let args = args.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+                    format!("[{args}]x{count}")
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let names = entry.names.iter().cloned().collect::<Vec<_>>().join(",");
+            lines.push(format!("command {command} uses={} names={names} values={values}", entry.uses));
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+mod params_census_tests {
+    use super::ParamsCensus;
+    use crate::level::{InstanceParam, ObjectRecord, ObjectReport};
+
+    #[test]
+    fn commands_are_counted_per_name_and_value() {
+        let object = |name: &str, params: Vec<InstanceParam>| ObjectRecord {
+            name: name.to_string(),
+            params,
+            ..ObjectRecord::default()
+        };
+        let param = |command, args: &[i32]| InstanceParam { command, args: args.to_vec() };
+        let report = ObjectReport {
+            objects: vec![
+                object("sluagh", vec![param(9, &[120]), param(22, &[640])]),
+                object("Sluagh", vec![param(9, &[120])]),
+                object("marker", Vec::new()),
+            ],
+            ..ObjectReport::default()
+        };
+        let mut census = ParamsCensus::default();
+        census.record_unit(&report);
+        assert_eq!(
+            census.render(),
+            vec![
+                "params-census records=3 with_list=2 commands=2".to_string(),
+                "command 9 uses=2 names=sluagh values=[120]x2".to_string(),
+                "command 22 uses=1 names=sluagh values=[640]x1".to_string(),
+            ]
+        );
+    }
+}
