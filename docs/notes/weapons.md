@@ -316,6 +316,7 @@ the model's box it is on. It keeps its texture and the light it had.
   `engine::shatter` makes its pieces from its age alone.
 - A `Fixture` with a `weapon` is §9. `tick_use` moves that weapon to his hand.
 - `FrameState::walk_into_unit` takes the weapon in his hand to the next unit.
+- A thrown one flies on there by itself ([unit-doorways](unit-doorways.md) §4).
 - `hang_weapons` draws a weapon at the animated bone it hangs from, 49 or 3,
   through `weapons::grasped`.
 

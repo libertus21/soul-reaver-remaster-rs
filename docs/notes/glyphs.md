@@ -208,5 +208,7 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - A wave does not go into the next unit.
 - The whole way from `fire6` to the brazier was not walked in one go.
 - Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
-  window. But a thrown weapon does not go on into the next unit, `soundg4`, so there it is lost.
+  window and comes to lie in the next unit, `soundg4`
+  ([unit-doorways](unit-doorways.md)). The way was checked in parts, not in one go: this throw;
+  and from beside the window, a mallet thrown into `soundg5`, picked up there and struck on the bell.
 - In `stone11` he was put beside each block: that he can walk to every side was not checked.
