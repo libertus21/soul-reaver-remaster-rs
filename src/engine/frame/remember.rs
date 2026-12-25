@@ -38,7 +38,7 @@ impl FrameState {
         memory
     }
 
-    fn thing(&self, id: LiveId) -> Option<Thing> {
+    pub(super) fn thing(&self, id: LiveId) -> Option<Thing> {
         let object = self.live.get(id).ok()?;
         let switch = self.switches.get(&id).map(|switch| switch.note());
         let path = self.movers.get(&id).map(|mover| mover.note());

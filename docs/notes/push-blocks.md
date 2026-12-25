@@ -187,6 +187,13 @@ blow, not by a hold:
   is drawn turned about its middle.
 - The scripts see a block at its base and with its rolls, and compare turns
   as the original does.
+- A block can leave its unit through a doorway (`src/engine/frame/strays.rs`), as the
+  sixth one of `stone11` has to, which starts in `stone10` (id 2054):
+  - where the floor ahead is not of his unit, that of the units one doorway away
+    counts, with their walls and blocks;
+  - the block that he holds goes with him through the doorway;
+  - one that stands where its unit has no floor and his has one comes into his;
+  - the scripts there find it by its number, and a saved game keeps it by its own unit.
 - `stone1` has one block (`frcblk`) and `nighta5` has six. With the level's
   own geometry each of them has at least one free side.
 
@@ -204,6 +211,9 @@ blow, not by a hold:
 - **Rolls are ours to draw:** the block turns evenly about its bottom
   edge on the side it goes to, as path 1's quarter turn on bone 1 ends.
   Raziel's clip 85 and the tip against a wall (path 7) are not done.
+- **Between units** is ours: how the original hands a block over was not read. A blow
+  does not roll one through a doorway, and a script does not draw, hide or move one
+  that came from another unit.
 - **Not done yet:** locked blocks (state bit `0x2000`, set by scripts).
 - **Not read yet:** the record's two words, and the exact probe of the
   stacked blocks.

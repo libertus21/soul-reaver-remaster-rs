@@ -127,6 +127,7 @@ pub mod gate;
 mod near;
 mod powers;
 pub mod beyond;
+pub mod strays;
 mod remember;
 mod scripts;
 
@@ -756,6 +757,10 @@ pub struct FrameState {
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
+    /// The blocks here that belong to other units, and what lies behind the
+    /// doorways around the one that he holds, as it stood there.
+    strays: BTreeMap<LiveId, strays::Home>,
+    sides: Option<([i32; 3], Vec<strays::Side>)>,
     /// Where his walk is, and how many of its clips started.
     stride: Stride,
     strides: u64,
@@ -826,6 +831,8 @@ pub struct FrameState {
     stage_trace: Vec<Stage>,
     /// Where the player stood before this tick's movement.
     player_before: Option<[i32; 3]>,
+    /// The same before a block or something that moves took him along.
+    player_carried: Option<[i32; 3]>,
     /// The doorway the player walked through, until the unit changes.
     crossing: Option<usize>,
     /// Material/spectral morph state. It moves room geometry (and therefore
@@ -950,6 +957,8 @@ impl FrameState {
             player_rides: None,
             blocks: BTreeMap::new(),
             player_hold: None,
+            strays: BTreeMap::new(),
+            sides: None,
             stride: Stride::Still,
             strides: 0,
             player_climb: None,
@@ -997,6 +1006,7 @@ impl FrameState {
             tick_index: 0,
             stage_trace: Vec::with_capacity(STAGE_ORDER.len()),
             player_before: None,
+            player_carried: None,
             crossing: None,
             realm: Realm::default(),
             day: Daytime::default(),
@@ -1249,6 +1259,9 @@ impl FrameState {
             self.cast.leave(id);
             Some((self.live.despawn(id).ok()?, weapon))
         });
+        // So does the block that he holds.
+        let hold = self.player_hold.filter(|hold| !hold.struck);
+        let pushed = hold.and_then(|hold| Some((hold, self.take_block(hold.block, self.number_of(hold.block, self.event_runtime.as_ref()))?)));
         // What he was doing to somebody here ends here.
         (self.player_stab, self.player_toss, self.player_grip, self.player_devour) = (None, None, None, None);
         self.player_force = None;
@@ -1284,7 +1297,9 @@ impl FrameState {
         std::mem::swap(&mut self.struck, &mut next.struck);
         std::mem::swap(&mut self.solids, &mut next.solids);
         std::mem::swap(&mut self.blocks, &mut next.blocks);
-        (self.player_rides, self.player_hold) = (None, None);
+        std::mem::swap(&mut self.strays, &mut next.strays);
+        (self.player_rides, self.sides) = (None, None);
+        self.player_hold = pushed.map(|(hold, block)| Hold { block: self.put_block(block, shift), ..hold });
         // A torch he leaves goes on shining there.
         let carried = self.shining.take_if(|torch| Some(*torch) == was_held).is_some();
         std::mem::swap(&mut self.shining, &mut next.shining);
@@ -1314,6 +1329,12 @@ impl FrameState {
             player.position = std::array::from_fn(|axis| player.position[axis] + shift[axis]);
             if let Some(camera) = &mut self.camera {
                 camera.shift(shift);
+            }
+            if let (Some(_), Some(before)) = (self.player_hold, self.player_before) {
+                // With a block he stands on the floor: that of the unit he
+                // left may end right at the doorway.
+                player.position[UP] = before[UP] + shift[UP];
+                (self.player_grounded, self.player_vertical_velocity) = (true, 0);
             }
             player.visible = true;
             player.slot = None;
@@ -1485,6 +1506,8 @@ impl FrameState {
         self.movers.clear();
         self.solids.clear();
         self.blocks.clear();
+        self.strays.clear();
+        self.sides = None;
         (self.player_use, self.player_rides, self.player_hold) = (None, None, None);
         self.beyond.clear();
         self.set_event_runtime(None);
@@ -4256,8 +4279,11 @@ impl FrameState {
             self.event_runtime = Some(events);
         }
         self.tick_switches();
+        // What carries him takes him through a doorway too.
+        let before = self.player_position();
         self.tick_movers();
         self.tick_blocks();
+        self.player_carried = before.filter(|_| self.player_position() != before);
     }
 
     /// One tick of the moving blocks: each goes on with its move, and Raziel
@@ -4309,7 +4335,7 @@ impl FrameState {
             return blocks::Way::Shut;
         }
         let ground = others().chain([collision]).filter_map(|mesh| blocks::ground_ahead(at, axis, mesh)).max();
-        blocks::Way::of(at, ground)
+        if ground.is_none() { self.way_beyond(at, axis) } else { blocks::Way::of(at, ground) }
     }
 
     /// Raziel and the blocks (`docs/notes/push-blocks.md`): the button takes
@@ -4345,7 +4371,8 @@ impl FrameState {
                 let his_way = path == blocks::PUSH_PATH || {
                     let his = [block_at[0] + hold.toward[0] * blocks::SQUARE, block_at[1] + hold.toward[1] * blocks::SQUARE, block_at[2]];
                     let walls = self.world.walls_by_a_block(Who::Mover, &self.room_vertices());
-                    blocks::floor_ahead(his, axis, &walls) && blocks::clear_ahead(his, axis, &walls)
+                    let clear = blocks::clear_ahead(his, axis, &walls);
+                    clear && if blocks::ground_ahead(his, axis, &walls).is_none() { self.steps_beyond(his, axis) } else { blocks::floor_ahead(his, axis, &walls) }
                 };
                 let start = match self.block_way(hold.block, block_at, axis) {
                     blocks::Way::Plain => Some((path, block_at[2])),
@@ -5023,7 +5050,7 @@ impl FrameState {
         let Some(player) = self.player else {
             return;
         };
-        self.player_before = self.player_position();
+        self.player_before = self.player_carried.take().or(self.player_position());
         self.stats.direct_player_ticks = self.stats.direct_player_ticks.saturating_add(1);
 
         // The shift request belongs to the player's input; the world morph it
@@ -7404,6 +7431,55 @@ pub(crate) mod tests {
         frame.queue_input(InputEvent::release(InputButton::Action));
         run(&mut frame, 123, 2);
         assert!(frame.player_hold().is_none(), "letting go of the button lets go of the block");
+    }
+
+    #[test]
+    fn he_pushes_a_block_through_a_doorway_and_it_stays_his_units() {
+        use crate::engine::blocks::{HOLD_AT, SQUARE};
+        let shift = [0, -5000, 100];
+        // His unit ends 200 behind the block and the next one begins there.
+        let (mut frame, id) = with_block_on(500, &[(0, -5000, 5000, -5000, 1000)]);
+        frame.world.level.name = "One".into();
+        let face = [[-9000, 1000, -9000], [9000, 1000, -9000], [0, 1000, 9000]];
+        frame.world.doorways = vec![Doorway { target: "two".into(), faces: vec![face, [face[0], face[2], face[1]]], ..Default::default() }];
+        frame.cast.join(Some(4), id, crate::engine::cast::Part::default());
+        let mut next = FrameState::without_player(World { collision: floor_mesh(&[(100, -5000, 5000, -4000, 5000)]), ..World::default() });
+        next.world.level.name = "Two".into();
+        let back = shift.map(|part: i32| -part);
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        run(&mut frame, 2, 5);
+        assert_eq!(block_at(&frame, id), [0, 500, 0], "he knows of no floor there");
+        let at = frame.asks_for_sides().expect("he holds it");
+        frame.tell_sides(at, vec![next.side(back)]);
+        run(&mut frame, 7, 40);
+        assert_eq!(frame.asks_for_sides(), None, "it moves");
+        // With the second push he comes to the doorway himself.
+        while frame.take_crossing().is_none() {
+            assert!(frame.player_position().is_some_and(|at| at[1] < 1100), "past the doorway");
+            if let Some(at) = frame.asks_for_sides() {
+                frame.tell_sides(at, vec![next.side(back)]);
+            }
+            tick(&mut frame, 47);
+        }
+        frame.walk_into_unit(&mut next, shift);
+        let id = frame.player_hold().expect("he still pushes it").block;
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        run(&mut frame, 48, 100);
+        assert_eq!(block_at(&frame, id), [0, 500 + 2 * SQUARE - 5000, 100]);
+        assert_eq!(frame.player_position(), Some([0, 500 + 2 * SQUARE - HOLD_AT - 5000, 100]));
+        let home = super::strays::Home { unit: "one".into(), slot: 4, number: None, shift };
+        assert_eq!(frame.strays().collect::<Vec<_>>(), [(id, &home)]);
+        let kept = frame.strays_things().map(|(home, thing)| (home.slot, thing.at)).collect::<Vec<_>>();
+        assert_eq!(kept, [(4, [0, 500 + 2 * SQUARE, 0])], "a saved game has it by its own unit");
+        assert!(next.blocks().is_empty());
+        // Loaded again it stands past the end of its unit, and comes over.
+        let taken = frame.take_block(id, None).expect("a block");
+        let id = next.put_block(taken, back);
+        assert_eq!((next.cast().who(4), next.strays().count()), (Some(id), 0), "it is at home");
+        assert_eq!(next.strayed(&frame, shift), [id]);
+        assert!(next.strayed(&next, [0; 3]).is_empty());
     }
 
     #[test]
