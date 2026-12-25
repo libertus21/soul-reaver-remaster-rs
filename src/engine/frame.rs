@@ -4371,8 +4371,14 @@ impl FrameState {
                 let his_way = path == blocks::PUSH_PATH || {
                     let his = [block_at[0] + hold.toward[0] * blocks::SQUARE, block_at[1] + hold.toward[1] * blocks::SQUARE, block_at[2]];
                     let walls = self.world.walls_by_a_block(Who::Mover, &self.room_vertices());
-                    let clear = blocks::clear_ahead(his, axis, &walls);
-                    clear && if blocks::ground_ahead(his, axis, &walls).is_none() { self.steps_beyond(his, axis) } else { blocks::floor_ahead(his, axis, &walls) }
+                    // The other blocks stop him too, and he can stand on them.
+                    let others = self.solids.iter().filter(|(id, _)| **id != hold.block).map(|(_, solid)| solid);
+                    let meshes: Vec<&CollisionMesh> = others.chain([walls.as_ref()]).collect();
+                    let clear = meshes.iter().all(|mesh| blocks::clear_ahead(his, axis, mesh));
+                    match meshes.iter().filter_map(|mesh| blocks::ground_ahead(his, axis, mesh)).max() {
+                        None => clear && self.steps_beyond(his, axis),
+                        ground => clear && blocks::Way::of(his, ground) == blocks::Way::Plain,
+                    }
                 };
                 let start = match self.block_way(hold.block, block_at, axis) {
                     blocks::Way::Plain => Some((path, block_at[2])),
@@ -7431,6 +7437,30 @@ pub(crate) mod tests {
         frame.queue_input(InputEvent::release(InputButton::Action));
         run(&mut frame, 123, 2);
         assert!(frame.player_hold().is_none(), "letting go of the button lets go of the block");
+    }
+
+    #[test]
+    fn other_blocks_carry_him_and_stop_him_as_he_pulls_one() {
+        use crate::engine::blocks::{Block, SQUARE};
+        // The level ends behind him: only another block can be there.
+        for (height, goes) in [(None, false), (Some(-SQUARE), true), (Some(0), false)] {
+            let (mut frame, id) = with_block_on(500, &[(0, -5000, 5000, -350, 5000)]);
+            if let Some(height) = height {
+                let mut object = frame.live.get(id).expect("live").clone();
+                let place = [0, 500 - 2 * SQUARE, height];
+                object.position = place;
+                let other = frame.live.spawn(object);
+                let mut block = Block::new(0x0E, crate::engine::movers::Shape::from(Vec::new()));
+                block.place(place, [0; 3]);
+                frame.solids.insert(other, block.solid());
+                frame.blocks.insert(other, block);
+            }
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 1);
+            frame.queue_input(InputEvent::press(InputButton::Back));
+            run(&mut frame, 2, 30);
+            assert_eq!(block_at(&frame, id)[1] < 500, goes, "{height:?}");
+        }
     }
 
     #[test]
