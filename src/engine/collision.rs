@@ -118,12 +118,17 @@ const MAX_SLIDE_ITERATIONS: usize = 4;
 /// (subunits): that is no contact.
 const SLIDE_SLACK: i64 = 4;
 
+/// Rounding to whole units lets him stand this much (subunits) inside a wall. A
+/// place where a face was cut at his head may be the middle of that wall, and must
+/// not hold him there.
+const CUT_SLACK: i64 = 2 * SUBUNITS;
+
 /// The most a sweep takes a body out of a wall that the rounding to whole
 /// units let it into, in world units.
 const MAX_PUSH_OUT: i64 = 4;
 
-/// Extra precision used when projecting a leftover delta onto a tangent.
-const PROJECT_SCALE: i128 = 1 << 20;
+/// The longest a tangent gets when a leftover delta is projected onto it.
+const TANGENT_LENGTH: i128 = 1 << 30;
 
 /// The upward reach of [`GroundProbe::CONTACT`].
 pub const MAX_STEP_UP_UNITS: i32 = 4;
@@ -248,14 +253,55 @@ pub struct VerticalStep {
 /// by the broad phase. `min_up`/`max_up` keep the source triangle's vertical
 /// extent so a wall only blocks a body whose vertical span overlaps it: a
 /// stacked room's walls must not become phantom barriers for a player on a
-/// different floor.
+/// different floor. `up` keeps the height of each vertex, for a face that leans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WallTriangle {
     horizontal: [[i32; 2]; 3],
+    up: [i32; 3],
     min: [i32; 2],
     max: [i32; 2],
     min_up: i32,
     max_up: i32,
+}
+
+/// One edge of a wall seen from above, in subunits; `cut` marks the ends that are
+/// no corner of the face.
+#[derive(Debug, Clone, Copy)]
+struct Edge {
+    ends: [[i64; 2]; 2],
+    cut: [bool; 2],
+}
+
+impl WallTriangle {
+    /// The edges of the part that is not over `top`: a rock that leans
+    /// over the way stops only who is tall enough to touch it.
+    fn edges_under(&self, top: i32) -> impl Iterator<Item = Edge> + use<> {
+        let corners = self.horizontal.map(|corner| corner.map(|axis| i64::from(axis) * SUBUNITS));
+        let mut part = [([0; 2], false); 4];
+        let mut count = 0;
+        for edge in 0..3 {
+            let next = (edge + 1) % 3;
+            let [from, to] = [self.up[edge], self.up[next]].map(|up| i64::from(top) - i64::from(up));
+            if from >= 0 {
+                part[count] = (corners[edge], false);
+                count += 1;
+            }
+            if (from > 0 && to < 0) || (from < 0 && to > 0) {
+                let cut = |axis: usize| {
+                    let along = i128::from(corners[next][axis] - corners[edge][axis]) * i128::from(from);
+                    corners[edge][axis] + saturate_i64(along / i128::from(from - to))
+                };
+                part[count] = ([cut(0), cut(1)], true);
+                count += 1;
+            }
+        }
+        // A cut shorter than a unit has no way of its own: only rounding.
+        let whole = top >= self.max_up;
+        (0..count)
+            .map(move |edge| [part[edge], part[(edge + 1) % count]])
+            .map(|[(a, cut_a), (b, cut_b)]| Edge { ends: [a, b], cut: [cut_a, cut_b] })
+            .filter(move |Edge { ends: [a, b], .. }| whole || (0..2).any(|axis| (a[axis] - b[axis]).abs() >= SUBUNITS))
+    }
 }
 
 /// Axis-aligned bounds of the room geometry fed to [`CollisionMesh`].
@@ -362,6 +408,7 @@ impl CollisionMesh {
                     }
                     walls.push(WallTriangle {
                         horizontal,
+                        up: [a[UP], b[UP], c[UP]],
                         min,
                         max,
                         min_up: a[UP].min(b[UP]).min(c[UP]),
@@ -790,6 +837,21 @@ impl CollisionMesh {
             .max_by_key(|(number, height)| (*height, std::cmp::Reverse(*number)))
     }
 
+    /// Add the floors and ceilings of `other` that are within `reach` across of `at`,
+    /// `shift` away from where it has them. Its walls are left out.
+    pub fn take_surfaces(&mut self, other: &Self, shift: [i32; 3], at: [i32; 3], reach: i32) {
+        let near = |floor: &&FloorTriangle| {
+            [HORIZONTAL_A, HORIZONTAL_B].iter().all(|&axis| {
+                let [a, b, c] = floor.vertices.map(|vertex| vertex[axis] + shift[axis]);
+                a.min(b).min(c) <= at[axis] + reach && a.max(b).max(c) >= at[axis] - reach
+            })
+        };
+        self.surfaces.extend(other.surfaces.iter().filter(near).map(|floor| FloorTriangle {
+            vertices: floor.vertices.map(|vertex| add_world(vertex, shift)),
+            ..floor.clone()
+        }));
+    }
+
     /// Highest surface at horizontal point `(h0, h1)` that is at or below
     /// `max_up`, in integer world units.
     ///
@@ -974,10 +1036,9 @@ impl CollisionMesh {
     fn pushed_out(&self, at: [i64; 2], radius: i64, body: BodySpan) -> [i64; 2] {
         let world_radius = ((radius + SUBUNITS - 1) / SUBUNITS) as i32;
         let ids = self.candidates([to_world_floor(at[0]), to_world_floor(at[1])], [to_world_ceil(at[0]), to_world_ceil(at[1])], world_radius);
-        let edges = ids.iter().map(|&id| &self.walls[id as usize]).filter(|wall| body.overlaps(wall.min_up, wall.max_up)).flat_map(|wall| {
-            (0..3).map(|edge| [wall.horizontal[edge], wall.horizontal[(edge + 1) % 3]])
-        });
-        let nearest = edges.filter_map(|[a, b]| away_from(at, a, b)).min_by_key(|(distance, _)| *distance);
+        let walls = ids.iter().map(|&id| &self.walls[id as usize]).filter(|wall| body.overlaps(wall.min_up, wall.max_up));
+        let edges = walls.flat_map(|wall| wall.edges_under(body.max_up));
+        let nearest = edges.filter_map(|Edge { ends: [a, b], .. }| away_from(at, a, b)).min_by_key(|(distance, _)| *distance);
         let Some((distance, away)) = nearest.filter(|(distance, _)| *distance > 0 && radius - *distance > SUBUNITS) else {
             return at;
         };
@@ -1009,10 +1070,8 @@ impl CollisionMesh {
             if !body.overlaps(wall.min_up, wall.max_up) {
                 continue;
             }
-            for edge in 0..3 {
-                let a = wall.horizontal[edge];
-                let b = wall.horizontal[(edge + 1) % 3];
-                if let Some(contact) = edge_contact(from, delta, radius, a, b) {
+            for edge in wall.edges_under(body.max_up) {
+                if let Some(contact) = edge_contact(from, delta, radius, edge) {
                     if best.is_none_or(|current| contact.is_earlier_than(current)) {
                         best = Some(contact);
                     }
@@ -1058,16 +1117,13 @@ impl Contact {
 }
 
 /// Earliest contact between a moving circle (center `p`, delta `d`, radius `r`)
-/// and one projected wall edge `a..b`. All values are fixed-point subunits.
+/// and one projected wall edge. All values are fixed-point subunits.
 fn edge_contact(
     p: [i64; 2],
     d: [i64; 2],
     r: i64,
-    a: [i32; 2],
-    b: [i32; 2],
+    Edge { ends: [a, b], cut }: Edge,
 ) -> Option<Contact> {
-    let a = [i64::from(a[0]) * SUBUNITS, i64::from(a[1]) * SUBUNITS];
-    let b = [i64::from(b[0]) * SUBUNITS, i64::from(b[1]) * SUBUNITS];
     let edge = [b[0] - a[0], b[1] - a[1]];
     let edge_len2 = i128::from(edge[0]) * i128::from(edge[0])
         + i128::from(edge[1]) * i128::from(edge[1]);
@@ -1082,8 +1138,9 @@ fn edge_contact(
     let mut best: Option<Contact> = None;
 
     // Infinite line: |sized distance| = r * |normal|.
-    if sd != 0 {
-        let normal_len = isqrt_ceil(edge_len2);
+    // A way that only rounding points at it slides on.
+    let normal_len = isqrt_ceil(edge_len2);
+    if sd.abs() > i128::from(SLIDE_SLACK) * normal_len {
         let big_r = i128::from(r) * normal_len;
         let signed = if s0 > big_r {
             if sd >= 0 {
@@ -1099,7 +1156,7 @@ fn edge_contact(
             }
         } else {
             // Already within the radius slab: block only if moving deeper.
-            let deeper = ((s0 > 0 && sd < 0) || (s0 < 0 && sd > 0)) && sd.abs() > i128::from(SLIDE_SLACK) * normal_len;
+            let deeper = (s0 > 0 && sd < 0) || (s0 < 0 && sd > 0);
             deeper.then_some((0i128, 1i128))
         };
         if let Some((num, den)) = signed {
@@ -1123,7 +1180,8 @@ fn edge_contact(
     }
 
     // Endpoint caps: circle vs point at both ends of the segment.
-    for point in [a, b] {
+    for (point, cut) in [a, b].into_iter().zip(cut) {
+        let r = if cut { (r - CUT_SLACK).max(0) } else { r };
         let mq = [p[0] - point[0], p[1] - point[1]];
         let a_coef = i128::from(d[0]) * i128::from(d[0]) + i128::from(d[1]) * i128::from(d[1]);
         if a_coef == 0 {
@@ -1175,8 +1233,7 @@ fn edge_contact(
 
 /// How far `p` is from the segment `a..b`, and the way there from its nearest
 /// point.
-fn away_from(p: [i64; 2], a: [i32; 2], b: [i32; 2]) -> Option<(i64, [i64; 2])> {
-    let [a, b] = [a, b].map(|end| end.map(|axis| i64::from(axis) * SUBUNITS));
+fn away_from(p: [i64; 2], a: [i64; 2], b: [i64; 2]) -> Option<(i64, [i64; 2])> {
     let edge = [0, 1].map(|axis| i128::from(b[axis] - a[axis]));
     let length2 = edge[0] * edge[0] + edge[1] * edge[1];
     if length2 == 0 {
@@ -1202,16 +1259,15 @@ fn advance(p: [i64; 2], d: [i64; 2], contact: Contact) -> [i64; 2] {
 
 /// Keep only the component of `v` along `tangent`.
 fn project_onto_tangent(v: [i64; 2], tangent: [i128; 2]) -> [i64; 2] {
+    // Only its way counts, and that of a corner comes with a very large length.
+    let longest = tangent[0].abs().max(tangent[1].abs());
+    let tangent = tangent.map(|axis| axis / (longest / TANGENT_LENGTH).max(1));
     let tt = tangent[0] * tangent[0] + tangent[1] * tangent[1];
     if tt == 0 {
         return [0, 0];
     }
     let vt = i128::from(v[0]) * tangent[0] + i128::from(v[1]) * tangent[1];
-    let factor = vt * PROJECT_SCALE / tt;
-    [
-        saturate_i64(tangent[0] * factor / PROJECT_SCALE),
-        saturate_i64(tangent[1] * factor / PROJECT_SCALE),
-    ]
+    tangent.map(|axis| saturate_i64(axis * vt / tt))
 }
 
 /// Deterministic integer square root, rounded up.
@@ -1476,11 +1532,13 @@ mod tests {
             [(x * cos - y * sin).round() as i32, (x * sin + y * cos).round() as i32]
         };
         let mut stuck = Vec::new();
-        for degrees in 0..360 {
+        // An upright wall, and one that leans over him.
+        for (degrees, lean) in (0..360).flat_map(|degrees| [(degrees, 0.0), (degrees, 40.0)]) {
             let angle = f64::from(degrees).to_radians();
-            // A wall 200 ahead of him, seen from this angle.
+            // It is 200 ahead of him, seen from this angle.
             let [[ax, ay], [bx, by]] = [turn(200.0, -4000.0, angle), turn(200.0, 4000.0, angle)];
-            let vertices = [[ax, ay, -100], [bx, by, -100], [bx, by, 900], [ax, ay, 900]];
+            let [[cx, cy], [dx, dy]] = [turn(200.0 - lean, 4000.0, angle), turn(200.0 - lean, -4000.0, angle)];
+            let vertices = [[ax, ay, -100], [bx, by, -100], [cx, cy, 900], [dx, dy, 900]];
             let mesh = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3]]);
             for push in [-50, -30, 30, 50] {
                 let [dx, dy] = turn(30.0, 0.0, angle + f64::from(push).to_radians());
@@ -1498,7 +1556,7 @@ mod tests {
                 assert!(depth < 200.0 - 100.0, "{degrees} {push}: {depth} into the wall");
             }
         }
-        assert!(stuck.is_empty(), "{} of 1440 stop: {:?}", stuck.len(), &stuck[..stuck.len().min(8)]);
+        assert!(stuck.is_empty(), "{} of 2880 stop: {:?}", stuck.len(), &stuck[..stuck.len().min(8)]);
     }
 
     #[test]
@@ -1749,10 +1807,8 @@ mod tests {
             let grid = mesh.first_contact(from, to, delta, radius, super::BodySpan::at(0, SMALL));
             let mut brute: Option<super::Contact> = None;
             for wall in &mesh.walls {
-                for edge in 0..3 {
-                    let a = wall.horizontal[edge];
-                    let b = wall.horizontal[(edge + 1) % 3];
-                    if let Some(contact) = super::edge_contact(from, delta, radius, a, b)
+                for edge in wall.edges_under(i32::MAX) {
+                    if let Some(contact) = super::edge_contact(from, delta, radius, edge)
                         && brute.is_none_or(|current| contact.is_earlier_than(current))
                     {
                         brute = Some(contact);
@@ -1852,6 +1908,31 @@ mod tests {
         assert_eq!([met(-30, 110, [9, 0, 0]), met(-30, 170, [9, 0, 0])], [Some(1), None], "over its edge");
         let mesh = CollisionMesh::from_room_triangles(&corners, &faces);
         assert_eq!(mesh.sphere_meets(([-50, 20, 20], 60), [9, 0, 0]), Some(50.0));
+    }
+
+    #[test]
+    fn he_goes_round_a_corner_he_runs_into() {
+        let vertices = [[-900, 100, 0], [20, 100, 0], [20, 900, 0], [-900, 100, 700], [20, 100, 700], [20, 900, 700]];
+        let faces = [[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
+        let corner = CollisionMesh::from_room_triangles(&vertices, &faces);
+        for step in [[3, 5], [15, 26], [8, 29]] {
+            let mut at = [35, -400, 0];
+            for _ in 0..200 {
+                at = corner.sweep(at, [step[0], step[1], 0], Body { radius: 108, from: 0, to: 500 });
+            }
+            assert!(at[0] >= 127 && at[1] > 100, "{step:?} ends at {at:?}");
+        }
+    }
+
+    #[test]
+    fn a_leaning_rock_stops_only_where_it_is_as_low_as_the_head() {
+        // Its lowest corner is ahead at y 1000; over the way at y 0 it is higher.
+        let vertices = [[200, 1000, 500], [200, 0, 700], [260, 0, 900]];
+        let rock = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2]]);
+        let body = Body { radius: 100, from: 200, to: 515 };
+        assert_eq!(rock.sweep([0; 3], [400, 0, 0], body), [400, 0, 0], "under its high side");
+        assert_eq!(rock.sweep([0, 1000, 0], [400, 0, 0], body)[0], 100, "against its low corner");
+        assert_eq!(rock.sweep([0, 0, 200], [400, 0, 0], body)[0], 100, "from a higher floor");
     }
 
     #[test]

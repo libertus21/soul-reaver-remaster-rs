@@ -69,6 +69,8 @@ pub struct ModelAsset {
     /// What it does to the monsters by it.
     pub hazard: Option<crate::switch_data::Hazard>,
     pub pickup: Option<crate::engine::pickups::Pickup>,
+    /// Its records, when it is a column of rising air.
+    pub updrafts: Vec<crate::engine::updraft::Updraft>,
     /// The flags of its header, and what it is solid with.
     pub header: u32,
     pub shape: crate::engine::movers::Shape,
@@ -231,6 +233,7 @@ impl AssetSource for ImmediateSource {
                     fixture,
                     hazard: crate::switch_data::Hazard::parse(&bytes),
                     pickup: crate::engine::pickups::Pickup::parse(&bytes),
+                    updrafts: crate::engine::updraft::Updraft::all(&bytes),
                     header: object::header_flags(&bytes),
                     manner: crate::engine::cast::Manner::of(&bytes, matches!(class, RenderClass::Raziel | RenderClass::Monster)),
                     shape: object::solid_triangles(&bytes).into(),

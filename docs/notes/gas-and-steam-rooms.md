@@ -57,4 +57,36 @@ He leaves the pit by the step at -3518 on its side at x 5751.
   of the pit to the valve in one go.
 - With the saved game of both rooms done, the beam goes around in `sunrm1`, and a shift at the
   right time fixes it.
-- The walk between the three rooms was not done.
+- The way between them: next section.
+
+## The way between the rooms
+
+`gasrm1`, `gastunb1`, `gastuna1`, `intvaly1`; from there
+
+- to `sunrm1`: `suntnl1`, `suntnlb1`;
+- to `htorm1`: `litrnda1`, `litrndb1`, `litein1`, `litetun1`, `piston1`, `pistunl1`,
+  `pistair1`, `htotun1`.
+
+Played headless, in pieces that start where the one before ended:
+
+| Part | How |
+|---|---|
+| `gasrm1` to `intvaly1`, and back | walking, opening the doors |
+| `suntnl1` to `sunrm1` | walking, opening the doors |
+| `intvaly1` to `litrnda1` | from the ledge by the door of `suntnl1`, jumps and glides west over three round platforms in the water, then over the gap of the broken bridge |
+| `litein1` | off the ring, where it has no railing, to the floor |
+| `piston1`, no steam yet | under the piston that is down, in the spectral realm, where the floor there sinks; the planar portal of `pistunl1` brings him back |
+| `pistunl1` to `htorm1` | walking, opening the doors |
+
+With the steam on, the bellows of `htorm1` blow three columns of air
+([player-physics](player-physics.md) §5h). Gliding from one to the next takes him from the floor
+(-2878) to the platform at -318, in one go.
+
+**The way back is not done yet:**
+
+- The platform has a hole where the `bellow` is, a solid object that moves with its clip.
+  The engine does not make such objects solid yet, so he falls through. From there the
+  ramp to the upper door, to `pisairb1`, `pisaira1` and the upper floor of `piston1`, has to be
+  reached; how was not found out.
+- From `htorm1` he walks into the closed gate at the doorway of `htotun1`, which belongs to
+  that unit, and stays in it.

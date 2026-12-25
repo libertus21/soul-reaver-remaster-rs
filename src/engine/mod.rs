@@ -53,6 +53,7 @@ pub mod soul;
 pub mod weapons;
 pub mod swim;
 pub mod movers;
+pub mod updraft;
 pub mod switches;
 #[allow(dead_code)]
 pub mod determinism;
