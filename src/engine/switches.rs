@@ -23,8 +23,6 @@ pub enum Order {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Switch {
     model: Arc<SwitchModel>,
-    /// Where its record places it: how the scripts' ids find it.
-    pub home: [i32; 3],
     state: u16,
     clip: u8,
     /// The clip while it plays. At rest it stays on its last pose.
@@ -39,9 +37,9 @@ pub struct Switch {
 }
 
 impl Switch {
-    pub fn new(model: Arc<SwitchModel>, home: [i32; 3]) -> Self {
+    pub fn new(model: Arc<SwitchModel>) -> Self {
         let (state, clip) = (model.record.state, model.record.rest);
-        Self { model, home, state, clip, play: None, time: 0, closes_in: None, open: false, worked: 0 }
+        Self { model, state, clip, play: None, time: 0, closes_in: None, open: false, worked: 0 }
     }
 
     pub fn state(&self) -> u16 {
@@ -343,7 +341,7 @@ mod tests {
     }
 
     fn switch() -> Switch {
-        Switch::new(Arc::new(door()), [0; 3])
+        Switch::new(Arc::new(door()))
     }
 
     #[test]
@@ -409,7 +407,7 @@ mod tests {
     fn a_held_lever_goes_back_when_he_lets_go() {
         let mut model = door();
         model.record.kind = HELD;
-        let mut lever = Switch::new(Arc::new(model), [0; 3]);
+        let mut lever = Switch::new(Arc::new(model));
         let (mut used, ..) = Use::begin(id(), "lngswch", [0; 3], 0, &mut lever, [0, -250, 0], 1).expect("it moves");
         assert!((0..500).all(|_| !used.tick(true).over));
         let end = used.tick(false);

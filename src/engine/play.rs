@@ -2166,7 +2166,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
                 record.spectral_offset,
                 actor,
                 monster,
-                switch.map(|model| Switch::new(model, home)),
+                switch.map(Switch::new),
                 (mover, block, weapon, furnished),
                 (slot, record.flags, manner),
                 touch,

@@ -4245,18 +4245,15 @@ impl FrameState {
             self.script_place = events.to_use();
             self.set_terrain(events.terrain());
             self.raise_water(events.water_rise());
-            for (home, order) in events.take_orders() {
-                let switch = self.switches.iter_mut().find(|(_, switch)| switch.home == home);
-                if let Some((&id, switch)) = switch {
-                    let turn = switch.obey(order);
+            for (number, order) in events.take_orders() {
+                let Some(id) = events.record_of(number).and_then(|slot| self.cast.who(slot)) else { continue };
+                if let Some(turn) = self.switches.get_mut(&id).map(|switch| switch.obey(order)) {
                     self.turn_object(id, turn);
                 }
             }
-            for (home, order) in events.take_path_orders() {
-                let mover = self.movers.iter_mut().find(|(_, mover)| mover.home == home);
-                if let Some((&id, mover)) = mover
-                    && mover.obey(order)
-                {
+            for (number, order) in events.take_path_orders() {
+                let Some(id) = events.record_of(number).and_then(|slot| self.cast.who(slot)) else { continue };
+                if self.movers.get_mut(&id).is_some_and(|mover| mover.obey(order)) {
                     self.follow_path(id);
                 }
             }
@@ -4797,6 +4794,8 @@ impl FrameState {
                 self.player_jump = Some(PlayerJump::Air { speed: 0, angle: facing, control: 0 });
                 return false;
             }
+            // Something heavy in his hands takes him to the bottom.
+            None if self.held_weapon().is_some_and(|weapon| weapon.class == crate::engine::weapons::HEAVY) => return false,
             None if self.player_abilities & climb::SWIM != 0 && self.deep_water(plane) => {
                 let Some(at) = self.player_position() else { return false };
                 let speed = match self.player_jump {
@@ -5090,13 +5089,16 @@ impl FrameState {
 
         if self.player_climb.is_some() {
             self.tick_climb(player);
+            self.carry_weapon();
             return;
         }
         if self.player_ledge.is_some() {
             self.tick_ledge(player);
+            self.carry_weapon();
             return;
         }
         if self.tick_swim(player, plane) {
+            self.carry_weapon();
             return;
         }
         if self.tick_rite() || self.tick_stab() || self.tick_toss() || self.tick_devour() || self.tick_grip() {
@@ -7979,6 +7981,26 @@ pub(crate) mod tests {
         });
         assert!(surfaced.is_some(), "a held kick takes him up");
         assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pelvis()[2]), Some(-SURFACE_DEPTH));
+    }
+
+    #[test]
+    fn he_swims_with_a_torch_that_the_water_puts_out_and_not_with_an_urn() {
+        for (class, swims) in [(2, true), (crate::engine::weapons::HEAVY, false)] {
+            let mut frame = wading(0);
+            frame.set_player_moves(super::PlayerMoves { pelvis: 317, swims: Some(crate::engine::swim::tests::swims()), ..Default::default() });
+            frame.player_abilities = crate::engine::climb::SWIM;
+            let object = crate::engine::live::LiveObject { name: "hndtrch".into(), position: [0, 0, 9000], ..frame.live.get(frame.player.expect("player")).expect("live").clone() };
+            let held = frame.live.spawn(object);
+            frame.weapons.insert(held, crate::engine::weapons::Weapon { class, ..torch_weapon(true) });
+            frame.player_held = Some(held);
+            for index in 1..60 {
+                tick(&mut frame, index);
+            }
+            assert_eq!(frame.player_swim.is_some(), swims, "class {class}");
+            assert_eq!(frame.player_held, Some(held));
+            // It goes with his hand, under the water. An urn does not burn.
+            assert!(!swims || !frame.weapons[&held].lit);
+        }
     }
 
     #[test]

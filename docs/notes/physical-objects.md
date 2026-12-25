@@ -43,9 +43,13 @@ A disabled one plays its refusal, or does nothing.
 | Attribute | True when | Doing it |
 |---|---|---|
 | `0x24`, `0x25` | on, off, with its clip over | works it if it is not so |
-| `0x26`, `0x27` | enabled, disabled | makes it so |
+| `0x26`, `0x27` | disabled, enabled | makes it so (CONFIRMED in the binary) |
 | `0x8F`, `0x90` | going on, going off | |
 | `0x79` | it was worked; asking resets it | |
+
+The scripts name an object by its number, not by where it is: the two `spldum` of the
+double doors of `city2`, `aluka32`, `fire5` and `oracle21` are in one place, and so are
+the two gears of `oracle17`.
 
 The doorway itself is closed by a terrain group that the script opens
 (`terrain-groups.md`). The script also holds a fixed camera: `0x44` is the object

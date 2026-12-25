@@ -112,12 +112,28 @@ The scripts read from the levels (`tools/py/event_attributes.py`):
 
 | Glyph | Level | What opens it |
 |---|---|---|
-| fire | `fire4` | He uses the brazier `babar` with a torch that burns, or with the Soul Reaver on fire. `fire2` has two torches |
-| sound | `soundg5` | He uses `msounda` with a torch that is **out**. Nothing else will do ([Soul Reaver](soul-reaver.md) §3). No level of the `soundg` group has a torch |
+| fire | `fire4` | He uses the brazier `babar` with a torch that burns, or with the Soul Reaver on fire ([below](#fire4-step-by-step)) |
+| sound | `soundg5` | He uses `msounda` with a torch that is **out**. Nothing else will do ([Soul Reaver](soul-reaver.md) §3). No level of the `soundg` group has a torch: the nearest is in `cathy69`, nine rooms before |
 | stone | `stone11` | Six blocks `stnblk` stand on six places, each also turned the right way. Five start there; the sixth (id 2054) starts in `stone10` and comes through the doorway |
 
 Then a scene leaves the glyph where he can reach it. Taking it gives the power, and a
 second scene plays.
+
+### `fire4`, step by step
+
+- The big door between `fire3` and `fire4` is two terrain groups on one `spldum`. The crank
+  `Mmcrank` inside `fire4` opens it for good. He gets in from `fire5`, over the balcony.
+- The four fires `flamed` of `fire4` and the four of `fire3` are hidden and out until the
+  brazier burns: they light nothing before that. The one of `fire6` always burns.
+- So he sets the Soul Reaver on fire in `fire6` and carries it through `fire7`, `fire8` and
+  `fire3`. A torch that burns does it too.
+- The two torches of `fire2` lie at the bottom of its water, where he cannot take them
+  ([swimming](swimming.md)).
+
+Tried in the game, in parts: the crank opens the door and a saved game keeps it open; the
+fire of `fire6` answers the Soul Reaver; one that burns still burns in the next unit; with it
+the brazier plays its scene (variables 1 and 2 of event 1 are 1); he climbs to the middle,
+takes the glyph and has the ability bit 22 (`0x400000`).
 
 ### `stone11`, step by step
 
@@ -168,4 +184,7 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
+- The whole way from `fire6` to the brazier was not walked in one go. In `fire5` a crank opens
+  a door 8,100 units away for some 5 seconds. Its clip holds him for more than half of
+  that, and he does not get there on foot. How the original means it was not found.
 - In `stone11` he was put beside each block: that he can walk to every side was not checked.

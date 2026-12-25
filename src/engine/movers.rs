@@ -42,8 +42,8 @@ pub enum Round {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mover {
     path: Arc<ObjectPath>,
-    /// Where its record places it, which is how scripts find it, and turned how.
-    pub home: [i32; 3],
+    /// Where its record places it and turned how.
+    home: [i32; 3],
     rotation: [i16; 3],
     header: u32,
     pub shape: Shape,
