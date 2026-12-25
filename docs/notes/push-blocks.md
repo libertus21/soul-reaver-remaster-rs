@@ -175,7 +175,8 @@ blow, not by a hold:
   - the original's line, 160 above its base to 704 ahead, meets no wall and no
     other block;
   - no block is moving;
-  - unless he pushes, the same holds for his own square along the move.
+  - unless he pushes, the same holds for his own square along the move: other blocks
+    stop him there, and he can stand on them.
 - A push where that floor is between 160 and 2560 down goes over the edge:
   he plays clip 23 and stays, and the block goes one square in 62 ticks
   (path 6), then falls to the floor. He lets go once it lands.

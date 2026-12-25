@@ -119,6 +119,34 @@ The scripts read from the levels (`tools/py/event_attributes.py`):
 Then a scene leaves the glyph where he can reach it. Taking it gives the power, and a
 second scene plays.
 
+### `stone11`, step by step
+
+`tools/py/solve_blocks.py` solved it in the game, in 91 moves from the places of the level,
+with this plan (records of the unit; the seventh block, 4, has no place of its own):
+
+```
+start stone11
+side stone10 x less 4625
+buttons stone11 forward back left right
+buttons stone10 back forward right left
+block stone11 7 to 8785 2699 -975 turn 1024
+block stone11 6 to 8145 -4020 -175 turn -1024
+block stone11 4 to 14545 -3380 -175 turn any
+block stone11 3 to 13905 -3380 -175 turn any
+step stone11 5 move -1 0
+step stone11 5 move -1 0
+step stone11 5 move -1 0
+block stone11 5 to 6865 4299 -175 turn 1024
+block stone11 3 to 10065 -4020 -175 turn -1024
+block stone11 2 to 11345 4300 -175 turn 1024
+block stone10 0 to 7505 -2420 -975 turn -1024
+```
+
+- Block 5 starts on a pillar with no floor around it. Two others in a row beside the pillar
+  carry him: he pulls 5 onto the first, then pushes it on from the pillar and down.
+- With the last one in place the scene plays and the variable 0 of event 1 is 1. He climbs to
+  the middle in a few jumps, touches the glyph and has the ability bit 19 (`0x80000`).
+
 ## 7. In the engine
 
 - `Ring`, `Rite` (what he does) and `Wave`. The light of the wave is a ring of
@@ -140,4 +168,4 @@ second scene plays.
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
-- `stone11` was not solved from start to end yet by pushing its six blocks.
+- In `stone11` he was put beside each block: that he can walk to every side was not checked.

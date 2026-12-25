@@ -493,6 +493,7 @@ realm and the deformation, with a table of which clip every character plays.
 - `tools/py/paint_census.py`: how many faces are solid, have holes, cover half or add light, and the texels that prove it. Run it inside `tools/py` without `-I`.
 - `tools/py/effect_census.py`: the particle effects of every object and, with an object's name, its emitters, glows, rings, bolts, flashes and trails decoded. Run it inside `tools/py` without `-I`.
 - `tools/py/find_way.py`: finds the buttons that take Raziel from room to room, to see where a new game gets stuck ([first rooms](docs/notes/new-game-path.md)). Run it inside `tools/py` without `-I`.
+- `tools/py/solve_blocks.py`: finds how to push, pull and roll blocks to their places by trying each step in the game, and leaves a saved game after each (`docs/notes/glyphs.md`). Run it inside `tools/py` without `-I`.
 - `tools/py/pickup_census.py`: what Raziel takes by walking up to it, what it gives and the levels that have it. Run it inside `tools/py` without `-I`.
 - `tools/py/wall_weapon_census.py`: the weapons stuck in walls, their records and their levels. Run it inside `tools/py` without `-I`.
 - `tools/py/glyph_powers.py`: what each power of a glyph costs, how far its wave goes and what Raziel does for it. Run it inside `tools/py` without `-I`.

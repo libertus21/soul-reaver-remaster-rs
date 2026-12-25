@@ -310,11 +310,6 @@ pub fn ground_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> Optio
     mesh.ground_height(ahead[0], ahead[1], at[2] + PROBE_DOWN)
 }
 
-/// A floor in `mesh` at most 160 below that point: the original's first probe.
-pub fn floor_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
-    Way::of(at, ground_ahead(at, axis, mesh)) == Way::Plain
-}
-
 /// The axis of a path, from the side `toward` Raziel.
 pub fn path_axis(path: u8, toward: [i32; 2]) -> [i32; 2] {
     match path {
@@ -350,6 +345,10 @@ fn cube() -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn floor_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
+        Way::of(at, ground_ahead(at, axis, mesh)) == Way::Plain
+    }
 
     /// A floor of `width` along x from 0, around y = 0, at height 0.
     fn floor(width: i32) -> CollisionMesh {
