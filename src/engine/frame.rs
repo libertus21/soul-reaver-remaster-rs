@@ -126,6 +126,7 @@ const WAITS: u32 = 8;
 pub mod gate;
 mod near;
 pub mod look;
+pub mod passing;
 mod powers;
 pub mod beyond;
 pub mod strays;
@@ -788,6 +789,8 @@ pub struct FrameState {
     player_toss: Option<crate::engine::weapons::Toss>,
     player_look: Option<look::Look>,
     missiles: BTreeMap<LiveId, crate::engine::weapons::Missile>,
+    /// What was thrown and has gone through a doorway in this tick.
+    passing: Vec<passing::Passing>,
     /// The force bolt he is about to throw, by its age, and those in the air.
     player_force: Option<u32>,
     /// The ring of the glyphs, the power he uses and its wave.
@@ -975,6 +978,7 @@ impl FrameState {
             skewers: BTreeMap::new(),
             player_toss: None,
             player_look: None,
+            passing: Vec::new(),
             missiles: BTreeMap::new(),
             player_force: None,
             ring: None,
@@ -1297,6 +1301,7 @@ impl FrameState {
         std::mem::swap(&mut self.pickups, &mut next.pickups);
         std::mem::swap(&mut self.skewers, &mut next.skewers);
         std::mem::swap(&mut self.missiles, &mut next.missiles);
+        (self.passing, next.passing) = (Vec::new(), Vec::new());
         std::mem::swap(&mut self.bolts, &mut next.bolts);
         std::mem::swap(&mut self.souls, &mut next.souls);
         std::mem::swap(&mut self.flights, &mut next.flights);
@@ -3394,6 +3399,7 @@ impl FrameState {
     fn tick_missiles(&mut self) {
         self.wrecks.iter_mut().for_each(|wreck| wreck.age += 1);
         self.wrecks.retain(Wreck::lasts);
+        self.passing.clear();
         if self.frozen {
             return;
         }
@@ -3404,10 +3410,14 @@ impl FrameState {
                 self.despawn_queue.push(id);
                 continue;
             };
+            let from = self.live.get(id).map_or([0; 3], |object| object.position);
             if self.missiles[&id].falls {
                 self.drop_missile(id, travel);
             } else {
                 self.fly_missile(id, travel);
+            }
+            if self.missiles.contains_key(&id) && let Ok(object) = self.live.get(id) {
+                self.flies_out(passing::What::Weapon(id), from, object.position);
             }
         }
     }
@@ -3428,8 +3438,11 @@ impl FrameState {
             let lasts = if bolt.over.is_some() {
                 bolt.end()
             } else if let Some(travel) = bolt.missile.step() {
+                let from = bolt.at;
                 let flies = self.fly_bolt(&mut bolt, travel);
-                if !flies {
+                if flies {
+                    self.flies_out(passing::What::Bolt(bolt.number), from, bolt.at);
+                } else {
                     bolt.over = Some(0);
                     self.cue(Cue::burst(bolt.kind, bolt.at));
                 }
@@ -8811,7 +8824,7 @@ pub(crate) mod tests {
         crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, reach: [[-0x200, 0x200], [-0x300, 0x300]], hand }
     }
 
-    fn throw_at(quads: &[(i32, i32, i32, i32, i32)], set: impl FnOnce(&mut crate::engine::monster::MonsterBrain)) -> (FrameState, LiveId, LiveId) {
+    pub(crate) fn throw_at(quads: &[(i32, i32, i32, i32, i32)], set: impl FnOnce(&mut crate::engine::monster::MonsterBrain)) -> (FrameState, LiveId, LiveId) {
         use crate::engine::weapons::{Edge, Weapon, THROWN};
         let mut world = world_with_floor(0, 0);
         world.collision = floor_mesh(quads);

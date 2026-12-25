@@ -87,6 +87,20 @@ doorway away.
 - The window loads one unit per frame, the nearest first.
 - `region units=4 near=city3,city5,city7` is the headless line.
 
+### Things thrown through a doorway
+
+A weapon he throws, a force bolt and the bolt of the Soul Reaver go on in the unit
+behind the doorway (`src/engine/frame/passing.rs`, `Region::pass_throws`), from his
+unit and into it, or between two around it.
+
+- It starts there from where it was a tick before the doorway, so what stands right
+  behind is still met. What it hits belongs to that unit, whose scripts can ask.
+- A torch goes on shining.
+- It has no number in the new unit, as a weapon that he carries there, so the
+  scripts of its own unit do not see it any more.
+- If that unit is not loaded, it flies on in its own and is lost there, as before.
+- How the original hands them over was not read.
+
 ### Shafts
 
 A unit with walls and ways out but no floor (`lair32`, `lair33`) is a stretch of

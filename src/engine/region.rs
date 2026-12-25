@@ -159,6 +159,7 @@ impl Region {
         let around: Vec<_> = self.places.iter().filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.grab_ledge_beyond(&around);
         self.pass_blocks(main);
+        self.pass_throws(main);
         if let Some(room) = main.gate_target() {
             main.look_through_gate(match self.units.get(room) {
                 None => Beyond::Unknown,
@@ -187,6 +188,27 @@ impl Region {
                 let taken = unit.take_block(id, unit.number_of(id, main.scripts_of(unit)));
                 taken.map(|block| main.put_block(block, place.shift));
             }
+        }
+    }
+
+    /// What was thrown through a doorway goes on in the unit behind it, if that is
+    /// loaded.
+    fn pass_throws(&mut self, main: &mut FrameState) {
+        let home = key(&main.world().level.name);
+        let names: Vec<String> = self.units.keys().cloned().collect();
+        let mut passing: Vec<_> = main.take_passing().into_iter().map(|passing| (home.clone(), passing)).collect();
+        for name in names {
+            let Some(unit) = self.units.get_mut(&name) else { continue };
+            passing.extend(unit.take_passing().into_iter().map(|passing| (name.clone(), passing)));
+        }
+        for (from, passing) in passing {
+            let target = key(&passing.door.target);
+            let there = if target == home { Some(&*main) } else { self.units.get(&target) };
+            let Some(corner) = there.and_then(|unit| twin(&unit.world().doorways, &passing.door)).map(|twin| twin.corner) else { continue };
+            let shift = std::array::from_fn(|axis| corner[axis] - passing.door.corner[axis]);
+            let thrown = if from == home { main.take_thrown(&passing) } else { self.units.get_mut(&from).and_then(|unit| unit.take_thrown(&passing)) };
+            let there = if target == home { Some(&mut *main) } else { self.units.get_mut(&target) };
+            thrown.zip(there).into_iter().for_each(|(thrown, unit)| unit.put_thrown(thrown, shift));
         }
     }
 
@@ -372,6 +394,33 @@ mod tests {
             region.places().iter().map(|place| (place.name.as_str(), place.shift, place.doors.len())).collect();
         assert_eq!(found, [("b", [150, 0, 0], 1), ("c", [100, 400, 0], 2)]);
         assert_eq!(region.places()[1].doors[1].corner, [100, 400, 0], "the second doorway, seen from a");
+    }
+
+    #[test]
+    fn a_bolt_flies_on_in_the_unit_behind_the_doorway() {
+        use crate::engine::clock::ObjectTick;
+        use crate::engine::force::Bolt;
+        use crate::engine::frame::passing::Thrown;
+        use crate::engine::weapons::Missile;
+        // The doorway stands across y = 1000 and leads to larger y.
+        let mut world = crate::engine::frame::tests::world_with_floor(0, 0);
+        world.level.name = "A".into();
+        let face = [[-5000, 1000, -5000], [15000, 1000, -5000], [-5000, 1000, 15000]];
+        world.doorways = vec![Doorway { target: "b".into(), target_number: 7, number: 1, corner: [100, 0, 0], faces: vec![face], ..Doorway::default() }];
+        // Without him nothing moves in a unit.
+        let mut main = FrameState::new(world);
+        let start = [0, 900, 0];
+        main.put_thrown(Thrown::Bolt(Bolt { at: start, missile: Missile::thrown(start, 1024, None, 344), age: 0, kind: None, number: 1, over: None }), [0; 3]);
+        let mut region = Region::default();
+        region.units.insert("b".into(), unit("b", &[(7, "a", 1, [-50, 0, 0])]));
+        region.join(&main);
+        for tick in 0..5 {
+            main.run_tick(ObjectTick::step(tick)).expect("a tick");
+            region.tick(&mut main).expect("a tick");
+        }
+        assert!(main.bolts().is_empty());
+        let [bolt] = region.units["b"].bolts() else { panic!("one bolt there") };
+        assert!(bolt.at[0] == -150 && bolt.at[1] > 1200, "{:?}", bolt.at);
     }
 
     #[test]

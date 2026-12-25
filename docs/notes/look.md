@@ -66,4 +66,3 @@ Tried headless with the force bolt:
 - Not in the water.
 - With a monster in his hand he throws it as before.
 - What leaves his hand starts where the clip has it, without the bend.
-- A thing he throws through a doorway does not come into the next unit, and is lost.
