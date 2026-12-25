@@ -205,6 +205,16 @@ impl Block {
         self.base = [0, 1, 2].map(|axis| self.base[axis] + by[axis]);
     }
 
+    /// The same place in the coordinates of another unit, `by` away, also as it
+    /// moves.
+    pub fn shift(&mut self, by: [i32; 3]) {
+        self.carry(by);
+        if let Some(slide) = &mut self.slide {
+            slide.from = [0, 1, 2].map(|axis| slide.from[axis] + by[axis]);
+            (slide.height, slide.floor) = (slide.height + by[2], slide.floor + by[2]);
+        }
+    }
+
     pub fn moving(&self) -> bool {
         self.slide.is_some()
     }

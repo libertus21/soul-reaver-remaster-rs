@@ -645,6 +645,12 @@ impl EventRuntime {
                 }
             }
         }
+        for (who, home) in frame.strays() {
+            if let (Some(number), Some((at, turned))) = (home.number, frame.script_place(who)) {
+                self.here.insert(number, at);
+                self.turned.extend(turned.map(|turned| (number, turned)));
+            }
+        }
         self.move_terrain();
         // The unit he is in moves the camera on for all.
         if !frame.is_beside() {
@@ -950,6 +956,11 @@ impl EventRuntime {
         // What is gone was there.
         let gone = self.placed.iter().filter(|(_, placed)| memory.gone.contains(&placed.slot));
         self.met.extend(gone.map(|(id, _)| (*id, false)));
+    }
+
+    /// The number of the object of a record.
+    pub fn number_of(&self, slot: usize) -> Option<u32> {
+        self.placed.iter().find(|(_, placed)| placed.slot == slot).map(|(number, _)| *number)
     }
 
     /// Whether the warp gate of the unit is on: variable 0 of event 1.

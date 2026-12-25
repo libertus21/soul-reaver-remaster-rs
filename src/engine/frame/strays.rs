@@ -1,0 +1,150 @@
+//! Blocks that leave their unit through a doorway (`docs/notes/push-blocks.md`).
+
+use super::FrameState;
+use crate::engine::blocks::{self, Block, Way};
+use crate::engine::cast::Part;
+use crate::engine::collision::CollisionMesh;
+use crate::engine::event_runtime::EventRuntime;
+use crate::engine::live::{LiveId, LiveObject};
+use crate::engine::memory::Thing;
+use crate::level::Who;
+
+/// Where a block that is in another unit belongs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Home {
+    /// The name of its unit, in small letters, and its record there.
+    pub unit: String,
+    pub slot: usize,
+    /// The number that the scripts of every unit know it by.
+    pub number: Option<u32>,
+    /// What to add to the coordinates of its unit to get those where it is.
+    pub shift: [i32; 3],
+}
+
+/// A block on its way from one unit to another.
+pub struct Moved {
+    object: LiveObject,
+    block: Block,
+    part: Part,
+    home: Option<Home>,
+}
+
+/// The unit behind a doorway, for a block that he holds.
+#[derive(Debug, Clone)]
+pub struct Side {
+    shift: [i32; 3],
+    /// What stops a block, and what stops him while he moves one.
+    block: Vec<CollisionMesh>,
+    him: Vec<CollisionMesh>,
+}
+
+fn moved(at: [i32; 3], by: [i32; 3]) -> [i32; 3] {
+    [0, 1, 2].map(|axis| at[axis] + by[axis])
+}
+
+impl Side {
+    /// The floor ahead there, when nothing there is in the way.
+    fn ahead(&self, at: [i32; 3], axis: [i32; 2], meshes: &[CollisionMesh]) -> Option<i32> {
+        let at = moved(at, self.shift.map(|part| -part));
+        let clear = meshes.iter().all(|mesh| blocks::clear_ahead(at, axis, mesh));
+        let ground = meshes.iter().filter_map(|mesh| blocks::ground_ahead(at, axis, mesh)).max();
+        ground.filter(|_| clear).map(|ground| ground + self.shift[2])
+    }
+}
+
+impl FrameState {
+    fn unit_key(&self) -> String {
+        self.world.level.name.to_ascii_lowercase()
+    }
+
+    /// The blocks here that belong to other units.
+    pub fn strays(&self) -> impl Iterator<Item = (LiveId, &Home)> {
+        self.strays.iter().map(|(id, home)| (*id, home))
+    }
+
+    /// How each of them is, for its own unit.
+    pub fn strays_things(&self) -> impl Iterator<Item = (&Home, Thing)> {
+        self.strays().filter_map(|(id, home)| {
+            let thing = self.thing(id)?;
+            Some((home, Thing { at: moved(thing.at, home.shift.map(|part| -part)), ..thing }))
+        })
+    }
+
+    /// The blocks that stand where this unit has no floor and `main` has one.
+    /// This unit is `shift` away from it.
+    pub fn strayed(&self, main: &Self, shift: [i32; 3]) -> Vec<LiveId> {
+        let floor = |unit: &Self, at: [i32; 3]| unit.world.collision.ground_height(at[0], at[1], at[2] + blocks::SQUARE / 4).is_some();
+        let away = |block: &Block| !block.moving() && !floor(self, block.base()) && floor(main, moved(block.base(), shift));
+        self.blocks.iter().filter(|(_, block)| away(block)).map(|(id, _)| *id).collect()
+    }
+
+    /// The number that the scripts know the object of a record by. `scripts` are
+    /// those of this unit.
+    pub fn number_of(&self, id: LiveId, scripts: Option<&EventRuntime>) -> Option<u32> {
+        let (slot, _) = self.cast.roles().find(|(_, who)| *who == id)?;
+        scripts?.number_of(slot)
+    }
+
+    /// Take a block out of this unit. `number` is its own, unless it is a stray.
+    pub fn take_block(&mut self, id: LiveId, number: Option<u32>) -> Option<Moved> {
+        let block = self.blocks.remove(&id)?;
+        self.solids.remove(&id);
+        self.anchors.remove(&id);
+        let own = self.cast.roles().find(|(_, who)| *who == id).map(|(slot, _)| Home {
+            unit: self.unit_key(),
+            slot,
+            number,
+            shift: [0; 3],
+        });
+        let home = self.strays.remove(&id).or(own);
+        let part = self.cast.part(id).cloned().unwrap_or_default();
+        self.cast.leave(id);
+        Some(Moved { object: self.live.despawn(id).ok()?, block, part, home })
+    }
+
+    /// Put a block of another unit in this one, `shift` from where it was.
+    pub fn put_block(&mut self, moving: Moved, shift: [i32; 3]) -> LiveId {
+        let Moved { mut object, mut block, part, home } = moving;
+        block.shift(shift);
+        (object.position, object.rotation) = block.drawn();
+        object.slot = None;
+        let id = self.live.spawn(object);
+        self.solids.insert(id, block.solid());
+        self.blocks.insert(id, block);
+        let back = home.as_ref().filter(|home| home.unit == self.unit_key()).map(|home| home.slot);
+        self.cast.join(back, id, part);
+        if let Some(home) = home.filter(|_| back.is_none()) {
+            self.strays.insert(id, Home { shift: moved(home.shift, shift), ..home });
+        }
+        id
+    }
+
+    /// This unit as a side of the player's, `shift` away from it.
+    pub fn side(&self, shift: [i32; 3]) -> Side {
+        let vertices = self.room_vertices();
+        let of = |who: Who| self.solids.values().cloned().chain([self.world.walls_by_a_block(who, &vertices).into_owned()]).collect();
+        Side { shift, block: of(Who::Block), him: of(Who::Mover) }
+    }
+
+    /// Where the block that he holds stands, when the sides have to be told again.
+    pub fn asks_for_sides(&self) -> Option<[i32; 3]> {
+        let at = self.player_hold.and_then(|hold| self.blocks.get(&hold.block)).filter(|block| !block.moving())?.base();
+        (self.sides.as_ref().is_none_or(|(told, _)| *told != at)).then_some(at)
+    }
+
+    pub fn tell_sides(&mut self, at: [i32; 3], sides: Vec<Side>) {
+        self.sides = Some((at, sides));
+    }
+
+    /// Where a block at `at` can go when the floor ahead is of another unit.
+    pub(super) fn way_beyond(&self, at: [i32; 3], axis: [i32; 2]) -> Way {
+        let sides = self.sides.iter().flat_map(|(_, sides)| sides);
+        Way::of(at, sides.filter_map(|side| side.ahead(at, axis, &side.block)).max())
+    }
+
+    /// Whether he can step on from `at` with it when the floor ahead is of another unit.
+    pub(super) fn steps_beyond(&self, at: [i32; 3], axis: [i32; 2]) -> bool {
+        let mut sides = self.sides.iter().flat_map(|(_, sides)| sides);
+        sides.any(|side| Way::of(at, side.ahead(at, axis, &side.him)) == Way::Plain)
+    }
+}

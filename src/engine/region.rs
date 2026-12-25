@@ -61,6 +61,10 @@ impl Region {
         for unit in self.units.values().chain([main]) {
             memory.units.insert(key(&unit.world().level.name), unit.remember(main.scripts_of(unit)));
         }
+        // A block in another unit is a thing of its own.
+        for (home, thing) in self.units.values().chain([main]).flat_map(FrameState::strays_things) {
+            memory.units.entry(home.unit.clone()).or_default().things.insert(home.slot, thing);
+        }
         memory
     }
 
@@ -154,6 +158,7 @@ impl Region {
         main.look_beyond(found.flat_map(|(place, found)| found.map(|found| Found { unit: Some(place.name.clone()), ..found })).collect());
         let around: Vec<_> = self.places.iter().filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.grab_ledge_beyond(&around);
+        self.pass_blocks(main);
         if let Some(room) = main.gate_target() {
             main.look_through_gate(match self.units.get(room) {
                 None => Beyond::Unknown,
@@ -166,6 +171,23 @@ impl Region {
         let dark = self.units.iter_mut().filter(|(name, _)| taken || !names.contains(*name));
         dark.for_each(|(_, unit)| unit.stop_shining());
         Ok(())
+    }
+
+    /// The blocks that stand in his unit and are of the next one come into it,
+    /// and he is told what lies around the one that he holds.
+    fn pass_blocks(&mut self, main: &mut FrameState) {
+        let next = || self.places.iter().filter(|place| place.doors.len() == 1);
+        if let Some(at) = main.asks_for_sides() {
+            let sides = next().filter_map(|place| Some(self.units.get(&place.name)?.side(place.shift))).collect();
+            main.tell_sides(at, sides);
+        }
+        for place in next() {
+            let Some(unit) = self.units.get_mut(&place.name) else { continue };
+            for id in unit.strayed(main, place.shift) {
+                let taken = unit.take_block(id, unit.number_of(id, main.scripts_of(unit)));
+                taken.map(|block| main.put_block(block, place.shift));
+            }
+        }
     }
 
     /// The unit around the player's with the torch that shines, if it is not in

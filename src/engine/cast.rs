@@ -126,6 +126,13 @@ impl Cast {
         self.play(id, clip);
     }
 
+    /// The object of another unit's record comes here, or that of one of this
+    /// unit, `slot`, comes back.
+    pub fn join(&mut self, slot: Option<usize>, id: LiveId, part: Part) {
+        self.roles.extend(slot.map(|slot| (slot, id)));
+        self.parts.insert(id, part);
+    }
+
     /// It is no more, here or anywhere.
     pub fn lose_one(&mut self, id: LiveId) {
         self.lost.extend(self.roles.iter().filter(|(_, role)| **role == id).map(|(slot, _)| *slot));

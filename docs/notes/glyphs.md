@@ -140,5 +140,4 @@ second scene plays.
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
-- `stone11` cannot be solved yet: a block does not go through a doorway, and a script
-  does not find one that came from another unit.
+- `stone11` was not solved from start to end yet by pushing its six blocks.
