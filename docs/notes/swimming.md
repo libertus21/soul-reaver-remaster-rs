@@ -193,6 +193,19 @@ is a camera flag (`0x10000`).
   - `lost:aluka13`: a coil draws him down, a dart shoots him up and out of
     the water, and he falls back in.
 
+## With something in his hand
+
+CONFIRMED in the binary:
+
+- He swims with a weapon in his hand, and it stays there. A torch goes out.
+- With one of class 3 (urns, boulders) he does not swim. The original also slows him; ours
+  only leaves him on the bottom.
+- He can throw it from the water (not done here).
+- The action button does nothing while he swims: he cannot pick anything up.
+
+Tried headless from `fire2` with a torch: he swims up, leaps out into `fire3`, opens its
+door and reaches `fire5` with the torch still in his hand, and out.
+
 ## Limits
 
 - Not reproduced yet:

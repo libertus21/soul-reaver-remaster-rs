@@ -147,13 +147,13 @@ pub const STRUCK: u16 = 0x3C;
 pub const FORCED: u16 = 0x6A;
 
 /// What a script reads of a door or switch: on and off once its clip is over,
-/// enabled, disabled, turning on and turning off.
+/// disabled, enabled, turning on and turning off.
 fn switch_reads(state: u16, attr: u16) -> Option<i32> {
     let holds = match attr {
         0x24 => state & (ON | TURNING_ON) == ON,
         0x25 => state & (ON | TURNING_OFF) == 0,
-        0x26 => state & ENABLED != 0,
-        0x27 => state & ENABLED == 0,
+        0x26 => state & ENABLED == 0,
+        0x27 => state & ENABLED != 0,
         0x8F => state & TURNING_ON != 0,
         0x90 => state & TURNING_OFF != 0,
         _ => return None,
@@ -340,7 +340,7 @@ pub struct EventRuntime {
     /// The objects that move along a path, as this poll has them, and what the
     /// scripts ask of them.
     movers: HashMap<u32, Mover>,
-    path_orders: Vec<([i32; 3], PathOrder)>,
+    path_orders: Vec<(u32, PathOrder)>,
     /// Per-descriptor Signal attribute state (e.g. attr 0x32 once written).
     signal_values: HashMap<(usize, u16, u16, Vec<i16>), i32>,
     /// Room signal command block flags (`id -> block[+6] & 1`).
@@ -360,7 +360,7 @@ pub struct EventRuntime {
     /// How many times each was worked, and how many the scripts noticed. Asking
     /// is what notices.
     worked: HashMap<u32, (u32, Cell<u32>)>,
-    orders: Vec<([i32; 3], Order)>,
+    orders: Vec<(u32, Order)>,
     /// How many actions the monitors started.
     actions: u64,
     /// The plane the world was settled in last.
@@ -666,15 +666,14 @@ impl EventRuntime {
         } else {
             self.update_trigger_faces(pos);
         }
-        for (id, home) in &self.positions {
-            if let Some(switch) = frame.switches().values().find(|switch| switch.home == *home) {
-                self.switches.insert(*id, switch.state());
-                self.worked.entry(*id).or_default().0 = switch.worked();
+        // By their records: two of them may be in one place.
+        for (id, who) in self.placed.iter().filter_map(|(id, placed)| Some((*id, frame.cast().who(placed.slot)?))) {
+            if let Some(switch) = frame.switches().get(&who) {
+                self.switches.insert(id, switch.state());
+                self.worked.entry(id).or_default().0 = switch.worked();
             }
-        }
-        for mover in frame.movers().values() {
-            if let Some((id, _)) = self.positions.iter().find(|(_, home)| *home == mover.home) {
-                self.movers.insert(*id, mover.clone());
+            if let Some(mover) = frame.movers().get(&who) {
+                self.movers.insert(id, mover.clone());
             }
         }
         let plane = frame.realm().settled();
@@ -1182,18 +1181,17 @@ impl EventRuntime {
         let order = match (attr, holds) {
             (0x24, true) | (0x25, false) => Order::On,
             (0x25, true) | (0x24, false) => Order::Off,
-            (0x26, true) | (0x27, false) => Order::Enable,
-            (0x27, true) | (0x26, false) => Order::Disable,
+            (0x26, true) | (0x27, false) => Order::Disable,
+            (0x27, true) | (0x26, false) => Order::Enable,
             _ => return,
         };
-        let home = self.positions.iter().find(|(id, _)| *id == instance).map(|(_, home)| *home);
-        if let Some(home) = home.filter(|_| self.switches.contains_key(&instance)) {
-            self.orders.push((home, order));
+        if self.switches.contains_key(&instance) {
+            self.orders.push((instance, order));
         }
     }
 
     /// What the scripts asked of doors and switches since the last call.
-    pub fn take_orders(&mut self) -> Vec<([i32; 3], Order)> {
+    pub fn take_orders(&mut self) -> Vec<(u32, Order)> {
         std::mem::take(&mut self.orders)
     }
 
@@ -1201,16 +1199,21 @@ impl EventRuntime {
     /// for what the script reads next.
     fn order_path(&mut self, target: &Val, value: Option<i32>, signal_index: usize) {
         let Some((id, attrs)) = spline_of(target) else { return };
-        let mover = self.object_id(signal_index, id).and_then(|id| self.movers.get_mut(&id));
-        let Some(mover) = mover else { return };
+        let Some(id) = self.object_id(signal_index, id) else { return };
+        let Some(mover) = self.movers.get_mut(&id) else { return };
         for order in path_orders(&attrs, value) {
             mover.obey(order);
-            self.path_orders.push((mover.home, order));
+            self.path_orders.push((id, order));
         }
     }
 
+    /// The record of the object that the scripts call by this number.
+    pub fn record_of(&self, number: u32) -> Option<usize> {
+        self.placed.get(&number).map(|placed| placed.slot)
+    }
+
     /// What the scripts asked of the objects on paths since the last call.
-    pub fn take_path_orders(&mut self) -> Vec<([i32; 3], PathOrder)> {
+    pub fn take_path_orders(&mut self) -> Vec<(u32, PathOrder)> {
         std::mem::take(&mut self.path_orders)
     }
 
@@ -2054,6 +2057,17 @@ pub(crate) mod tests {
         }
         let asked = [(1, Change::On), (0, Change::Off), (2, Change::Volume(-40, 30))];
         assert_eq!(rt.take_sound_orders(), asked.map(|(number, change)| (Maker::Player, number, change)));
+    }
+
+    #[test]
+    fn a_script_disables_and_enables_a_switch() {
+        assert_eq!([0x26, 0x27].map(|attr| switch_reads(ENABLED, attr)), [Some(0), Some(1)]);
+        let mut events = runtime();
+        events.switches.insert(5, ENABLED);
+        for (attr, holds) in [(0x26, true), (0x27, true), (0x26, false), (0x27, false)] {
+            events.order(5, attr, holds);
+        }
+        assert_eq!(events.take_orders(), [Order::Disable, Order::Enable, Order::Enable, Order::Disable].map(|order| (5, order)));
     }
 
     #[test]
