@@ -61,7 +61,7 @@ impl FrameState {
         let place = |id| self.live.get(id).ok().map(|object| object.position);
         self.script_place
             .or_else(|| self.block_in_front(at, blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT).filter(|_| hands).map(|(_, place)| place))
-            .or_else(|| place(self.switch_in_reach(at).filter(|_| hands)?))
+            .or_else(|| self.switch_to_use(at).filter(|_| hands).map(|(place, _)| place))
             .or_else(|| self.fixture_in_reach(at, facing).map(|(found, _)| found.at))
             .or_else(|| self.warp_mark(at).map(|(place, _)| place))
             .or_else(|| {
@@ -81,8 +81,8 @@ impl FrameState {
         let block = |kind, reach, height| self.block_in_front(at, kind, reach, height).is_some();
         mark(BLOCK, stands && block(blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT));
         mark(ROLL, free && self.player_crouching && block(blocks::FLIPPED, blocks::FLIP_REACH, blocks::FLIP_HEIGHT));
-        if let Some(id) = self.switch_in_reach(at).filter(|_| stands) {
-            mark(if self.switches[&id].is_door() { DOOR } else { SWITCH }, true);
+        if let Some((_, door)) = self.switch_to_use(at).filter(|_| stands) {
+            mark(if door { DOOR } else { SWITCH }, true);
         }
         let empty = self.player_held.is_none();
         mark(WEAPON, free && empty && material && !self.player_crouching && self.weapon_in_reach(at).is_some());

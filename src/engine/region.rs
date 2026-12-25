@@ -150,6 +150,11 @@ impl Region {
         {
             unit.mark_fixture(target, way);
         }
+        for (name, id, worked) in main.take_worked_switches() {
+            if let Some(unit) = self.units.get_mut(&name) {
+                unit.put_switch(id, worked);
+            }
+        }
         names.iter().try_for_each(|name| self.tick_unit(main, name))?;
         self.units.iter_mut().filter(|(name, _)| !names.contains(*name)).for_each(|(_, unit)| unit.unload());
         // One doorway away is as far as his hands go.
@@ -158,10 +163,14 @@ impl Region {
         main.look_beyond(found.flat_map(|(place, found)| found.map(|found| Found { unit: Some(place.name.clone()), ..found })).collect());
         let around: Vec<_> = self.places.iter().filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.grab_ledge_beyond(&around);
+        let next = self.places.iter().filter(|place| place.doors.len() == 1 && !place.doors[0].warp);
+        let next: Vec<_> = next.filter_map(|place| Some((place, self.units.get(&place.name)?))).collect();
+        main.look_at_switches(next.iter().flat_map(|(place, unit)| unit.found_switches(&place.name, place.shift)).collect());
         // What lies behind a warp gate is not beside him.
         let beside = self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp));
         let beside: Vec<_> = beside.filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.tell_floors_beyond(&beside);
+        next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
         self.pass_blocks(main);
         self.pass_throws(main);
         if let Some(room) = main.gate_target() {

@@ -234,6 +234,9 @@ enum Stride {
 /// (`docs/notes/water.md`). The game's own swim data sets it.
 use crate::engine::swim::SWIM_DEPTH;
 
+/// What a clip goes on in a tick, 100 to a frame of most clips.
+const CLIP_UNITS: u64 = 50;
+
 /// The floors of the units around that are this near are looked at: farther than he
 /// comes before they are told again.
 const FLOOR_REACH: i32 = 512;
@@ -763,8 +766,13 @@ pub struct FrameState {
     movers: BTreeMap<LiveId, Mover>,
     solids: BTreeMap<LiveId, CollisionMesh>,
     player_rides: Option<LiveId>,
+    /// Where what he stands on last put him, and the same to the fraction.
+    player_rests: Option<([i32; 3], [f32; 3])>,
     /// The floors of the units around that are near him.
     floor_beyond: CollisionMesh,
+    switches_beyond: Vec<beyond::FoundSwitch>,
+    worked_switches: Vec<(String, LiveId, beyond::Handled)>,
+    solids_beyond: Vec<beyond::SolidBeyond>,
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
@@ -972,7 +980,11 @@ impl FrameState {
             movers: BTreeMap::new(),
             solids: BTreeMap::new(),
             floor_beyond: CollisionMesh::default(),
+            switches_beyond: Vec::new(),
+            worked_switches: Vec::new(),
+            solids_beyond: Vec::new(),
             player_rides: None,
+            player_rests: None,
             blocks: BTreeMap::new(),
             player_hold: None,
             strays: BTreeMap::new(),
@@ -1544,6 +1556,7 @@ impl FrameState {
         self.sides = None;
         (self.player_use, self.player_rides, self.player_hold) = (None, None, None);
         self.beyond.clear();
+        (self.switches_beyond, self.worked_switches, self.solids_beyond) = (Vec::new(), Vec::new(), Vec::new());
         self.set_event_runtime(None);
         self.abroad = Abroad::default();
         self.spawn_queue.clear();
@@ -3104,13 +3117,13 @@ impl FrameState {
     }
 
     /// The nearest door or switch that he can work from `at`.
-    fn switch_in_reach(&self, at: [i32; 3]) -> Option<LiveId> {
+    fn switch_in_reach(&self, at: [i32; 3]) -> Option<(i64, LiveId)> {
         let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
         let near = |(&id, switch): (&LiveId, &Switch)| {
             let object = self.live.get(id).ok().filter(|_| !switch.busy())?;
             Some((switch.within_reach(object.position, at, facing)?, id))
         };
-        self.switches.iter().filter_map(near).min().map(|(_, id)| id)
+        self.switches.iter().filter_map(near).min()
     }
 
     /// His weapon (`docs/notes/weapons.md`): the action button picks up a
@@ -4356,6 +4369,7 @@ impl FrameState {
         // What carries him takes him through a doorway too.
         let before = self.player_position();
         self.tick_movers();
+        self.set_standing();
         self.tick_blocks();
         self.player_carried = before.filter(|_| self.player_position() != before);
     }
@@ -4588,6 +4602,37 @@ impl FrameState {
         }
     }
 
+    /// What stands fixed is solid where it is, and as its clip has it.
+    fn set_standing(&mut self) {
+        let mut rides = None;
+        for (&id, touch) in &mut self.touches {
+            let (Some(stands), Ok(object)) = (&mut touch.stands, self.live.get(id)) else { continue };
+            let playing = self.cast.part(id).and_then(|part| part.playing.as_ref()).filter(|playing| playing.clip.host.is_none());
+            let clip = playing.map_or((0, 0, false), |playing| (playing.clip.clip, u64::from(playing.clip.start) + playing.ticks * CLIP_UNITS, playing.clip.looping));
+            let time = touch.moves.get(clip.0).map(|shape| (clip.0, shape.time(clip.1, clip.2)));
+            let now = (object.position, object.rotation, time);
+            if *stands == now {
+                continue;
+            }
+            let was = std::mem::replace(stands, now);
+            let shape = touch.shape_at(time);
+            self.solids.insert(id, crate::engine::movers::solid(&shape, now.0, now.1));
+            if self.player_rides == Some(id) && touch.takes_along {
+                rides = Some((touch.shape_at(was.2), was, shape, now));
+            }
+        }
+        let Some((before, was, shape, now)) = rides else { return };
+        let Some(at) = self.player_position() else { return };
+        let exact = self.player_rests.filter(|has| has.0 == at).map_or(at.map(|axis| axis as f32), |has| has.1);
+        let Some((exact, turn)) = crate::engine::movers::carried(exact, (&before, was.0, was.1), (&shape, now.0, now.1)) else { return };
+        let goes = exact.map(|axis| axis.round() as i32);
+        self.player_rests = Some((goes, exact));
+        if let Some(player) = self.player.and_then(|player| self.live.get_mut(player).ok()) {
+            player.position = goes;
+        }
+        self.player_facing = self.player_facing.map(|facing| (facing + turn) & 0xfff);
+    }
+
     /// The objects that move along a path.
     pub fn movers(&self) -> &BTreeMap<LiveId, Mover> {
         &self.movers
@@ -4595,7 +4640,7 @@ impl FrameState {
 
     /// One tick of the doors and switches.
     fn tick_switches(&mut self) {
-        let player = self.player_position();
+        let player = self.player_position().or(self.guest.map(|guest| guest.position));
         for (&id, switch) in &mut self.switches {
             let Ok(object) = self.live.get(id) else { continue };
             let clear = player.is_none_or(|player| perception::relative(object.position, 0, player).0 > DOORWAY_DEPTH);
@@ -4775,8 +4820,11 @@ impl FrameState {
             let held = self.current_input.is_held(InputButton::Action);
             let tick = used.tick(held);
             let (target, way, beyond) = (used.target(), used.way(), used.beyond.clone());
-            if tick.lets_go && beyond.is_none() && let Some(turn) = self.switches.get_mut(&target).map(Switch::work) {
-                self.turn_object(target, turn);
+            if tick.lets_go {
+                match beyond.clone() {
+                    None => self.put_switch(target, beyond::Handled::LetGo),
+                    Some(unit) => self.worked_switches.push((unit, target, beyond::Handled::LetGo)),
+                }
             }
             if tick.acts {
                 self.work_fixture(target, way, beyond);
@@ -4810,7 +4858,17 @@ impl FrameState {
             }
             return Some([0; 2]);
         }
-        let Some(id) = self.switch_in_reach(at) else { return self.tick_gate(player) };
+        let own = self.switch_in_reach(at);
+        if let Some((used, stands, toward)) = self.use_beyond(at, facing, own.map(|(distance, _)| distance)) {
+            (self.player_use, self.player_carry) = (Some(used), [0; 2]);
+            self.player_uses += 1;
+            self.player_facing = Some((toward - 0x400) & 0xfff);
+            if let Ok(object) = self.live.get_mut(player) {
+                object.position = stands;
+            }
+            return Some([0; 2]);
+        }
+        let Some((_, id)) = own else { return self.tick_gate(player) };
         let object = self.live.get(id).ok()?;
         let (name, place, yaw) = (object.name.clone(), object.position, object.rotation[2]);
         let switch = self.switches.get_mut(&id)?;
@@ -5352,6 +5410,15 @@ impl FrameState {
                     after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
                 }
             }
+            for (shift, solid) in &self.solids_beyond {
+                let free = after;
+                let there = [0, 1, 2].map(|axis| before[axis] - shift[axis]);
+                after = solid.sweep(there, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
+                after = [0, 1, 2].map(|axis| after[axis] + shift[axis]);
+                if after != free {
+                    after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
+                }
+            }
             if self.body_in_the_way(before, after) {
                 after = before;
             }
@@ -5487,6 +5554,7 @@ impl FrameState {
     /// The floors of the units around that he could come to next.
     pub fn tell_floors_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
         self.floor_beyond = CollisionMesh::default();
+        self.solids_beyond.clear();
         if let Some(at) = self.player_position() {
             around.iter().for_each(|(mesh, shift)| self.floor_beyond.take_surfaces(mesh, *shift, at, FLOOR_REACH));
         }
@@ -6041,7 +6109,11 @@ impl FrameState {
             if let Some(hazard) = spawn.hazard {
                 self.hazards.insert(id, hazard);
             }
-            if let Some(touch) = spawn.touch {
+            let fixed = spawn.block.is_none() && spawn.mover.is_none() && spawn.monster.is_none() && spawn.weapon.is_none();
+            let fixed = fixed && spawn.fixture.is_none() && spawn.pickup.is_none() && !self.switches.contains_key(&id);
+            if let Some(mut touch) = spawn.touch {
+                let stands = fixed && !touch.shape.is_empty() && self.live.get(id).is_ok_and(|object| crate::engine::interaction::kind_of(&object.name).is_none());
+                touch.stands = stands.then_some(([i32::MIN; 3], [0; 3], None));
                 self.touches.insert(id, touch);
             }
             if let Some(pickup) = spawn.pickup {
@@ -6078,6 +6150,7 @@ impl FrameState {
             self.stats.spawned = self.stats.spawned.saturating_add(1);
         }
         self.skewer_corpses(&placed);
+        self.set_standing();
 
         self.recompute_tracker()
     }
@@ -8647,6 +8720,53 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_closed_door_of_the_next_unit_stops_him_and_he_opens_it_from_here() {
+        let unit = |player: i32| {
+            let mut frame = FrameState::new(world_with_floor(0, 0));
+            assert!(frame.place_player([0, player, 0]));
+            frame
+        };
+        // The door is at the origin of the next unit, and that is 400 off.
+        let mut next = unit(9000);
+        next.queue_spawn("sudoor", [0; 3]);
+        next.furnish_spawn([0; 3], Some(super::Switch::new(std::sync::Arc::new(crate::switch_data::tests::door()))), None);
+        tick(&mut next, 0);
+        let door = *next.switches().keys().next().expect("the door is there");
+        let wall = [[[-600, 0, -200], [600, 0, -200], [600, 0, 900]], [[-600, 0, -200], [600, 0, 900], [-600, 0, 900]]];
+        next.solids.insert(door, crate::engine::movers::solid(&wall.into_iter().collect(), [0; 3], [0; 3]));
+        let shift = [0, 400, 0];
+        let mut frame = unit(-300);
+        frame.player_facing = Some(1024);
+        let tell = |frame: &mut FrameState, next: &FrameState| {
+            frame.look_at_switches(next.found_switches("next", shift));
+            frame.tell_floors_beyond(&[]);
+            frame.take_solids_beyond(next, shift);
+        };
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        for index in 1..120 {
+            tell(&mut frame, &next);
+            tick(&mut frame, index);
+        }
+        let stopped = frame.player_position().expect("the player is bound")[1];
+        assert!((100..400).contains(&stopped), "at the door: {stopped}");
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        for index in 120..150 {
+            tell(&mut frame, &next);
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.switch_to_use(frame.player_position().expect("the player is bound")), Some((shift, true)));
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        tell(&mut frame, &next);
+        tick(&mut frame, 150);
+        let worked = frame.take_worked_switches();
+        let [(unit, id, super::beyond::Handled::Used(..))] = &worked[..] else { panic!("he used it: {worked:?}") };
+        assert_eq!((unit.as_str(), *id), ("next", door));
+        assert!(!next.switches()[&door].passable());
+        worked.into_iter().for_each(|(_, id, handled)| next.put_switch(id, handled));
+        assert!(next.switches()[&door].passable() && next.switches()[&door].busy());
+    }
+
+    #[test]
     fn he_lights_a_torch_that_went_out_in_a_fire_and_water_puts_it_out() {
         let (mut frame, torch, place) = with_torch(false, 400);
         let fire = crate::switch_data::Fixture {
@@ -9597,6 +9717,30 @@ pub(crate) mod tests {
             fell[1],
             "the fall after a glide has no forward speed"
         );
+    }
+
+    #[test]
+    fn a_fixed_object_stops_him_and_holds_him_until_it_is_away() {
+        // A square 300 up, and a wall on its near side.
+        let top = [[[-200, 200, 300], [200, 200, 300], [200, 600, 300]], [[-200, 200, 300], [200, 600, 300], [-200, 600, 300]]];
+        let side = [[[-200, 200, 0], [200, 200, 0], [200, 200, 300]], [[-200, 200, 0], [200, 200, 300], [-200, 200, 300]]];
+        let shape: crate::engine::movers::Shape = top.into_iter().chain(side).collect();
+        let run = |start: [i32; 3], name: &str, flags, input| {
+            let mut frame = FrameState::new(world_with_floor(0, 0));
+            assert!(frame.place_player(start), "the player is bound");
+            frame.queue_spawn(name, [0; 3]);
+            frame.furnish_touch(super::Touch { shape: shape.clone(), ..Default::default() });
+            frame.cast_spawn(0, flags, super::Manner::default());
+            tick(&mut frame, 0);
+            frame.queue_input(InputEvent::press(input));
+            for index in 1..90 {
+                tick(&mut frame, index);
+            }
+            frame.player_position().expect("the player is bound")
+        };
+        assert_eq!(run([0, 400, 500], "bellow", 0, InputButton::Shift)[2], 300, "on it");
+        assert_eq!(run([0, 400, 500], "bellow", crate::engine::cast::HIDDEN, InputButton::Shift)[2], 0, "it is hidden");
+        assert_eq!(run([0, 400, 500], "sudoor", 0, InputButton::Shift)[2], 0, "a door has its own way");
     }
 
     #[test]

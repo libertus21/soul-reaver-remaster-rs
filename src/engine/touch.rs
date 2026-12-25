@@ -1,10 +1,14 @@
 //! What Raziel's blows touch, and what a script breaks (`docs/notes/struck-things.md`).
 
+use std::path::Path;
+use std::sync::Arc;
+
 use crate::engine::live::LiveId;
 use crate::engine::movers::Shape;
 use crate::engine::shatter::Splinters;
 use crate::object;
 use crate::pose;
+use crate::sra::{PlaybackLoop, SraAnimation};
 
 /// How an object can be touched and broken.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,11 +17,79 @@ pub struct Touch {
     pub spheres: Vec<([i32; 3], i32)>,
     /// What it is solid with.
     pub shape: Shape,
+    /// The same along each of its clips, when it has clips.
+    pub moves: Arc<[MovingShape]>,
+    /// It stands there for Raziel, as it was last put: place, turn and clip time.
+    pub stands: Option<Standing>,
+    /// Who stands on it goes with the bone under his feet.
+    pub takes_along: bool,
     pub splinters: Option<Splinters>,
     /// It goes to pieces even when a script only takes it away.
     pub fragile: bool,
     /// The glyph of fire burns it: an egg.
     pub burns: bool,
+}
+
+/// Where a fixed object stands, how it is turned, and the time in its clip.
+pub type Standing = ([i32; 3], [i16; 3], Option<(usize, u64)>);
+
+/// What an object is solid with along one of its clips: a shape for each key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingShape {
+    keys: Vec<Shape>,
+    /// The time units from one key to the next.
+    units: u64,
+}
+
+impl MovingShape {
+    /// The time a clip that has run so long is at.
+    pub fn time(&self, ran: u64, looping: bool) -> u64 {
+        let keys = self.keys.len() as u64;
+        if looping { ran % (keys * self.units) } else { ran.min((keys - 1) * self.units) }
+    }
+
+    /// Its shape at that time, between two keys as its picture is.
+    pub fn at(&self, time: u64) -> Shape {
+        let (key, part) = ((time / self.units) as usize, (time % self.units) as i64);
+        let (here, next) = (&self.keys[key % self.keys.len()], &self.keys[(key + 1) % self.keys.len()]);
+        if part == 0 {
+            return here.clone();
+        }
+        let between = |a: i32, b: i32| a + (i64::from(b - a) * part / self.units as i64) as i32;
+        let faces = here.iter().zip(next.iter());
+        faces.map(|(a, b)| [0, 1, 2].map(|corner| [0, 1, 2].map(|axis| between(a[corner][axis], b[corner][axis])))).collect()
+    }
+}
+
+/// Header flag of an object that takes along who stands on it.
+const TAKES_ALONG: u32 = 0x400;
+
+impl Touch {
+    /// Its shape at that time of a clip, or at rest.
+    pub fn shape_at(&self, time: Option<(usize, u64)>) -> Shape {
+        time.map_or_else(|| self.shape.clone(), |(clip, time)| self.moves[clip].at(time))
+    }
+}
+
+/// The most keys that are read of a clip.
+const MOST_KEYS: usize = 1024;
+
+/// The solid shape of the container `bytes` along the clips of its own `.SRA`.
+pub fn moving_shape(dat: &Path, bytes: &[u8], model: &object::ObjectModel) -> Vec<MovingShape> {
+    let file = dat.with_file_name("OBJECT").join(format!("{}.SRA", model.name.to_uppercase()));
+    let read = std::fs::read(&file).ok().and_then(|sra| SraAnimation::load_beside(&file, sra, model.bones.len()).ok());
+    let Some(animation) = read.map(|animation| animation.with_rest(model)) else { return Vec::new() };
+    (0..animation.clip_count())
+        .map_while(|clip| {
+            let units = u64::try_from(animation.divisor_of(clip).ok()?).ok().filter(|&units| units > 0)?;
+            let count = animation.frame_count_of(clip).ok().filter(|count| (1..=MOST_KEYS).contains(count))?;
+            let shape = |key: usize| {
+                let poses = animation.poses_at_time(clip, key as u64 * units, PlaybackLoop::Once).ok()?;
+                Some(Shape::from(object::posed_solid_triangles(bytes, &poses)))
+            };
+            Some(MovingShape { keys: (0..count).map(shape).collect::<Option<_>>()?, units })
+        })
+        .collect()
 }
 
 /// What was struck.
@@ -47,7 +119,7 @@ impl Touch {
             Some(([0, 1, 2].map(|axis| bone[axis] + sphere.centre[axis]), sphere.radius))
         });
         let splinters = object::object_view(bytes).and_then(|(data, _)| splinters(data));
-        Self { spheres: spheres.collect(), shape: object::solid_triangles(bytes).into(), splinters, fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
+        Self { moves: Arc::new([]), stands: None, takes_along: object::header_flags(bytes) & TAKES_ALONG != 0, spheres: spheres.collect(), shape: object::solid_triangles(bytes).into(), splinters, fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
     }
 
     /// Whether one of `hands` touches it where it is.
@@ -110,5 +182,13 @@ mod tests {
         assert_eq!(splinters(&data), None);
         data[0x1C] = 0;
         assert_eq!(splinters(&data), None);
+    }
+    #[test]
+    fn a_shape_along_a_clip_is_between_its_keys_and_comes_round() {
+        let key = |z: i32| Shape::from(vec![[[0, 0, z], [100, 0, z], [0, 100, z]]]);
+        let moves = MovingShape { keys: vec![key(0), key(100)], units: 100 };
+        let height = |ran, looping| moves.at(moves.time(ran, looping))[0][0][2];
+        assert_eq!([0, 50, 100, 150, 200].map(|ran| height(ran, true)), [0, 50, 100, 50, 0]);
+        assert_eq!([0, 50, 100, 150, 900].map(|ran| height(ran, false)), [0, 50, 100, 100, 100]);
     }
 }

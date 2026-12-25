@@ -82,11 +82,19 @@ With the steam on, the bellows of `htorm1` blow three columns of air
 ([player-physics](player-physics.md) §5h). Gliding from one to the next takes him from the floor
 (-2878) to the platform at -318, in one go.
 
-**The way back is not done yet:**
+**The way back** from that platform, played in pieces:
 
-- The platform has a hole where the `bellow` is, a solid object that moves with its clip.
-  The engine does not make such objects solid yet, so he falls through. From there the
-  ramp to the upper door, to `pisairb1`, `pisaira1` and the upper floor of `piston1`, has to be
-  reached; how was not found out.
-- From `htorm1` he walks into the closed gate at the doorway of `htotun1`, which belongs to
-  that unit, and stays in it.
+| Part | How |
+|---|---|
+| the `bellow` | it fills the hole of the platform, 358 higher: a jump. With the steam on its paddle goes up and down with its clip and takes him along, from 654 to 1689 |
+| to the ramp | from the paddle a high jump and a glide east, to 1798 |
+| to the upper door | up the ramp to 2228, a high jump over the gap to 2995, up to 4161 |
+| `pisairb1` | walking, opening its door |
+| `pisaira1` | off the upper floor on its open side, to 2240 |
+| `piston1` | off its upper floor, down to 22 |
+
+By the doorway of `htotun1` the gate stops him from both sides and he opens it from both
+([unit-doorways](unit-doorways.md), "Walls and doors of the next unit").
+
+Not played yet: from `piston1` up through `litein1` (a climb from 550 to 8330) to `litrndb1`,
+`litrnda1` and `intvaly1`.

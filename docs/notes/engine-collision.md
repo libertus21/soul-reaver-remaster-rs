@@ -275,5 +275,5 @@ Synthetic only; no game file is read by the suite.
   model a crouch or a squeeze.
 - A face up to 60 degrees from horizontal is ground and a steeper one is a
   barrier; on ground over 45 degrees the player slides.
-- The floors of the next unit hold him (`player-physics.md` §5g), but its walls do not stop
-  him, and monsters use only the floors of their own unit.
+- The floors of the next unit hold him (`player-physics.md` §5g) and its walls stop him
+  (`unit-doorways.md`), but monsters use only the terrain of their own unit.
