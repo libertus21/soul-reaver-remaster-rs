@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn a_text_names_the_keys_that_were_chosen() {
         let mut file = "x\r\n".repeat(FIRST_LINE);
-        file.push_str("one @ACT6 two\r\n@ACT9 + @ACT4|three\r\nwith @ACTA\r\n");
+        file.push_str("one @ACT6 two\r\n@ACT9 + @ACT4|three\r\nwith @ACT8\r\n");
         let advice = Advice::parse(&file);
         let keys = Keys::default();
         assert_eq!(advice.text(0, &keys).as_deref(), Some("one [E] two"));

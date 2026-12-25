@@ -36,11 +36,13 @@ pub enum InputButton {
     Sneak = 10,
     /// Opens and closes the ring of the glyphs.
     Glyphs = 11,
+    /// Held, he looks around by hand.
+    Look = 12,
 }
 
 impl InputButton {
     /// Number of buttons in [`InputButton::ALL`].
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
 
     /// Every button in stable code order.
     pub const ALL: [Self; Self::COUNT] = [
@@ -56,6 +58,7 @@ impl InputButton {
         Self::Throw,
         Self::Sneak,
         Self::Glyphs,
+        Self::Look,
     ];
 
     /// Stable bit for this button.
@@ -275,7 +278,7 @@ mod tests {
             assert_eq!(button.code() as usize, code);
             assert_eq!(button.bit(), 1 << code);
         }
-        assert_eq!(InputButton::COUNT, 12);
+        assert_eq!(InputButton::COUNT, 13);
     }
 
     #[test]

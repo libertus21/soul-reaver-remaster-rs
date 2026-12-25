@@ -415,6 +415,8 @@ pub struct TossMoves {
     pub leave_blend: u8,
     /// Its speed, per 1/30 s frame.
     pub speed: i64,
+    /// How far he can aim it by hand: down and up, right and left.
+    pub reach: [[i64; 2]; 2],
     /// Bone 49, or the one of the Soul Reaver, at that time: its rotation (`0x1000` = 1) and its place.
     pub hand: [[i32; 4]; 3],
 }
@@ -424,6 +426,8 @@ fn toss(data: &[u8], block: usize, (class, bone): (usize, usize), model: &Object
     let record = u32_at(data, table + 4 * (class - 1)).filter(|&record| record != 0)?;
     let record = data.get(record..record + 0x1A)?;
     let gait = |clip: u8, blend: u8| Gait::of([usize::from(clip); 3], blend, animation);
+    let half = |at: usize| i16::from_le_bytes([record[at], record[at + 1]]);
+    let turned = |at: usize| (i64::from(half(at)) + 0x800 & 0xfff) - 0x800;
     let throw = gait(record[6], record[7])?;
     let release = i64::from(record[8]) * 100;
     let key = usize::try_from(release / throw.motion.key_time.max(1)).ok()?;
@@ -438,7 +442,8 @@ fn toss(data: &[u8], block: usize, (class, bone): (usize, usize), model: &Object
         throw,
         release,
         leave_blend: record[9],
-        speed: i64::from(i16::from_le_bytes([record[0x18], record[0x19]])),
+        speed: i64::from(half(0x18)),
+        reach: [[turned(0x12), turned(0x10)], [turned(0x16), turned(0x14)]],
         hand: rows(world.get(bone)?),
     })
 }

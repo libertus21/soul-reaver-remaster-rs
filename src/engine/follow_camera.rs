@@ -179,6 +179,11 @@ impl FollowCamera {
         (self.still, self.ahead, self.ran) = (-PATIENCE, 0, 0);
     }
 
+    /// From where it is, it turns behind him.
+    pub fn go_behind(&mut self, facing: i64) {
+        self.wanted = facing & 0xfff;
+    }
+
     pub fn tick(&mut self, who: Followed, walls: &CollisionMesh) {
         self.water(who.swimming);
         let target = focus_of(who);

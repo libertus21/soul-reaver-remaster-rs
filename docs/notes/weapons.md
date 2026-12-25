@@ -173,7 +173,8 @@ one for each class (index class − 1; index 6 is a held monster's):
 
 **The target.** The nearest monster farther than 640, at most `0x2AA` to each
 side and up or down. The weapon flies straight at its bone 1. Without a target
-it flies level, the way he faces. After 150 frames it is gone.
+it flies level, the way he faces. While he [looks around by hand](look.md) it
+flies where he looks instead. After 150 frames it is gone.
 
 **What it meets:**
 
@@ -388,11 +389,13 @@ Picking up was checked in `skinnr4` with the script
   leaves with its foot at his hand (INFERRED).
 - When his hand is beyond a wall as he throws, the weapon drops at his feet
   (INFERRED; the original pushes it back out of the wall).
+- When the end of it that does not strike is already beyond the wall that it hits, it
+  falls on this side (INFERRED).
+- A falling weapon slides down walls that lean, as he does (INFERRED).
 - Bosses are never finished by a staff (INFERRED).
 - The soul of a human killed by a throw comes out, and its body fades and drops
   the weapon (INFERRED).
-- He does not look at the target while he aims, and the first-person throw is
-  missing.
+- He does not look at the target while he aims.
 - `walbose`, the egg of the boss of `cathy55`, also burns and lights in
   `walfire`. The boss that makes them is not reproduced.
 - Command `0x15` is not read.

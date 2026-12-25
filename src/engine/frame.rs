@@ -125,6 +125,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 mod near;
+pub mod look;
 mod powers;
 pub mod beyond;
 pub mod strays;
@@ -785,6 +786,7 @@ pub struct FrameState {
     skewers: BTreeMap<LiveId, LiveId>,
     /// He aims or throws his weapon, and the weapons in the air.
     player_toss: Option<crate::engine::weapons::Toss>,
+    player_look: Option<look::Look>,
     missiles: BTreeMap<LiveId, crate::engine::weapons::Missile>,
     /// The force bolt he is about to throw, by its age, and those in the air.
     player_force: Option<u32>,
@@ -972,6 +974,7 @@ impl FrameState {
             player_stab: None,
             skewers: BTreeMap::new(),
             player_toss: None,
+            player_look: None,
             missiles: BTreeMap::new(),
             player_force: None,
             ring: None,
@@ -1116,7 +1119,7 @@ impl FrameState {
 
     /// What the camera that follows the player shows.
     pub fn follow_view(&self) -> Option<SceneView> {
-        self.camera.as_ref().map(FollowCamera::view)
+        self.look_view().or_else(|| self.camera.as_ref().map(FollowCamera::view))
     }
 
     /// The player turns that camera.
@@ -1150,8 +1153,13 @@ impl FrameState {
     fn tick_camera(&mut self) {
         let Some(who) = self.meet_camera() else { return };
         let Some(mut camera) = self.camera.take() else { return };
+        let looks = self.tick_look_camera();
         match self.scene_camera() {
             Some(view) => camera.lend(view, who),
+            None if looks => {
+                camera.lend(self.look_view().unwrap_or_default(), who);
+                camera.go_behind(who.facing);
+            }
             None => camera.tick(who, self.world.camera_walls()),
         }
         self.camera = Some(camera);
@@ -1234,7 +1242,7 @@ impl FrameState {
         self.player_devour = None;
         self.player_grip = None;
         (self.player_held, self.player_lift, self.player_stab) = (None, None, None);
-        (self.player_toss, self.player_force) = (None, None);
+        (self.player_toss, self.player_force, self.player_look) = (None, None, None);
         (self.ring, self.player_rite, self.wave) = (None, None, None);
         // The abilities are the game's; a loose unit plays with the fixed set.
         if self.world.level.source.file.is_some() {
@@ -1329,6 +1337,9 @@ impl FrameState {
             player.position = std::array::from_fn(|axis| player.position[axis] + shift[axis]);
             if let Some(camera) = &mut self.camera {
                 camera.shift(shift);
+            }
+            if let Some(look) = &mut self.player_look {
+                look.shift(shift);
             }
             if let (Some(_), Some(before)) = (self.player_hold, self.player_before) {
                 // With a block he stands on the floor: that of the unit he
@@ -3251,7 +3262,8 @@ impl FrameState {
                     self.player_force = None;
                     return true;
                 }
-                let [right, forward] = self.current_input.stick();
+                // While he looks around by hand he stands as he is (INFERRED).
+                let [right, forward] = if self.player_look.is_some() { [0; 2] } else { self.current_input.stick() };
                 if (right != 0 || forward != 0)
                     && let Some(angle) = self.aim([right, forward])
                 {
@@ -3340,14 +3352,20 @@ impl FrameState {
             // What his hand is already beyond is the first thing it meets.
             let blocked = self.world.collision.line_face([feet[0], feet[1], at[UP]], at).is_some();
             let start = if blocked { [feet[0], feet[1], at[UP]] } else { at };
-            let missile = Missile::thrown(start, facing, self.throw_target(), moves.speed);
+            let missile = match self.look_way() {
+                Some(way) => Missile::aimed(way, moves.speed),
+                None => Missile::thrown(start, facing, self.throw_target(), moves.speed),
+            };
             self.bolts_thrown += 1;
             self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, number: self.bolts_thrown, over: None });
             return;
         }
         let Some(held) = self.player_held.take() else { return };
         let facing = self.player_facing.unwrap_or(1024);
-        let target = self.throw_target();
+        let missile = |frame: &Self, at| match frame.look_way() {
+            Some(way) => Missile::aimed(way, moves.speed),
+            None => Missile::thrown(at, facing, frame.throw_target(), moves.speed),
+        };
         let grip = self.weapons.get(&held).map_or([0; 3], |weapon| weapon.grip);
         let (hand, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand_matrix(&moves.hand), [0; 3]);
         let (whole, rotation) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand_matrix(&moves.hand), grip);
@@ -3367,7 +3385,8 @@ impl FrameState {
             self.shatter(held);
             return;
         }
-        self.missiles.insert(held, if free { Missile::thrown(at, facing, target, moves.speed) } else { Missile::dropped() });
+        let missile = if free { missile(self, at) } else { Missile::dropped() };
+        self.missiles.insert(held, missile);
     }
 
     /// The weapons in the air: one that meets a monster or a wall stays in
@@ -3504,8 +3523,12 @@ impl FrameState {
     fn drop_missile(&mut self, id: LiveId, travel: [i32; 3]) {
         let Ok(object) = self.live.get_mut(id) else { return };
         let at = object.position;
-        let to = at[UP] + travel[UP];
-        match self.world.collision.ground_height(at[0], at[1], at[UP]).filter(|&floor| floor >= to) {
+        // It slides down a wall that leans, as he does: behind it is no floor.
+        let through = [at[0], at[1], at[UP] + travel[UP]];
+        let (to, stands) = self.world.collision.slid_off(at, through).unwrap_or((through, false));
+        let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).filter(|&floor| floor >= to[UP]);
+        object.position = to;
+        match floor.or(stands.then_some(to[UP])) {
             Some(floor) => {
                 object.position[UP] = floor;
                 // It comes to lie the way it pointed.
@@ -3517,7 +3540,7 @@ impl FrameState {
                 self.missiles.remove(&id);
                 self.happens(id, Happening::Hit);
             }
-            None => object.position[UP] = to,
+            None => {}
         }
     }
 
@@ -3532,8 +3555,14 @@ impl FrameState {
         let length = travel.iter().map(|&part| f64::from(part).powi(2)).sum::<f64>().sqrt().max(1.0);
         let reach = travel.map(|part| (f64::from(part) / length * f64::from(radius)) as i32);
         let mut at = start;
-        let mut met = false;
-        for part in 1..=PARTS {
+        // He may stand so near a wall that the end that flies first is in it.
+        let ahead = turned_point([0; 3], rotation, centre);
+        let mut met = (0..3).map(|axis| i64::from(ahead[axis]) * i64::from(travel[axis])).sum::<i64>() > 0
+            && !self.world.collision.line_clear(at, turned_point(at, rotation, centre));
+        if met {
+            self.missiles.insert(id, Missile::dropped());
+        }
+        for part in if met { 1..=0 } else { 1..=PARTS } {
             let next = [0, 1, 2].map(|axis| start[axis] + travel[axis] * part / PARTS);
             let (here, there) = (turned_point(at, rotation, centre), turned_point(next, rotation, centre));
             let edge = [0, 1, 2].map(|axis| there[axis] + reach[axis]);
@@ -3544,6 +3573,11 @@ impl FrameState {
                     self.missiles.remove(&id);
                 } else {
                     self.missiles.insert(id, Missile::dropped());
+                    // Its other end may be beyond the wall already: it falls on this
+                    // side, or it would fall out of the level.
+                    if !self.world.collision.line_clear(here, at) {
+                        at = here;
+                    }
                 }
                 met = true;
                 break;
@@ -5109,7 +5143,8 @@ impl FrameState {
             self.carry_weapon();
             return;
         }
-        if self.tick_rite() || self.tick_stab() || self.tick_toss() || self.tick_devour() || self.tick_grip() {
+        self.tick_look();
+        if self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() {
             self.player_moving = false;
             return;
         }
@@ -8773,7 +8808,7 @@ pub(crate) mod tests {
         let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 11] };
         let gait = |clip: usize, blend: u8| crate::player_moves::Gait { clips: [clip; 3], blend, looping: false, motion: motion.clone() };
         let hand = [[0x1000, 0, 0, 0], [0, 0, -0x1000, -200], [0, 0x1000, 0, 300]];
-        crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, hand }
+        crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, reach: [[-0x200, 0x200], [-0x300, 0x300]], hand }
     }
 
     fn throw_at(quads: &[(i32, i32, i32, i32, i32)], set: impl FnOnce(&mut crate::engine::monster::MonsterBrain)) -> (FrameState, LiveId, LiveId) {
@@ -8833,6 +8868,44 @@ pub(crate) mod tests {
         assert_eq!(bolt(5000, crate::engine::force::FORCE), (square, true, true));
         assert_eq!(bolt(5000, 0), (0, false, false), "without the ability he throws nothing");
         assert_eq!(bolt(1900, crate::engine::force::FORCE), (0, true, true), "no floor to go to");
+    }
+
+    #[test]
+    fn what_he_throws_goes_where_he_looks() {
+        let (mut frame, _) = with_block(1500, 5000);
+        frame.player_abilities = crate::engine::force::FORCE;
+        frame.set_player_moves(super::PlayerMoves { force: Some(toss_moves()), ..Default::default() });
+        frame.player_facing = Some(1024);
+        frame.follow_player(2250, 57);
+        run(&mut frame, 1, 20);
+        let feet = frame.player_position().expect("player");
+        frame.queue_input(InputEvent::press(InputButton::Look));
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        run(&mut frame, 21, 60);
+        assert_eq!((frame.player_position(), frame.player_facing), (Some(feet), Some(1024)), "he stands still");
+        frame.turn_look(2000, 2000);
+        assert_eq!(frame.look().map(|look| (look.left, look.up)), Some((0x400, 0x200)), "only so far");
+        frame.queue_input(InputEvent::press(InputButton::Throw));
+        run(&mut frame, 81, 60);
+        assert_eq!(frame.look().map(|look| look.left), Some(0x300), "and less with something to throw");
+        frame.turn_look(-0x300, 0);
+        run(&mut frame, 141, 60);
+        let view = frame.follow_view().expect("a view");
+        let [_, y, z] = [0, 1, 2].map(|axis| view.target[axis] - view.eye[axis]);
+        assert!(y > 500.0 && (z - y).abs() < 20.0, "half way up: {view:?}");
+        // Up and back it would be 460 away, but the floor comes first.
+        assert!((view.eye[1] - feet[1] as f32 + 428.0).abs() < 5.0, "it stands behind his shoulder: {view:?}");
+        frame.queue_input(InputEvent::release(InputButton::Throw));
+        run(&mut frame, 201, 12);
+        let from = frame.bolts()[0].at;
+        run(&mut frame, 213, 10);
+        let to = frame.bolts()[0].at;
+        let [x, y, z] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        assert!(x.abs() < 5 && y > 1000 && (y - z).abs() < 5, "{from:?} {to:?}");
+        run(&mut frame, 223, 60);
+        frame.queue_input(InputEvent::release(InputButton::Look));
+        run(&mut frame, 283, 60);
+        assert!(frame.look().is_none() && frame.player_position() != Some(feet), "he walks again");
     }
 
     #[test]
@@ -8977,6 +9050,36 @@ pub(crate) mod tests {
             tick(&mut frame, index);
         }
         assert!(frame.wrecks().is_empty(), "its pieces last 40 frames");
+    }
+
+    #[test]
+    fn a_weapon_that_hits_a_wall_falls_on_this_side_of_it() {
+        let (mut frame, thing, _) = throw_at(&[(0, -5000, 5000, -5000, 5000)], |brain| brain.setup.spectral = true);
+        // The floor ends at the wall. Its sphere comes behind the rest of it.
+        let vertices = [[-5000, -5000, 0], [5000, -5000, 0], [5000, 3000, 0], [-5000, 3000, 0], [5000, 3000, 5000], [-5000, 3000, 5000]];
+        frame.world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]]);
+        let weapon = frame.weapons.get_mut(&thing).expect("weapon");
+        weapon.kind = 1;
+        (weapon.edges[0].centre, weapon.edges[0].radius) = ([0, -150, 0], 20);
+        frame.live.get_mut(thing).expect("live").rotation = [0; 3];
+        run(&mut frame, 31, 200);
+        let at = frame.live.get(thing).expect("live").position;
+        assert!(frame.missiles.is_empty() && at[2] == 0 && (2700..3000).contains(&at[1]), "{at:?}");
+    }
+
+    #[test]
+    fn a_weapon_that_falls_by_a_leaning_wall_slides_down_to_its_foot() {
+        let (mut frame, thing, _) = throw_at(&[(0, -5000, 5000, -5000, 5000)], |brain| brain.setup.spectral = true);
+        // The floor ends at the foot of the wall, which leans away from him.
+        let vertices = [[-5000, -5000, 0], [5000, -5000, 0], [5000, 2000, 0], [-5000, 2000, 0], [5000, 2400, 2000], [-5000, 2400, 2000]];
+        frame.world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]]);
+        // It has left his hand by then.
+        run(&mut frame, 31, 60);
+        frame.live.get_mut(thing).expect("live").position = [0, 2200, 1500];
+        frame.missiles.insert(thing, crate::engine::weapons::Missile::dropped());
+        run(&mut frame, 91, 200);
+        let at = frame.live.get(thing).expect("live").position;
+        assert!(frame.missiles.is_empty() && at[2] == 0 && (1900..=2000).contains(&at[1]), "{at:?}");
     }
 
     #[test]

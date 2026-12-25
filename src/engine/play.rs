@@ -136,6 +136,8 @@ pub struct ScriptStep {
     pub buttons: Vec<InputButton>,
     /// Where he is steered to, whatever the camera does.
     pub toward: Option<Goal>,
+    /// How he turns his look each tick, to the left and up.
+    pub look: [i64; 2],
     pub ticks: u32,
 }
 
@@ -159,6 +161,7 @@ impl InputScript {
     /// Parse `button:ticks[,button:ticks...]`. Buttons held together are joined
     /// with a `+`, as in `forward+jump:20`. A place `x/y` of the level among them
     /// steers him there, `enemy` to the nearest monster, and `wait` is no button.
+    /// While `look` is held, `up`, `down`, `lookleft` and `lookright` turn it.
     ///
     /// Buttons are `forward`, `back`, `left`, `right`, `jump`, `action` and `shift`.
     /// Every step must carry a positive tick count and the total must stay
@@ -168,12 +171,14 @@ impl InputScript {
         let mut total = 0u64;
         for part in spec.split(',') {
             let (raw_button, raw_ticks) = part.split_once(':')?;
-            let (mut buttons, mut toward) = (Vec::new(), None);
+            let (mut buttons, mut toward, mut look) = (Vec::new(), None, [0; 2]);
             for raw in raw_button.split('+').map(str::trim) {
                 if let Some((x, y)) = raw.split_once('/') {
                     toward = Some(Goal::Place([x.parse().ok()?, y.parse().ok()?]));
                 } else if raw == "enemy" {
                     toward = Some(Goal::Enemy);
+                } else if let Some((axis, turn)) = parse_script_look(raw) {
+                    look[axis] += turn;
                 } else if raw != "wait" {
                     buttons.push(parse_script_button(raw)?);
                 }
@@ -186,7 +191,7 @@ impl InputScript {
             if total > MAX_SCRIPT_TOTAL_TICKS {
                 return None;
             }
-            steps.push(ScriptStep { buttons, toward, ticks });
+            steps.push(ScriptStep { buttons, toward, look, ticks });
         }
         (!steps.is_empty()).then_some(Self { steps })
     }
@@ -230,6 +235,19 @@ impl InputScript {
     }
 }
 
+/// How much a script turns his look in a tick.
+const SCRIPT_LOOK: i64 = 8;
+
+fn parse_script_look(raw: &str) -> Option<(usize, i64)> {
+    match raw {
+        "lookleft" => Some((0, SCRIPT_LOOK)),
+        "lookright" => Some((0, -SCRIPT_LOOK)),
+        "up" => Some((1, SCRIPT_LOOK)),
+        "down" => Some((1, -SCRIPT_LOOK)),
+        _ => None,
+    }
+}
+
 fn parse_script_button(raw: &str) -> Option<InputButton> {
     match raw.to_ascii_lowercase().as_str() {
         "forward" => Some(InputButton::Forward),
@@ -244,6 +262,7 @@ fn parse_script_button(raw: &str) -> Option<InputButton> {
         "throw" => Some(InputButton::Throw),
         "sneak" => Some(InputButton::Sneak),
         "glyphs" => Some(InputButton::Glyphs),
+        "look" => Some(InputButton::Look),
         _ => None,
     }
 }
@@ -2780,6 +2799,9 @@ fn apply_script_tick(frame: &mut FrameState, script: &InputScript, tick: u64) {
     for event in script.events_at(tick) {
         frame.queue_input(event);
     }
+    if let Some((_, step, _)) = script.step_at(tick) {
+        frame.turn_look(step.look[0], step.look[1]);
+    }
     let toward = script.step_at(tick).and_then(|(_, step, _)| step.toward);
     let place = toward.and_then(|goal| match goal {
         Goal::Place(place) => Some(place),
@@ -3303,6 +3325,8 @@ fn player_movement_yaw(facing: i16) -> f32 {
 
 /// Mouse sensitivity of the player camera, in angle units per pixel.
 const PLAYER_ORBIT_SENSITIVITY: f64 = 3.9;
+/// The same while he looks around by hand, across and up.
+const PLAYER_LOOK_SENSITIVITY: [f64; 2] = [4.0 / 3.0, 1.0];
 
 /// Distance and tilt of the player camera: the original's, unless
 /// `--cam-distance` and `--cam-height` ask for another place.
@@ -4526,6 +4550,12 @@ impl PlayApp {
         {
             self.head.turn(self.frame.gaze(), self.frame.ticks(), at, pose.yaw_binary, neck, &bones, slots);
         }
+        let (Some(look), Some(slots)) = (self.frame.look(), &mut pose.animation) else { return };
+        for &(bone, share) in gaze::bends(self.frame.aims()) {
+            if let Some((bones, parent)) = self.assets.bones_of(&body.name, slots, bone) {
+                gaze::bend(&bones, [parent, bone], [look.left as f32 * share, look.up as f32 * share], slots);
+            }
+        }
     }
 
     /// Resolve per-actor animation once, after the first tick realized the
@@ -4949,7 +4979,8 @@ impl PlayApp {
         if self.frame.player_held() {
             return;
         }
-        let turn = pad::camera_turn(state.right, self.settings.sensitivity);
+        let looks = self.frame.look().is_some();
+        let turn = if looks { pad::look_turn(state.right, self.settings.sensitivity) } else { pad::camera_turn(state.right, self.settings.sensitivity) };
         let back = [!self.settings.invert_across, self.settings.invert_up];
         let whole = [0, 1].map(|axis| {
             let turned = turn[axis] * seconds * 30.0;
@@ -4959,7 +4990,16 @@ impl PlayApp {
             whole as i32
         });
         if whole != [0; 2] {
-            self.frame.turn_camera(i64::from(whole[0]), whole[1]);
+            self.turn_view(i64::from(whole[0]), whole[1]);
+        }
+    }
+
+    /// The player turns his look, or the camera behind him. `tilt` goes down.
+    fn turn_view(&mut self, yaw: i64, tilt: i32) {
+        if self.frame.look().is_some() {
+            self.frame.turn_look(yaw, -i64::from(tilt));
+        } else {
+            self.frame.turn_camera(yaw, tilt);
         }
     }
 
@@ -5372,10 +5412,11 @@ impl ApplicationHandler for PlayApp {
         if self.title_menu.is_some() || self.inspect.is_some() || !self.plays() || self.frame.player_held() {
             return;
         }
-        let speed = PLAYER_ORBIT_SENSITIVITY * f64::from(self.settings.sensitivity) / 5.0;
-        let turned = |pixels: f64, back: bool| ((if back { -pixels } else { pixels }) * speed).round();
-        let (across, up) = (turned(-dx, self.settings.invert_across), turned(dy, self.settings.invert_up));
-        self.frame.turn_camera(across as i64, up as i32);
+        let turning = if self.frame.look().is_some() { PLAYER_LOOK_SENSITIVITY } else { [PLAYER_ORBIT_SENSITIVITY; 2] };
+        let speed = turning.map(|speed| speed * f64::from(self.settings.sensitivity) / 5.0);
+        let turned = |pixels: f64, back: bool, speed: f64| ((if back { -pixels } else { pixels }) * speed).round();
+        let (across, up) = (turned(-dx, self.settings.invert_across, speed[0]), turned(dy, self.settings.invert_up, speed[1]));
+        self.turn_view(across as i64, up as i32);
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

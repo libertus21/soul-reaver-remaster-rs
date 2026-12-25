@@ -207,8 +207,6 @@ block stone10 0 to 7505 -2420 -975 turn -1024
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
 - The whole way from `fire6` to the brazier was not walked in one go.
-- The mallet cannot yet be brought up to the window of `soundg3`. He has to throw it up, and
-  in the original he aims up and down in the first-person view; here he only throws level.
-  He cannot take it along in a high jump, because he puts it down when he crouches. Whether
-  a thrown weapon flies on into the next unit is not done either.
+- Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
+  window. But a thrown weapon does not go on into the next unit, `soundg4`, so there it is lost.
 - In `stone11` he was put beside each block: that he can walk to every side was not checked.

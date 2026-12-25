@@ -139,6 +139,6 @@ The pad's item opens the same page for its buttons ([pad](pad.md) §2).
 
 ## 8. What the engine does not have yet
 
-- These items show as not ready: the map, looking around and the page of the shortcuts among the keys.
+- These items show as not ready: the map and the page of the shortcuts among the keys.
 - There is no launcher, so both ways out close the window.
 - The version of the game in the corner, the company logos and the intro film.

@@ -427,6 +427,11 @@ impl Missile {
         Self { velocity: ahead.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, age: 0 }
     }
 
+    /// Thrown the way that he looks.
+    pub fn aimed(way: [f64; 3], speed: i64) -> Self {
+        Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, age: 0 }
+    }
+
     pub fn dropped() -> Self {
         Self { velocity: [0; 3], rest: [0; 3], falls: true, age: 0 }
     }
