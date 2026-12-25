@@ -113,7 +113,7 @@ The scripts read from the levels (`tools/py/event_attributes.py`):
 | Glyph | Level | What opens it |
 |---|---|---|
 | fire | `fire4` | He uses the brazier `babar` with a torch that burns, or with the Soul Reaver on fire ([below](#fire4-step-by-step)) |
-| sound | `soundg5` | He uses `msounda` with a torch that is **out**. Nothing else will do ([Soul Reaver](soul-reaver.md) §3). No level of the `soundg` group has a torch: the nearest is in `cathy69`, nine rooms before |
+| sound | `soundg5` | He strikes `msounda` with the mallet `gong` of `soundg3` ([below](#soundg5-step-by-step)) |
 | stone | `stone11` | Six blocks `stnblk` stand on six places, each also turned the right way. Five start there; the sixth (id 2054) starts in `stone10` and comes through the doorway |
 
 Then a scene leaves the glyph where he can reach it. Taking it gives the power, and a
@@ -134,6 +134,28 @@ Tried in the game, in parts: the crank opens the door and a saved game keeps it 
 fire of `fire6` answers the Soul Reaver; one that burns still burns in the next unit; with it
 the brazier plays its scene (variables 1 and 2 of event 1 are 1); he climbs to the middle,
 takes the glyph and has the ability bit 22 (`0x400000`).
+
+The way in is the timed door of `fire5`. Its crank opens a door 8,100 units away for some
+5 seconds, and its clip holds him for more than half of them: nobody gets there on foot. He
+works the crank, shifts, and the open door stays where it is
+([the other realm stands still](object-paths.md#the-other-realm-stands-still)). He walks
+through, comes back at the portal behind it, and there the door shuts. Tried in the game
+from the crank to the portal.
+
+### `soundg5`, step by step
+
+- `gong` hangs on the back wall of `soundg3`, 528 above the floor, within reach. It is a
+  weapon of the type of a torch, without a light. So a fixture takes it for a torch that is
+  out, which is what `msounda` asks for ([Soul Reaver](soul-reaver.md) §3).
+- The window `sgwindw` between `soundg3` and `soundg4` is terrain group 1. A force bolt breaks
+  it, from one of the alcoves at the height 3254. The script also breaks it when the mallet lies
+  behind it and he does not, so that it is never lost there.
+- The three pillars of `soundg3` come nearer to each other in the spectral realm.
+- He strikes the bell, a scene breaks it, and he walks into the glyph in the middle.
+
+Tried in the game, in parts: he takes the mallet; the bolt breaks the window; with the mallet
+in his hand, put before the window, he climbs in, goes through `soundg4`, strikes the bell and
+takes the glyph, and has the ability bit 20 (`0x100000`).
 
 ### `stone11`, step by step
 
@@ -184,7 +206,9 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
-- The whole way from `fire6` to the brazier was not walked in one go. In `fire5` a crank opens
-  a door 8,100 units away for some 5 seconds. Its clip holds him for more than half of
-  that, and he does not get there on foot. How the original means it was not found.
+- The whole way from `fire6` to the brazier was not walked in one go.
+- The mallet cannot yet be brought up to the window of `soundg3`. He has to throw it up, and
+  in the original he aims up and down in the first-person view; here he only throws level.
+  He cannot take it along in a high jump, because he puts it down when he crouches. Whether
+  a thrown weapon flies on into the next unit is not done either.
 - In `stone11` he was put beside each block: that he can walk to every side was not checked.

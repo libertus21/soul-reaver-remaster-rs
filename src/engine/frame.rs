@@ -4466,9 +4466,17 @@ impl FrameState {
         self.player_hold = Some(Hold { block: id, toward, ticks: 0, path: Some(path), serial, struck: true });
     }
 
-    /// One tick of the objects that move along a path.
+    /// One tick of the objects that move along a path. Those of the other
+    /// realm stand still: a door that is closing stays open for a spectral
+    /// Raziel.
     fn tick_movers(&mut self) {
-        let moved: Vec<LiveId> = self.movers.iter_mut().filter_map(|(&id, mover)| mover.tick(i64::from(TICK_TIME_MULT)).then_some(id)).collect();
+        let plane = self.realm.world_plane();
+        let moved: Vec<LiveId> = self
+            .movers
+            .iter_mut()
+            .filter(|(_, mover)| mover.moves_in(plane))
+            .filter_map(|(&id, mover)| mover.tick(i64::from(TICK_TIME_MULT)).then_some(id))
+            .collect();
         for id in moved {
             self.follow_path(id);
         }
@@ -6324,6 +6332,15 @@ pub(crate) mod tests {
         let carried = run(&mut frame, 40);
         let off = [7, 108, 300].iter().zip(carried).map(|(goal, at)| (goal - at).abs()).max();
         assert!(off <= Some(2), "up with it, and round with it: {carried:?}");
+        let id = *frame.movers.keys().next().unwrap();
+        let (up, material) = (frame.movers[&id].frame(), frame.realm);
+        frame.movers.get_mut(&id).unwrap().obey(PathOrder::GoTo(0, crate::engine::movers::Round::No));
+        frame.realm = super::Realm::settled_spectral();
+        run(&mut frame, 40);
+        assert_eq!(frame.movers[&id].frame(), up, "a spectral Raziel stops it");
+        frame.realm = material;
+        run(&mut frame, 40);
+        assert_eq!(frame.movers[&id].frame(), 0, "and it goes on when he is back");
     }
 
     #[test]

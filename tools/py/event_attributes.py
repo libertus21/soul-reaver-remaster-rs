@@ -59,6 +59,8 @@ class Scripts:
             return kind, self.names.get(self.word(at + 8), 'object %d' % self.word(at + 8))
         if kind in ('Event', 'Signal'):
             return kind, '%s %d' % (kind.lower(), self.half(at + 2))
+        if kind == 'TGroup':
+            return kind, 'group %d' % self.half(at + 2)
         return kind, '%s %d' % (kind.lower(), index)
 
     def run(self, record, table):

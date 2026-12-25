@@ -82,7 +82,12 @@ impl Realm {
     /// The plane the world is settled in, or `None` mid-morph.
     pub fn settled(&self) -> Option<Plane> {
         (self.morph_time == MORPH_DONE)
-            .then_some(if self.morph_type == 0 { Plane::Material } else { Plane::Spectral })
+            .then_some(self.world_plane())
+    }
+
+    /// The plane the world is in: mid-morph still the old one.
+    pub fn world_plane(&self) -> Plane {
+        if self.morph_type == 0 { Plane::Material } else { Plane::Spectral }
     }
 
     /// Ask for the next morph to complete in one step (the original's

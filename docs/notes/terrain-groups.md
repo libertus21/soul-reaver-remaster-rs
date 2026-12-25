@@ -76,7 +76,8 @@ All CONFIRMED in the binary.
 - **With an object.** 68 groups in 28 levels name a `spldum` or `spldus`, an
   object that is not seen and goes along a path ([object paths](object-paths.md)). In each
   frame the group moves as far as it did. These are gates, lifts and pistons made of
-  the level's own faces. They only move; they do not turn.
+  the level's own faces. They only move; they do not turn. Those of a `spldum` stand still
+  while the world is spectral.
 - **By a script**, with `0x2C` to `0x2F`: `skinnr1`, `skinnr14`, `oracle17`, `tower11`
   and `nighta5`. In the last two the water goes with it.
 - Who stands on it goes along: Raziel, the monsters and the blocks. In the original

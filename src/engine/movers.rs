@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
+use crate::engine::realm::Plane;
 use crate::object_path::{FRAME, ObjectPath};
 use crate::pose;
 
@@ -11,6 +12,9 @@ use crate::pose;
 const WAITS: u32 = 0x0100_0800;
 const ENDS: u32 = 0x1000_2000;
 const STOPS: u32 = 0x0100_1000;
+/// It belongs to the spectral realm; it is in both.
+const SPECTRAL: u32 = 8;
+const IN_BOTH: u32 = 0x8_0000;
 /// The path's bits that start it again at its end.
 const STARTS_AGAIN: u8 = 6;
 
@@ -89,6 +93,12 @@ impl Mover {
 
     pub fn playing(&self) -> bool {
         self.playing
+    }
+
+    /// While the world is in the other realm it stands still where it is.
+    pub fn moves_in(&self, plane: Plane) -> bool {
+        let own = if self.header & SPECTRAL != 0 { Plane::Spectral } else { Plane::Material };
+        self.header & IN_BOTH != 0 || plane == own
     }
 
     pub fn backwards(&self) -> bool {
@@ -249,6 +259,14 @@ pub(crate) mod tests {
         assert_eq!(door.place(), ([7, 8, 300], [0, 0, 1536]), "up, and a quarter turn on top of its own");
         door.obey(PathOrder::Play(true));
         assert_eq!((run(&mut door, 40), door.playing()), (0, false));
+    }
+
+    #[test]
+    fn it_moves_in_its_own_realm() {
+        let moves = |header| [Plane::Material, Plane::Spectral].map(|plane| mover(header, 1, &[]).moves_in(plane));
+        assert_eq!(moves(0), [true, false]);
+        assert_eq!(moves(SPECTRAL), [false, true]);
+        assert_eq!(moves(IN_BOTH), [true, true]);
     }
 
     #[test]
