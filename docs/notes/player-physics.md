@@ -311,6 +311,47 @@ it he went through the raised middle of `stone11`. `tower11` has a two-sided
 sheet 161 units over its start and Raziel is lifted onto it; whether the
 original skips such faces is UNKNOWN.
 
+The vertical line is tested in his own unit first. When nothing is there, every
+other loaded unit is tried, except those behind a warp gate. **In the engine:**
+the floors of the units around him, up to 512 units away, hold him where his
+own unit has none (`FrameState::tell_floors_beyond`). Without it he fell through the
+slanted doorway between `litrndb1` and `litein1`, whose floors do not meet.
+
+## 5h. Rising air (CONFIRMED, its end INFERRED)
+
+An `updraft` is a column of air that carries him up while he glides. Its physical
+record is of family 4 with type bit `0x100`, and the model has 13 of them, `0x14` bytes
+each. The placed parameter `0x13` picks one (none: the first).
+
+| Record | Field |
+|---|---|
+| `+0x08` | push, 4 or 8 |
+| `+0x0A` | radius |
+| `+0x0C` | how much of the push weakens toward the side (of `0x1000`); the rest weakens toward the top |
+| `+0x0E` | speed over which it does not push, 100 or 192 per frame |
+| `+0x10` | height over the object |
+
+- It works while he is over the object's origin, inside the radius and under the height, and
+  the scripts have not hidden it.
+- Toward the top the push is `push * (1 - above / height)`, toward the side
+  `push * (1 - away / radius)`; the two are mixed by `+0x0C`.
+- Only the glide state listens to it. Each frame the push becomes a vertical acceleration of
+  its own. It then loses `4 / 0x1000`, rounded down, so it dies in a few frames.
+- In the column his forward speed is `52` with the stick held and `0` without it: he
+  hangs in place, and goes up and down around the top.
+- Out of it, the vertical speed goes to `-24` in 10 frames, and the forward speed to 52 or 0
+  by the stick at that moment. What is left of the push and the rounding of the tenths stay in
+  his speed: he sinks a little slower than before, and out of the low part of a strong column he
+  may hardly sink at all (from the rules as read; not compared with the running original).
+
+Eleven are placed (`tools/py/updrafts.py`): three in `cathy36`, two in `cathy8`, one each in
+`cathy15`, `cathy19`, `cathy33` and `oracle13`, and three in `htorm1`
+([gas-and-steam-rooms](gas-and-steam-rooms.md)).
+
+**In the engine:** `engine::updraft`. A frame is two ticks; the ten frames of the way
+back are counted so too. That the original counts them in frames at 60 pictures a second was
+not checked. Its dust (`dusta`) is an object of its own.
+
 ## 6. Not reproduced / UNKNOWN
 
 - **Ground speed and turning** are now the original's (§5, §5b). The

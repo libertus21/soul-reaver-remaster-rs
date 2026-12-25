@@ -158,6 +158,10 @@ impl Region {
         main.look_beyond(found.flat_map(|(place, found)| found.map(|found| Found { unit: Some(place.name.clone()), ..found })).collect());
         let around: Vec<_> = self.places.iter().filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.grab_ledge_beyond(&around);
+        // What lies behind a warp gate is not beside him.
+        let beside = self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp));
+        let beside: Vec<_> = beside.filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
+        main.tell_floors_beyond(&beside);
         self.pass_blocks(main);
         self.pass_throws(main);
         if let Some(room) = main.gate_target() {

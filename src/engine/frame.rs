@@ -51,7 +51,7 @@ use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::collision::{Body, CollisionMesh, GroundProbe, MAX_STEP_UP_UNITS, PLAYER_PROBE_DOWN};
 use crate::engine::player_physics::{
     AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
-    HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GLIDE_FORWARD, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
+    HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
     RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
     glide_turn_step, ground_forward_per_frame, quarter, step_along, stick_magnitude, turn_step,
 };
@@ -234,6 +234,10 @@ enum Stride {
 /// (`docs/notes/water.md`). The game's own swim data sets it.
 use crate::engine::swim::SWIM_DEPTH;
 
+/// The floors of the units around that are this near are looked at: farther than he
+/// comes before they are told again.
+const FLOOR_REACH: i32 = 512;
+
 /// The stick this far off his facing turns him on the spot first.
 const TURN_ON_THE_SPOT: i64 = 0x200;
 
@@ -299,6 +303,7 @@ use crate::engine::tracker::{ObjectTracker, TrackerError};
 use crate::engine::world::World;
 use crate::player_moves::{FIDGET_BLEND, FIDGET_CLIP, PlayerMoves, TrailRecord, RUNNING, STANDING};
 use crate::pose;
+use crate::engine::updraft::{Lift, Updraft};
 use crate::switch_data::Hazard;
 
 /// The player's authored placed name. The spawn policy binds this record.
@@ -528,6 +533,8 @@ pub struct DeferredSpawn {
     pub fixture: Option<Arc<crate::switch_data::Fixture>>,
     /// What it does to the monsters by it.
     pub hazard: Option<Hazard>,
+    /// The rising air it is.
+    pub updraft: Option<Updraft>,
     pub pickup: Option<Pickup>,
     /// What blows touch of it, and how it breaks.
     pub touch: Option<Touch>,
@@ -756,6 +763,8 @@ pub struct FrameState {
     movers: BTreeMap<LiveId, Mover>,
     solids: BTreeMap<LiveId, CollisionMesh>,
     player_rides: Option<LiveId>,
+    /// The floors of the units around that are near him.
+    floor_beyond: CollisionMesh,
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
@@ -810,6 +819,9 @@ pub struct FrameState {
     fixtures: BTreeMap<LiveId, Arc<crate::switch_data::Fixture>>,
     /// The fires, the sun and the water that kill the monsters by them.
     hazards: BTreeMap<LiveId, Hazard>,
+    /// The rising air of the unit, and what it does to him.
+    updrafts: BTreeMap<LiveId, Updraft>,
+    lift: Lift,
     pickups: BTreeMap<LiveId, Pickup>,
     /// The action press of this tick went to a pick-up.
     action_taken: bool,
@@ -959,6 +971,7 @@ impl FrameState {
             switches: BTreeMap::new(),
             movers: BTreeMap::new(),
             solids: BTreeMap::new(),
+            floor_beyond: CollisionMesh::default(),
             player_rides: None,
             blocks: BTreeMap::new(),
             player_hold: None,
@@ -991,6 +1004,8 @@ impl FrameState {
             bolts: Vec::new(),
             fixtures: BTreeMap::new(),
             hazards: BTreeMap::new(),
+            updrafts: BTreeMap::new(),
+            lift: Lift::default(),
             pickups: BTreeMap::new(),
             action_taken: false,
             climb_plays: 0,
@@ -1298,6 +1313,7 @@ impl FrameState {
         std::mem::swap(&mut self.fixtures, &mut next.fixtures);
         std::mem::swap(&mut self.used_fixtures, &mut next.used_fixtures);
         std::mem::swap(&mut self.hazards, &mut next.hazards);
+        std::mem::swap(&mut self.updrafts, &mut next.updrafts);
         std::mem::swap(&mut self.pickups, &mut next.pickups);
         std::mem::swap(&mut self.skewers, &mut next.skewers);
         std::mem::swap(&mut self.missiles, &mut next.missiles);
@@ -1367,6 +1383,7 @@ impl FrameState {
             }
         }
         (self.player_before, self.crossing) = (None, None);
+        self.floor_beyond = CollisionMesh::default();
         self.player_stood = None;
         self.scene.clear();
         self.scratch = FrameScratch::default();
@@ -1514,6 +1531,7 @@ impl FrameState {
         self.fixtures.clear();
         self.used_fixtures.clear();
         self.hazards.clear();
+        self.updrafts.clear();
         self.pickups.clear();
         self.sense_turns = SenseTurns::default();
         self.sense_turn = None;
@@ -2301,6 +2319,7 @@ impl FrameState {
             weapon: None,
             fixture: None,
             hazard: None,
+            updraft: None,
             pickup: None,
             actor,
             anchor: None,
@@ -2350,6 +2369,7 @@ impl FrameState {
             weapon: None,
             fixture: None,
             hazard: None,
+            updraft: None,
             pickup: None,
             actor,
             anchor: RealmAnchor::new(position, spectral_offset),
@@ -2408,6 +2428,13 @@ impl FrameState {
     pub fn furnish_fixture(&mut self, fixture: Option<Arc<crate::switch_data::Fixture>>, hazard: Option<Hazard>) {
         if let Some(spawn) = self.spawn_queue.last_mut() {
             (spawn.fixture, spawn.hazard) = (fixture, hazard);
+        }
+    }
+
+    /// Make the spawn queued last a column of rising air.
+    pub fn furnish_updraft(&mut self, updraft: Option<Updraft>) {
+        if let Some(spawn) = self.spawn_queue.last_mut() {
+            spawn.updraft = updraft;
         }
     }
 
@@ -3702,6 +3729,7 @@ impl FrameState {
             weapon: None,
             fixture: None,
             hazard: None,
+            updraft: None,
             pickup: None,
             actor: None,
             anchor: None,
@@ -5281,7 +5309,7 @@ impl FrameState {
             Some(PlayerJump::Prepare { .. }) => None,
             Some(PlayerJump::Glide { .. }) => self
                 .player_facing
-                .map(|facing| step_along(GLIDE_FORWARD, facing)),
+                .map(|facing| step_along(self.lift.forward(), facing)),
             Some(PlayerJump::Air { speed, angle, .. }) => {
                 Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
             }
@@ -5364,7 +5392,18 @@ impl FrameState {
             return;
         };
         let gliding = matches!(self.player_jump, Some(PlayerJump::Glide { .. }));
-        let acceleration = if gliding { 0 } else { GRAVITY };
+        let lifted = if self.player_grounded {
+            self.lift = Lift::default();
+            0
+        } else {
+            let columns = self.updrafts.iter().filter(|(id, _)| !self.cast.away(**id));
+            let felt = columns.filter_map(|(&id, column)| {
+                let foot = self.live.get(id).ok()?.position;
+                column.at([0, 1, 2].map(|axis| position[axis] - foot[axis]))
+            });
+            self.lift.tick(felt.last(), gliding, axis_held, self.player_vertical_velocity)
+        };
+        let acceleration = lifted + if gliding { 0 } else { GRAVITY };
         // The jump state has no ground probe; every other state has.
         let jumping = matches!(self.player_jump, Some(PlayerJump::Air { .. }))
             && self.player_vertical_velocity >= FALL_STATE_BELOW;
@@ -5387,6 +5426,14 @@ impl FrameState {
             } else if !on.grounded && !step.grounded && on.vertical < step.vertical {
                 step = on;
             }
+        }
+        // Where his unit has no floor, that of the next one holds him: two floors
+        // need not meet right at the doorway.
+        let mut beyond = false;
+        if !step.grounded && !self.world.is_shaft() && self.floor_beyond.has_ground() {
+            let on = self.floor_beyond.vertical_step_with(position, velocity, acceleration, probe, self.player_body.to);
+            beyond = on.grounded;
+            step = if beyond { on } else { step };
         }
         // What is too steep to stand on carries him down beside it.
         let through = [position[0], position[1], step.vertical];
@@ -5419,7 +5466,7 @@ impl FrameState {
         }
         self.let_go_of_wall &= !self.player_grounded;
         self.grab_wall();
-        self.catch_fall(player);
+        self.catch_fall(player, beyond);
     }
 
     /// He jumps, falls or glides, and did not let go of a wall or ledge since he
@@ -5434,6 +5481,14 @@ impl FrameState {
     pub fn grab_ledge_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
         if self.may_take_hold() && self.player_swim.is_none() {
             self.grab_ledge(around);
+        }
+    }
+
+    /// The floors of the units around that he could come to next.
+    pub fn tell_floors_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
+        self.floor_beyond = CollisionMesh::default();
+        if let Some(at) = self.player_position() {
+            around.iter().for_each(|(mesh, shift)| self.floor_beyond.take_surfaces(mesh, *shift, at, FLOOR_REACH));
         }
     }
 
@@ -5662,10 +5717,13 @@ impl FrameState {
 
     /// Nothing is under the floors of a unit: a fall that leaves it ends where
     /// he last stood.
-    fn catch_fall(&mut self, player: LiveId) {
+    fn catch_fall(&mut self, player: LiveId, beyond: bool) {
         let Ok(object) = self.live.get_mut(player) else { return };
         if self.player_grounded {
-            self.player_stood = Some(object.position);
+            // The edge of the next unit only does while he has not stood on his own.
+            if !beyond || self.player_stood.is_none() {
+                self.player_stood = Some(object.position);
+            }
             return;
         }
         let lost = self.world.collision.lowest().is_some_and(|floor| object.position[UP] < floor - LOST_BELOW);
@@ -5937,6 +5995,7 @@ impl FrameState {
                 self.fixtures.remove(&id);
                 self.used_fixtures.remove(&id);
                 self.hazards.remove(&id);
+                self.updrafts.remove(&id);
                 self.pickups.remove(&id);
                 self.movers.remove(&id);
                 self.blocks.remove(&id);
@@ -5975,6 +6034,9 @@ impl FrameState {
             }
             if let Some(switch) = spawn.switch {
                 self.switches.insert(id, switch);
+            }
+            if let Some(updraft) = spawn.updraft {
+                self.updrafts.insert(id, updraft);
             }
             if let Some(hazard) = spawn.hazard {
                 self.hazards.insert(id, hazard);
@@ -6476,6 +6538,24 @@ pub(crate) mod tests {
         assert_eq!(frame.world().level.name, "under2");
         assert_eq!(frame.ticks(), 1, "the global tick count survives the swap");
         assert_eq!(frame.tracker().ready_slots().count(), 0);
+    }
+
+    #[test]
+    fn the_floor_of_the_next_unit_holds_him_where_his_own_has_none() {
+        // His floor ends at 500; that of the next unit begins there, 60 lower.
+        let next = floor_mesh(&[(100, -500, 500, -500, 500)]);
+        let stands = |around: &[(&CollisionMesh, [i32; 3])]| {
+            let mut frame = FrameState::new(world_with_floor(0, 0));
+            tick(&mut frame, 0);
+            assert!(frame.player_grounded());
+            frame.place_player([0, 560, 0]);
+            frame.tell_floors_beyond(around);
+            tick(&mut frame, 1);
+            (frame.player_grounded(), frame.player_position().expect("a player")[2])
+        };
+        assert!(!stands(&[]).0, "nothing there");
+        assert_eq!(stands(&[(&next, [0, 1000, -160])]), (true, -60));
+        assert!(!stands(&[(&next, [0, 3000, -160])]).0, "too far away");
     }
 
     #[test]
@@ -9517,6 +9597,24 @@ pub(crate) mod tests {
             fell[1],
             "the fall after a glide has no forward speed"
         );
+    }
+
+    #[test]
+    fn rising_air_carries_a_glide_unless_it_is_hidden() {
+        for (flags, rises) in [(0, true), (crate::engine::cast::HIDDEN, false)] {
+            let mut frame = FrameState::new(world_with_floor(0, 0));
+            assert!(frame.place_player([0, 0, 700]), "the player is bound");
+            frame.queue_spawn("updraft", [0, 0, 100]);
+            frame.furnish_updraft(Some(crate::engine::updraft::tests::column()));
+            frame.cast_spawn(0, flags, super::Manner::default());
+            tick(&mut frame, 0);
+            frame.queue_input(InputEvent::press(InputButton::Jump));
+            for index in 1..60 {
+                tick(&mut frame, index);
+            }
+            let at = frame.player_position().expect("the player is bound");
+            assert_eq!(at[2] > 700, rises, "{at:?}");
+        }
     }
 
     #[test]

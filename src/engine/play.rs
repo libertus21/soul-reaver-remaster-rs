@@ -2090,9 +2090,10 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
     use crate::engine::pickups::Pickup;
     use crate::engine::touch::Touch;
     use crate::switch_data::{Fixture, Hazard};
-    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<(u32, Shape, Manner, Option<u16>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>), Touch)>);
+    use crate::engine::updraft::Updraft;
+    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<(u32, Shape, Manner, Option<u16>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Vec<Updraft>), Touch)>);
     let mut resolved: BTreeMap<String, Resolved> = BTreeMap::new();
-    let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>, Option<Switch>, (Option<Mover>, Option<Block>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>)), (usize, u32, Manner), Touch)> =
+    let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>, Option<Switch>, (Option<Mover>, Option<Block>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Option<Updraft>)), (usize, u32, Manner), Touch)> =
         Vec::new();
 
     let records = frame.world().placed.records_for_boot();
@@ -2155,7 +2156,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
                     counts.unresolved += 1;
                 }
                 let switch = asset.and_then(|asset| asset.switch.clone());
-                let moves = asset.map(|asset| (asset.header, asset.shape.clone(), asset.manner, asset.block, asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup), asset.touch.clone()));
+                let moves = asset.map(|asset| (asset.header, asset.shape.clone(), asset.manner, asset.block, asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup, asset.updrafts.clone()), asset.touch.clone()));
                 let known = (loaded, actor, class, monster, switch, moves);
                 resolved.insert(name.clone(), known.clone());
                 known
@@ -2172,7 +2173,10 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
             let block = moves.as_ref().and_then(|moves| Some(Block::new(moves.3?, moves.1.clone())));
             let weapon = moves.as_ref().and_then(|moves| moves.4.clone());
             let touch = moves.as_ref().map(|moves| moves.6.clone()).unwrap_or_default();
-            let furnished = moves.as_ref().map_or((None, None, None), |moves| moves.5.clone());
+            let furnished = moves.as_ref().map_or((None, None, None, None), |moves| {
+                let (fixture, hazard, pickup, updrafts) = moves.5.clone();
+                (fixture, hazard, pickup, Updraft::placed(&updrafts, &record.params))
+            });
             let mover = paths
                 .get(&slot)
                 .zip(moves)
@@ -2193,12 +2197,13 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
         }
     }
 
-    for (name, class, position, rotation, offset, actor, monster, switch, (mover, block, weapon, (fixture, hazard, pickup)), (slot, flags, manner), touch) in spawns {
+    for (name, class, position, rotation, offset, actor, monster, switch, (mover, block, weapon, (fixture, hazard, pickup, updraft)), (slot, flags, manner), touch) in spawns {
         frame.queue_spawn_monster(name, Some(class), position, offset, actor, monster);
         frame.furnish_spawn(rotation, switch, mover);
         frame.furnish_block(block);
         frame.furnish_weapon(weapon);
         frame.furnish_fixture(fixture, hazard);
+        frame.furnish_updraft(updraft);
         frame.furnish_pickup(pickup);
         frame.furnish_touch(touch);
         frame.cast_spawn(slot, flags, manner);

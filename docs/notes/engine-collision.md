@@ -93,7 +93,14 @@ hash order. There is no `HashMap` or `HashSet` on this path; 512 units is about
 5. The end is rounded to whole units, which can leave the body a little inside
    the wall. More than one unit deep, it is moved out again, at most
    `MAX_PUSH_OUT` units a tick and never into another wall.
-6. `Y` is not touched by this horizontal sweep. The vertical resolver runs
+6. Only the part of a wall face that is not above his head counts
+   (`WallTriangle::edges_under`). A rock that leans over the way stops him where it is
+   as low as his head, and not over its whole width; it held him fast at the entrance of
+   `intvaly1`. The ends where a face is cut are no corners, so they hold him two units less.
+7. The tangent of a corner is scaled down before the projection. Its length used
+   to make the leftover delta round to zero, and he stopped dead at every corner
+   he touched instead of going round it.
+8. `Y` is not touched by this horizontal sweep. The vertical resolver runs
    afterwards, at the resolved `X`/`Z`.
 
 ## Vertical resolution (gravity, ground, ceilings, landing and jump)
@@ -268,3 +275,5 @@ Synthetic only; no game file is read by the suite.
   model a crouch or a squeeze.
 - A face up to 60 degrees from horizontal is ground and a steeper one is a
   barrier; on ground over 45 degrees the player slides.
+- The floors of the next unit hold him (`player-physics.md` §5g), but its walls do not stop
+  him, and monsters use only the floors of their own unit.
