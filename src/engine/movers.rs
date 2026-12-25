@@ -60,11 +60,54 @@ pub struct Mover {
     between: Option<[i64; 2]>,
 }
 
-/// The triangles of `shape` at a place, turned.
-pub fn solid(shape: &Shape, at: [i32; 3], rotation: [i16; 3]) -> CollisionMesh {
+/// The corners of `shape` at a place, turned: three for each triangle.
+fn corners(shape: &Shape, at: [i32; 3], rotation: [i16; 3]) -> Vec<[f32; 3]> {
     let mut points: Vec<[f32; 3]> = shape.iter().flatten().map(|point| point.map(|axis| axis as f32)).collect();
     pose::turn_placed(points.iter_mut(), rotation);
-    let points: Vec<[i32; 3]> = points.iter().map(|point| [0, 1, 2].map(|axis| point[axis].round() as i32 + at[axis])).collect();
+    points.iter_mut().for_each(|point| *point = [0, 1, 2].map(|axis| point[axis] + at[axis] as f32));
+    points
+}
+
+/// How far the floor may be from the feet of who stands on it.
+const UNDER_FEET: f32 = 64.0;
+
+/// Where a point that stands on a shape goes when the shape moves, and how far
+/// that turns it about z. Each is the shape, its place and its turn; what
+/// belongs to one bone moves as one, so the triangle under the point tells.
+pub fn carried(point: [f32; 3], from: (&Shape, [i32; 3], [i16; 3]), to: (&Shape, [i32; 3], [i16; 3])) -> Option<([f32; 3], i64)> {
+    let less = |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|axis| a[axis] - b[axis]);
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let unit = |a: [f32; 3]| (dot(a, a) > 0.0).then(|| a.map(|axis| axis / dot(a, a).sqrt()));
+    // Along the first side, across it, and out of the face.
+    let axes = |face: &[[f32; 3]]| {
+        let along = unit(less(face[1], face[0]))?;
+        let out = unit(cross(along, less(face[2], face[0])))?;
+        Some([along, cross(out, along), out])
+    };
+    let (was, now) = (corners(from.0, from.1, from.2), corners(to.0, to.1, to.2));
+    let gap = |face: &[[f32; 3]]| {
+        let out = axes(face)?[2];
+        let side = |a: usize, b: usize| (face[b][0] - face[a][0]) * (point[1] - face[a][1]) - (face[b][1] - face[a][1]) * (point[0] - face[a][0]);
+        let sides = [side(0, 1), side(1, 2), side(2, 0)];
+        let inside = sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0);
+        let gap = (dot(less(point, face[0]), out) / out[2]).abs();
+        (inside && out[2].abs() > 0.01 && gap <= UNDER_FEET).then_some(gap)
+    };
+    let faces = was.chunks_exact(3).zip(now.chunks_exact(3));
+    let (_, was, now) = faces.filter_map(|(was, now)| Some((gap(was)?, was, now))).min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let (before, after) = (axes(was)?, axes(now)?);
+    let inside = before.map(|axis| dot(less(point, was[0]), axis));
+    let at = [0, 1, 2].map(|row| now[0][row] + (0..3).map(|axis| after[axis][row] * inside[axis]).sum::<f32>());
+    // Which way what pointed along x points now.
+    let ahead = [0, 1].map(|row| (0..3).map(|axis| after[axis][row] * before[axis][0]).sum::<f32>());
+    let turn = ahead[1].atan2(ahead[0]) * 4096.0 / std::f32::consts::TAU;
+    Some((at, turn.round() as i64))
+}
+
+/// The triangles of `shape` at a place, turned.
+pub fn solid(shape: &Shape, at: [i32; 3], rotation: [i16; 3]) -> CollisionMesh {
+    let points: Vec<[i32; 3]> = corners(shape, at, rotation).iter().map(|point| point.map(|axis| axis.round() as i32)).collect();
     let faces: Vec<[u32; 3]> = (0..shape.len() as u32).map(|face| [3 * face, 3 * face + 1, 3 * face + 2]).collect();
     CollisionMesh::from_room_triangles(&points, &faces)
 }
@@ -296,5 +339,15 @@ pub(crate) mod tests {
         turns.obey(PathOrder::Between(Some([4, 8])));
         let frames: Vec<i64> = (0..40).map(|_| run(&mut turns, 1)).collect();
         assert_eq!(frames.iter().min().zip(frames.iter().max()), Some((&4, &7)));
+    }
+    #[test]
+    fn who_stands_on_a_bone_goes_and_turns_with_it() {
+        let shape: Shape = vec![[[0, 0, 100], [400, 0, 100], [0, 400, 100]]].into();
+        let from = (&shape, [1000, 0, 0], [0; 3]);
+        let goes = |point, at, yaw| carried(point, from, (&shape, at, [0, 0, yaw])).map(|(at, turn)| (at.map(|axis| axis.round() as i32), turn));
+        assert_eq!(goes([1100.0, 100.0, 100.0], [1000, 50, 30], 0), Some(([1100, 150, 130], 0)));
+        assert_eq!(goes([1100.0, 50.0, 100.0], [1000, 0, 0], 1024), Some(([950, 100, 100], 1024)), "a quarter of a turn");
+        assert_eq!(goes([1500.0, 100.0, 100.0], [1000, 0, 0], 0), None, "beside it");
+        assert_eq!(goes([1100.0, 100.0, 300.0], [1000, 0, 0], 0), None, "over it");
     }
 }

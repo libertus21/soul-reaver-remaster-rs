@@ -442,6 +442,12 @@ impl PoseMatrix {
         ]
     }
 
+    /// Where it puts a point of its bone.
+    pub fn place(&self, point: [f32; 3]) -> [f32; 3] {
+        let turned = rotate(self.rotation, point);
+        [0, 1, 2].map(|axis| turned[axis] * self.scale + self.translation[axis])
+    }
+
     /// Compose `self` (a parent world matrix) with a child's local matrix:
     /// `world * local`, i.e. rotation `R_w * R_l` and translation
     /// `R_w * t_l + t_w`.

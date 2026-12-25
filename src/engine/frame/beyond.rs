@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use super::FrameState;
+use crate::engine::collision::CollisionMesh;
 use crate::engine::live::LiveId;
 use crate::engine::perception;
 use crate::engine::realm::Plane;
+use crate::engine::switches::{Switch, Use};
 use crate::engine::touch::Struck;
 use crate::switch_data::Fixture;
 
@@ -25,7 +27,117 @@ pub struct Found {
 /// One that he has used in another unit: which unit, the fixture and its way.
 pub type Worked = (String, LiveId, usize);
 
+/// A door or a switch of the next unit, in the coordinates of his.
+#[derive(Debug, Clone)]
+pub struct FoundSwitch {
+    id: LiveId,
+    unit: String,
+    name: String,
+    at: [i32; 3],
+    yaw: i16,
+    switch: Switch,
+}
+
+/// What he did to a switch of another unit.
+#[derive(Debug, Clone)]
+pub enum Handled {
+    /// He used it: how it is now, and how much it turned about z.
+    Used(Box<Switch>, i16),
+    /// He let go of one that he held.
+    LetGo,
+}
+
+/// What is solid in another unit near him: how far its coordinates are from his,
+/// and its shape in its own.
+pub(super) type SolidBeyond = ([i32; 3], CollisionMesh);
+
+/// The solid things of the next units that are this near are looked at.
+const SOLID_REACH: i32 = 1024;
+
+/// And its walls: more than he goes in a tick, and as wide as he is.
+const WALL_REACH: i32 = 512;
+
 impl FrameState {
+    /// The doors and switches of this unit, for who is in the next one.
+    pub fn found_switches(&self, unit: &str, shift: [i32; 3]) -> Vec<FoundSwitch> {
+        let found = self.switches.iter().filter_map(|(&id, switch)| {
+            let object = self.live.get(id).ok()?;
+            let at = std::array::from_fn(|axis| object.position[axis] + shift[axis]);
+            Some(FoundSwitch { id, unit: unit.to_owned(), name: object.name.clone(), at, yaw: object.rotation[2], switch: switch.clone() })
+        });
+        found.collect()
+    }
+
+    pub fn look_at_switches(&mut self, found: Vec<FoundSwitch>) {
+        self.switches_beyond = found;
+    }
+
+    /// What he has done to those since the last call.
+    pub fn take_worked_switches(&mut self) -> Vec<(String, LiveId, Handled)> {
+        std::mem::take(&mut self.worked_switches)
+    }
+
+    /// He used one of this unit from another.
+    pub fn put_switch(&mut self, id: LiveId, handled: Handled) {
+        let Some(switch) = self.switches.get_mut(&id) else { return };
+        let turn = match handled {
+            Handled::Used(used, turn) => {
+                *switch = *used;
+                turn
+            }
+            Handled::LetGo => switch.work(),
+        };
+        let passable = switch.passable();
+        self.turn_object(id, turn);
+        self.interaction.set_passable(id, passable);
+    }
+
+    /// The walls and closed doors of the next unit and whatever else is solid there stop him
+    /// as those of his own do. Call it after [`Self::tell_floors_beyond`].
+    pub fn take_solids_beyond(&mut self, unit: &Self, shift: [i32; 3]) {
+        let Some(at) = self.player_position() else { return };
+        let there = [0, 1, 2].map(|axis| at[axis] - shift[axis]);
+        let solids = unit.solids.iter().filter(|(id, _)| !unit.cast.away(**id)).map(|(_, solid)| solid);
+        for solid in solids.clone().filter(|solid| solid.is_near(there, SOLID_REACH)) {
+            self.floor_beyond.take_surfaces(solid, shift, at, SOLID_REACH);
+        }
+        let near = unit.interaction.closed().chain(solids).filter(|solid| solid.is_near(there, SOLID_REACH));
+        self.solids_beyond.extend(near.map(|solid| (shift, solid.clone())));
+        // The original tries the terrain of every loaded unit after that of his own.
+        self.solids_beyond.extend(unit.world.collision.walls_near(there, WALL_REACH).map(|walls| (shift, walls)));
+    }
+
+    /// The nearest door or switch of the next unit in his reach, nearer than `than`.
+    fn switch_beyond(&self, at: [i32; 3], facing: i64, than: Option<i64>) -> Option<usize> {
+        let near = self.switches_beyond.iter().enumerate().filter(|(_, found)| !found.switch.busy());
+        let near = near.filter_map(|(index, found)| Some((found.switch.within_reach(found.at, at, facing)?, index)));
+        near.min().filter(|(distance, _)| than.is_none_or(|than| *distance < than)).map(|(_, index)| index)
+    }
+
+    /// Where the door or switch is that he would use now, here or in the next
+    /// unit, and whether it is a door.
+    pub(super) fn switch_to_use(&self, at: [i32; 3]) -> Option<([i32; 3], bool)> {
+        let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
+        let own = self.switch_in_reach(at);
+        if let Some(index) = self.switch_beyond(at, facing, own.map(|(distance, _)| distance)) {
+            let found = &self.switches_beyond[index];
+            return Some((found.at, found.switch.is_door()));
+        }
+        let (_, id) = own?;
+        Some((self.live.get(id).ok()?.position, self.switches[&id].is_door()))
+    }
+
+    /// Use the door or switch of the next unit that he has in front of him, if it
+    /// is nearer than `than`.
+    pub(super) fn use_beyond(&mut self, at: [i32; 3], facing: i64, than: Option<i64>) -> Option<(Use, [i32; 3], i64)> {
+        let index = self.switch_beyond(at, facing, than)?;
+        let found = &mut self.switches_beyond[index];
+        let (mut used, stands, facing, turn) = Use::begin(found.id, &found.name, found.at, found.yaw, &mut found.switch, at, self.player_uses + 1)?;
+        used.beyond = Some(found.unit.clone());
+        self.worked_switches.push((found.unit.clone(), found.id, Handled::Used(Box::new(found.switch.clone()), turn)));
+        Some((used, stands, facing))
+    }
+
     /// What of this unit he can still use, `shift` away.
     pub fn found_fixtures(&self, shift: [i32; 3]) -> impl Iterator<Item = Found> {
         let unused = |(id, fixture): &(&LiveId, &Arc<Fixture>)| !(fixture.once && self.used_fixtures.contains_key(id));
@@ -74,6 +186,7 @@ impl FrameState {
     /// He walked from the unit `left` into `entered` while he used something.
     pub(super) fn carry_use(&mut self, left: &str, entered: &str) {
         self.beyond.clear();
+        (self.switches_beyond, self.solids_beyond) = (Vec::new(), Vec::new());
         if let Some(used) = &mut self.player_use {
             used.beyond = match used.beyond.take() {
                 None => Some(left.to_ascii_lowercase()),

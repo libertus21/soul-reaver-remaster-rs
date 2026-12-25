@@ -474,6 +474,12 @@ impl InteractionLayer {
         self.combined = any.then(|| room.union_walls(&extra));
     }
 
+    /// The walls of the doors that are closed now.
+    pub fn closed(&self) -> impl Iterator<Item = &CollisionMesh> {
+        let closed = self.meshes.iter().filter(|(id, mesh)| self.enabled && !self.is_open(**id) && !mesh.is_empty());
+        closed.map(|(_, mesh)| mesh)
+    }
+
     /// The cached overlay, or `None` when no closed door has walls.
     pub fn combined(&self) -> Option<&CollisionMesh> {
         self.combined.as_ref()

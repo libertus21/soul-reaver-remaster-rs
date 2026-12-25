@@ -449,13 +449,30 @@ const MOVES_BY_ITSELF: u16 = 0x8040;
 /// The triangles an object is solid with at rest: the faces of its bones' own
 /// shapes and the sides of their boxes (`docs/notes/object-paths.md`).
 pub fn solid_triangles(bytes: &[u8]) -> Vec<[[i32; 3]; 3]> {
+    solid_in(bytes, None)
+}
+
+/// The same with its bones where `poses` have them. Always as many triangles, in
+/// the same order.
+pub fn posed_solid_triangles(bytes: &[u8], poses: &[pose::SlotPose]) -> Vec<[[i32; 3]; 3]> {
+    solid_in(bytes, Some(poses))
+}
+
+fn solid_in(bytes: &[u8], poses: Option<&[pose::SlotPose]>) -> Vec<[[i32; 3]; 3]> {
     let (Some((data, _)), Ok(model)) = (object_view(bytes), parse_object(bytes)) else { return Vec::new() };
     if header_flags(bytes) & SOLID == 0 || model.class_flags & PORTAL != 0 {
         return Vec::new();
     }
     let word = |at: usize| read_u32(data, at).map(|word| word as usize);
     let half = |at: usize| data.get(at..at + 2).map(|half| i32::from(i16::from_le_bytes([half[0], half[1]])));
-    let points: Vec<[i32; 3]> = rest_positions(&model).iter().map(|point| point.map(|axis| axis.round() as i32)).collect();
+    let hierarchy = BoneHierarchy::from_parents(bone_parents(&model.bones));
+    let posed = poses.and_then(|poses| {
+        let rest: Vec<[f32; 3]> = model.bones.iter().map(|bone| bone.local.map(f32::from)).collect();
+        let points = pose::skin_positions_hierarchical(&model, &hierarchy, poses).ok()?;
+        Some((points, pose::compose_with_locals(&hierarchy, poses, &rest)))
+    });
+    let (points, bones) = posed.unwrap_or_else(|| (rest_positions(&model), Vec::new()));
+    let points: Vec<[i32; 3]> = points.iter().map(|point| point.map(|axis| axis.round() as i32)).collect();
     let mut found = Vec::new();
     let table = word(0x0C).and_then(word).and_then(|model| word(model + 0x1C));
     for bone in 0..model.bones.len().min(MAX_SPHERE_BONES) {
@@ -474,7 +491,11 @@ pub fn solid_triangles(bytes: &[u8]) -> Vec<[[i32; 3]; 3]> {
         for at in list(16, SOLID_BOX) {
             let side = |slot: usize| half(at + 4 + 2 * slot);
             if let (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)) = (side(0), side(1), side(2), side(3), side(4), side(5)) {
-                found.extend(box_triangles([a, b, c], [d, e, f]).map(|face| face.map(|point| [0, 1, 2].map(|axis| point[axis] + origin[axis]))));
+                let place = |point: [i32; 3]| match bones.get(bone) {
+                    Some(matrix) => matrix.place(point.map(|axis| axis as f32)).map(|axis| axis.round() as i32),
+                    None => [0, 1, 2].map(|axis| point[axis] + origin[axis]),
+                };
+                found.extend(box_triangles([a, b, c], [d, e, f]).map(|face| face.map(place)));
             }
         }
     }

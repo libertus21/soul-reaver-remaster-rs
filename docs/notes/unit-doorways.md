@@ -107,6 +107,26 @@ A unit with walls and ways out but no floor (`lair32`, `lair33`) is a stretch of
 a shaft. The player falls through it and out of its lower doorway, with the same
 gravity as in any fall. Rising in one is not implemented.
 
+### Walls and doors of the next unit
+
+In the original all the loaded units lie in one world. A move is tried against the terrain of
+his own unit first, then against that of every other loaded one, then against the solid objects
+(CONFIRMED). A face counts only from its front: an invisible wall that closes the way out of a
+unit, as in `soundg3` and `train9`, lets him in from outside. So a door that belongs to the unit behind a doorway stops him from both sides, and he
+can use it from both.
+
+`dblgate` between `htotun1` and `htorm1` shows it. The gate has no shape of its own; an
+invisible terrain group of `htotun1` closes the way. The script of `htotun1` has a case for each side:
+it opens the group when he uses the gate and closes it when he is through.
+
+Here `FrameState::take_solids_beyond` gives him the walls, closed doors and solid objects near him
+of the units one doorway away, and `look_at_switches` their doors and switches. What he does to one
+of those goes back to its unit (`put_switch`). A door does not close while he stands in the
+doorway, whichever unit he is in.
+
+Differences from the original: units two doorways away do not stop him, and neither does what lies
+behind a warp gate. An object of the next unit holds him, but does not carry him.
+
 ### Seeing the next unit
 
 `engine/next_rooms.rs` draws each of those units with its objects only inside the

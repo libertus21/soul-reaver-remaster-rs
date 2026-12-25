@@ -216,7 +216,10 @@ impl AssetSource for ImmediateSource {
             let switch = crate::switch_data::SwitchModel::load(&self.path, &bytes, &model).map(std::sync::Arc::new);
             let fixture = crate::switch_data::Fixture::load(&self.path, &bytes, &model).map(std::sync::Arc::new);
             let weapon = crate::engine::weapons::weapon_of(&bytes).map(|weapon| weapon.with_edges(&model, &object::spheres(&bytes)));
-            let touch = crate::engine::touch::Touch::of(&bytes, &model);
+            let mut touch = crate::engine::touch::Touch::of(&bytes, &model);
+            if !touch.shape.is_empty() && switch.is_none() && monster.is_none() && crate::engine::blocks::block_kind(&bytes).is_none() {
+                touch.moves = crate::engine::touch::moving_shape(&self.path, &bytes, &model).into();
+            }
             return Ok(AssetCompletion::Loaded(
                 request.clone(),
                 ModelAsset {

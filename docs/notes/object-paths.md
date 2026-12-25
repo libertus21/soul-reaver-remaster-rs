@@ -79,12 +79,26 @@ under them (`terrain-groups.md`).
 
 Raziel is carried by what he stands on, and turns with it.
 
+An object without a path is solid too when its header has `0x50` and a bone has faces or
+boxes. `tools/py/solid_objects.py` lists the 97 kinds that levels place. Some 50 placed ones are
+neither on a path nor a block, a door, a switch or a portal: covers, windows and gates of the
+cathedral, anvils, the `bellow` of `htorm1`. They stop him where they stand.
+
+- **The shape goes with the bones.** Only the `bellow` has solid bones that a clip moves: bone 8
+  is a paddle that goes up and down. Here its shape is made for each key of a clip, and what lies
+  between two keys is blended.
+- **Header flag `0x400`** (CONFIRMED in the binary): who stands on it is tied to the bone
+  under his feet. Each frame he gets the place that he had in that bone's own axes, and turns
+  about z as far as it does. Without the flag the floor only moves under him. Here the triangle
+  under his feet stands for the bone.
+
 Code: `src/object_path.rs` reads the path, `src/engine/movers.rs` moves along it.
 `tools/py/object_paths.py` lists them all.
 
 ## Limits
 
 - Scale keys (11 objects) are not applied.
+- What is solid along a clip of another object's file stays at rest.
 - A moving object does not push Raziel or crush him. It only stops him.
 - Monsters are not stopped or carried.
 - What an object does after its end for other header flags is not read.

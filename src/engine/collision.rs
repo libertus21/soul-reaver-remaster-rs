@@ -273,6 +273,18 @@ struct Edge {
 }
 
 impl WallTriangle {
+    /// Whether a point lies before it, not behind.
+    fn fronts(&self, at: [i32; 3]) -> bool {
+        let corner = |index: usize| {
+            let mut point = [0; 3];
+            [point[HORIZONTAL_A], point[HORIZONTAL_B]] = self.horizontal[index];
+            point[UP] = self.up[index];
+            point
+        };
+        let (first, normal) = (corner(0), face_normal(corner(0), corner(1), corner(2)));
+        (0..3).map(|axis| i128::from(normal[axis]) * i128::from(at[axis] - first[axis])).sum::<i128>() >= 0
+    }
+
     /// The edges of the part that is not over `top`: a rock that leans
     /// over the way stops only who is tall enough to touch it.
     fn edges_under(&self, top: i32) -> impl Iterator<Item = Edge> + use<> {
@@ -317,6 +329,12 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    /// Whether it comes within `reach` across of `at`.
+    fn near(self, at: [i32; 2], reach: i32) -> bool {
+        let axes = [HORIZONTAL_A, HORIZONTAL_B].into_iter().zip(at);
+        axes.into_iter().all(|(axis, at)| self.min[axis] <= at + reach && self.max[axis] >= at - reach)
+    }
+
     /// True when a body of `radius` centred at `position` keeps its whole
     /// horizontal footprint inside the box. The vertical component is ignored:
     /// the patrol only moves horizontally, and a room may stack floors.
@@ -546,16 +564,7 @@ impl CollisionMesh {
     pub fn union_walls(&self, other: &CollisionMesh) -> CollisionMesh {
         let mut walls = self.walls.clone();
         walls.extend(other.walls.iter().cloned());
-        let mut grid: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
-        for (index, wall) in walls.iter().enumerate() {
-            let (x0, x1) = (cell_of(wall.min[0]), cell_of(wall.max[0]));
-            let (z0, z1) = (cell_of(wall.min[1]), cell_of(wall.max[1]));
-            for x in x0..=x1 {
-                for z in z0..=z1 {
-                    grid.entry((x, z)).or_default().push(index as u32);
-                }
-            }
-        }
+        let grid = grid_of(&walls);
         CollisionMesh {
             sight: self.sight.iter().chain(&other.sight).copied().collect(),
             sight_flags: self.sight_flags.iter().chain(&other.sight_flags).copied().collect(),
@@ -837,6 +846,26 @@ impl CollisionMesh {
             .max_by_key(|(number, height)| (*height, std::cmp::Reverse(*number)))
     }
 
+    /// Its walls within `reach` of `at` that he sees from their front, if there are
+    /// any. The original tests a move only against the front of a face.
+    pub fn walls_near(&self, at: [i32; 3], reach: i32) -> Option<CollisionMesh> {
+        let (across, up) = (horizontal_of(at), at[UP]);
+        let near = |wall: &&WallTriangle| {
+            (0..2).all(|axis| wall.min[axis] <= across[axis] + reach && wall.max[axis] >= across[axis] - reach)
+                && wall.min_up <= up + reach
+                && wall.max_up >= up - reach
+                && wall.fronts(at)
+        };
+        let found = self.candidates(across, across, reach).into_iter();
+        let walls: Vec<WallTriangle> = found.map(|index| &self.walls[index as usize]).filter(near).cloned().collect();
+        (!walls.is_empty()).then(|| CollisionMesh { grid: grid_of(&walls), walls, ..CollisionMesh::default() })
+    }
+
+    /// Whether it comes within `reach` across of `at`.
+    pub fn is_near(&self, at: [i32; 3], reach: i32) -> bool {
+        self.bounds.as_ref().is_some_and(|bounds| bounds.near(horizontal_of(at), reach))
+    }
+
     /// Add the floors and ceilings of `other` that are within `reach` across of `at`,
     /// `shift` away from where it has them. Its walls are left out.
     pub fn take_surfaces(&mut self, other: &Self, shift: [i32; 3], at: [i32; 3], reach: i32) {
@@ -1080,6 +1109,19 @@ impl CollisionMesh {
         }
         best
     }
+}
+
+/// The cells that each wall comes into.
+fn grid_of(walls: &[WallTriangle]) -> BTreeMap<(i32, i32), Vec<u32>> {
+    let mut grid: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
+    for (index, wall) in walls.iter().enumerate() {
+        for x in cell_of(wall.min[0])..=cell_of(wall.max[0]) {
+            for z in cell_of(wall.min[1])..=cell_of(wall.max[1]) {
+                grid.entry((x, z)).or_default().push(index as u32);
+            }
+        }
+    }
+    grid
 }
 
 /// Vertical span a moving body occupies during a horizontal sweep.
@@ -1509,6 +1551,15 @@ mod tests {
         let base = vertices.len() as u32;
         vertices.append(&mut v);
         faces.extend(f.drain(..).map(|face| face.map(|index| index + base)));
+    }
+
+    #[test]
+    fn a_wall_is_near_only_from_its_front() {
+        let corners = [[0, 0, 0], [0, 0, 400], [0, 400, 400]];
+        let near = |face: [u32; 3], x: i32| CollisionMesh::from_room_triangles(&corners, &[face]).walls_near([x, 200, 100], 300).is_some();
+        assert!(near([0, 1, 2], -100) && !near([0, 1, 2], 100));
+        assert!(near([0, 2, 1], 100) && !near([0, 2, 1], -100));
+        assert!(!near([0, 1, 2], -400), "too far");
     }
 
     #[test]
