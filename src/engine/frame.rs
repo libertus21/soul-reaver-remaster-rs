@@ -124,6 +124,7 @@ enum PlayerJump {
 const WAITS: u32 = 8;
 
 pub mod gate;
+mod death;
 mod near;
 pub mod look;
 pub mod passing;
@@ -839,6 +840,8 @@ pub struct FrameState {
     action_taken: bool,
     climb_plays: u64,
     let_go_of_wall: bool,
+    /// He died, and is being taken away.
+    passing_away: Option<death::Passing>,
     /// What he needs of a floor to stand on it, which scripts change.
     footing: i16,
     /// His ability bits; the Lost Levels and the demo give him a fixed set.
@@ -1030,6 +1033,7 @@ impl FrameState {
             let_go_of_wall: false,
             player_abilities: 0,
             footing: USUAL_FOOTING,
+            passing_away: None,
             energy: Energy::default(),
             took_energy: None,
             circling: Default::default(),
@@ -1267,6 +1271,17 @@ impl FrameState {
         self.replace_unit(world, player_position);
         self.input_queue = InputQueue::new();
         self.current_input = InputFrame::NONE;
+        self.player_held = None;
+        self.passing_away = None;
+        self.stand_still();
+        // The abilities are the game's; a loose unit plays with the fixed set.
+        if self.world.level.source.file.is_some() {
+            self.player_abilities |= climb::LOOSE_ABILITIES;
+        }
+    }
+
+    /// He leaves off whatever he was doing.
+    fn stand_still(&mut self) {
         self.player_vertical_velocity = 0;
         self.player_jump = None;
         self.player_glide_requested = false;
@@ -1279,13 +1294,9 @@ impl FrameState {
         self.player_swim = None;
         self.player_devour = None;
         self.player_grip = None;
-        (self.player_held, self.player_lift, self.player_stab) = (None, None, None);
+        (self.player_lift, self.player_stab) = (None, None);
         (self.player_toss, self.player_force, self.player_look) = (None, None, None);
         (self.ring, self.player_rite, self.wave) = (None, None, None);
-        // The abilities are the game's; a loose unit plays with the fixed set.
-        if self.world.level.source.file.is_some() {
-            self.player_abilities |= climb::LOOSE_ABILITIES;
-        }
         self.player_moving = false;
         self.player_yaw = None;
         self.player_yaw_binary = None;
@@ -1435,7 +1446,7 @@ impl FrameState {
         let view = main.player_view();
         let (at, word) = if next { (view.at.map(moved), view.word) } else { (None, 0) };
         (self.guest_view, self.hint) = (Some(PlayerView { at, word, ..view }), main.hint);
-        self.frozen = main.frozen || main.ring.is_some();
+        self.frozen = main.frozen || main.ring.is_some() || main.is_away();
         self.load_scripts(main, next);
         let stage = (!next).then(|| std::mem::take(&mut main.abroad.stage));
         self.view = CullView { eye: moved(main.view.eye), radius: main.view.radius };
@@ -1476,6 +1487,10 @@ impl FrameState {
 
     /// The doorway the player walked through since the last call.
     pub fn take_crossing(&mut self) -> Option<Doorway> {
+        if let Some(home) = self.way_home() {
+            self.crossing = None;
+            return Some(home);
+        }
         self.world.doorways.get(self.crossing.take()?).cloned()
     }
 
@@ -2181,11 +2196,7 @@ impl FrameState {
                 let least = |degrees: i32| (f64::from(degrees % 360 * 0x1000 / 360) * std::f64::consts::TAU / 4096.0).cos() * 4096.0;
                 self.footing = degrees.map_or(USUAL_FOOTING, |degrees| least(degrees) as i16);
             }
-            PlayerOrder::Perish => {
-                self.player_health.perish();
-                self.reaver_goes();
-                self.realm = Realm::settled_spectral();
-            }
+            PlayerOrder::Perish => self.perish(),
             PlayerOrder::Look(place) => self.gaze = Gaze::At(place),
             PlayerOrder::Light(group) => self.player_shine.groups[0] = group,
             PlayerOrder::SpectralLight(group) => self.player_shine.groups[1] = group,
@@ -4236,7 +4247,7 @@ impl FrameState {
             self.cull_to_player();
             self.run_tick(*tick)?;
             count += 1;
-            if self.crossing.is_some() {
+            if self.crossing.is_some() || self.passing_away == Some(death::Passing::Over) {
                 // The caller changes the unit before anything else moves.
                 break;
             }
@@ -4252,7 +4263,7 @@ impl FrameState {
         for stage in STAGE_ORDER {
             self.stage_trace.push(stage);
             // Nothing goes on while he chooses a power of a glyph.
-            if stage == Stage::ScratchReset && self.tick_ring() {
+            if stage == Stage::ScratchReset && (self.tick_passing() || self.tick_ring()) {
                 break;
             }
             match stage {
@@ -5263,7 +5274,7 @@ impl FrameState {
             // (`player_clip`).
             HealthEvent::Dying => self.player_jump = None,
             // Death sets the world realm to spectral (`morph_type = 1`).
-            HealthEvent::Died => self.realm = Realm::settled_spectral(),
+            HealthEvent::Died => return self.perish(),
             HealthEvent::Beat => self.shake_pad(Shock::HEART),
             HealthEvent::None => {}
         }
@@ -6360,7 +6371,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn frame() -> FrameState {
+    pub(crate) fn frame() -> FrameState {
         FrameState::new(world_with_raziel())
     }
 

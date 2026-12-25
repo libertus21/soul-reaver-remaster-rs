@@ -29,6 +29,8 @@ pub struct Doorway {
     pub corner: [i32; 3],
     /// The way through a warp gate: its target is the room chosen there.
     pub warp: bool,
+    /// No doorway: death takes him to where a game begins in the unit.
+    pub home: bool,
     /// The invisible faces across the opening; their front is inside the unit.
     pub faces: Vec<[[i32; 3]; 3]>,
 }
@@ -67,6 +69,7 @@ pub fn doorways(data: &[u8]) -> Result<Vec<Doorway>, LevelError> {
         let corner = [24, 26, 28].map(|axis| i32::from(level::read_i16(data, at + axis).unwrap_or(0)));
         doors.push(Doorway {
             warp: target == WARP_GATE,
+            home: false,
             target,
             target_number,
             number: long(at + 16).unwrap_or(0),
@@ -190,6 +193,7 @@ mod tests {
             doors,
             [Doorway {
                 warp: false,
+                home: false,
                 target: "under2".to_string(),
                 target_number: 7,
                 number: 3,

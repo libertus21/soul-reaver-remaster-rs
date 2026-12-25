@@ -146,14 +146,33 @@ a per-instance pointer at `+0x1C8` is set, with amount `0xA000`):
 
 A script does the same at once, in any realm, with `player.6E`.
 
-**Not reproduced:** the respawn itself (the move to the last checkpoint) and
-the effects.
+**Not reproduced:** the effects.
 
 **In the engine:**
 - `Health::hit`, `Health::tick`, which returns `HealthEvent::Dying` or
   `HealthEvent::Died`, and `FrameState::hit_player`.
 - The dying clip is reported by `FrameState::player_clip`.
 - Monsters hit him (`monster-combat.md` §7).
+
+### 3c. Where he wakes (CONFIRMED)
+
+It is always `under1`, before the Elder God, at the `raziel` of that unit: the place
+where a new game begins. There is no checkpoint.
+- The game stands still. The other units go away, snow and rain stop.
+- A turning picture covers the screen until `under1` is there, for 66 steps of its
+  clock at least.
+- He stands at the start and the picture comes out of black in 32 frames.
+- He keeps his abilities and has the `50000` of health.
+- The scripts of `under1` do the rest. After the first death (`game.9B == 15`) the Elder
+  God speaks to him about it, once. The warp gate behind takes him back.
+
+**In the engine** (`engine::frame::death`):
+- `take_crossing` gives a `Doorway` with `home`, once he is away; `Region::cross` loads
+  `under1` and `FrameState::wake` puts him there. The unit where he died is kept as
+  any other that he leaves.
+- The way he looks is that of the `raziel` record (INFERRED).
+- Ours: the picture goes to black in 33 frames instead of the turning picture (66 ticks).
+- Without `under1` in the archive he wakes where he died.
 
 ## 4. Units named `under*` (CONFIRMED)
 
@@ -268,6 +287,6 @@ a shift to the material realm runs.
 
 - The planar portal's script-message alternative (ability bit `0x40`), the
   disabled-instance test and the exact measuring point.
-- The hit clip and knock-back, the respawn position, the `+0x1C8`
+- The hit clip and knock-back, the `+0x1C8`
   environmental source, and the light of the low health.
 - The sound of a low bar.
