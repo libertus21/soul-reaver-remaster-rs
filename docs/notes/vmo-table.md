@@ -88,7 +88,8 @@ name one of their own unit.
 `sunrm1` asks for the frame. Once the rooms of the gas and the steam run
 (`gasrm1:event 1` and `htorm1:event 1`, both 2 in variable 1), the beam of the sun goes
 around in 180 frames. If he comes back to the material realm while it is at frame 71 to
-108 it stays on the mirror, and the altar gives him the glyph of sunlight.
+108 it stays on the mirror, and the altar gives him the glyph of sunlight. How to make
+the two rooms run is in [gas-and-steam-rooms](gas-and-steam-rooms.md).
 
 ## In the engine
 

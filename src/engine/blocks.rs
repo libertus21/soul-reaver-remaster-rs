@@ -20,8 +20,6 @@ pub const SQUARE: i32 = 640;
 /// How far ahead of the block the floor is looked for, and how far down.
 const PROBE_AHEAD: i32 = 0x2C0;
 const PROBE_DOWN: i32 = 0xA0;
-/// How far down the second probe looks for a floor to fall to, past an edge.
-const DROP_DOWN: i32 = 0xA00;
 /// How a block falls: ours, Raziel's gravity of 16 a frame² at 60 ticks a
 /// second, and his top speed.
 const FALL_PULL: i32 = 4;
@@ -79,11 +77,11 @@ pub const FLIP_CLIP: usize = 5;
 /// What the floor ahead of a block allows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
-    /// No floor, or one too far down: no move.
+    /// No floor at all: no move. The original lets it go here too.
     Shut,
     /// A floor at most 160 down: a move of one square.
     Plain,
-    /// A floor at most 2560 down, at this height: over the edge, then down.
+    /// A floor further down, however far, at this height: over the edge, then down.
     Edge(i32),
 }
 
@@ -93,8 +91,8 @@ impl Way {
     pub fn of(at: [i32; 3], ground: Option<i32>) -> Self {
         match ground {
             Some(ground) if at[2] - ground <= PROBE_DOWN => Self::Plain,
-            Some(ground) if at[2] - ground <= DROP_DOWN => Self::Edge(ground),
-            _ => Self::Shut,
+            Some(ground) => Self::Edge(ground),
+            None => Self::Shut,
         }
     }
 }
@@ -379,7 +377,7 @@ mod tests {
     fn over_an_edge_it_falls_to_the_floor_below() {
         let mut block = Block::new(0x0E, Shape::from(Vec::new()));
         assert_eq!(Way::of([0, 0, 0], Some(-1000)), Way::Edge(-1000));
-        assert_eq!(Way::of([0, 0, 0], Some(-3000)), Way::Shut);
+        assert_eq!(Way::of([0, 0, 0], Some(-3520)), Way::Edge(-3520), "the ledge of `gasrm1`");
         assert_eq!(Way::of([0, 0, 0], None), Way::Shut);
         assert!(block.start([0, 0, 0], [0, 1], EDGE_PATH, -1000));
         let mut ticks = 0;

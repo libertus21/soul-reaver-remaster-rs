@@ -177,7 +177,7 @@ blow, not by a hold:
   - no block is moving;
   - unless he pushes, the same holds for his own square along the move: other blocks
     stop him there, and he can stand on them.
-- A push where that floor is between 160 and 2560 down goes over the edge:
+- A push where that floor is more than 160 down, however far, goes over the edge:
   he plays clip 23 and stays, and the block goes one square in 62 ticks
   (path 6), then falls to the floor. He lets go once it lands.
 - A blow of his attack, not the last of a combo, on a block that rolls (type
@@ -203,8 +203,8 @@ blow, not by a hold:
 - **The block's move is ours:** the clips of paths 2–6 do not decode yet,
   so the block slides evenly instead of following its clip. Its fall is
   ours too: Raziel's gravity and top speed.
-- **Edges:** with no floor at all within 2560 the original lets the block
-  go; ours refuses. The slope of the floor below is not checked. Raziel lets
+- **Edges:** with no floor at all below the original lets the block go; ours
+  refuses. The slope of the floor below is not checked. Raziel lets
   go when the block lands, not when clip 23 ends.
 - **Not checked:** the line 320 ahead of Raziel before he takes hold, and the
   second look, 1344 ahead, when some objects stand in the next square. A floor
