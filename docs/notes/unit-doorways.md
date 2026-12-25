@@ -119,6 +119,9 @@ can use it from both.
 invisible terrain group of `htotun1` closes the way. The script of `htotun1` has a case for each side:
 it opens the group when he uses the gate and closes it when he is through.
 
+His own walls and those of the next units go into one sweep. Tested one after the other they
+pushed him to and fro over a slanted doorway when he leaned on its side (`oracle12` and `oracle10`).
+
 Here `FrameState::take_solids_beyond` gives him the walls, closed doors and solid objects near him
 of the units one doorway away, and `look_at_switches` their doors and switches. What he does to one
 of those goes back to its unit (`put_switch`). A door does not close while he stands in the

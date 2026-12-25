@@ -91,10 +91,25 @@ With the steam on, the bellows of `htorm1` blow three columns of air
 | to the upper door | up the ramp to 2228, a high jump over the gap to 2995, up to 4161 |
 | `pisairb1` | walking, opening its door |
 | `pisaira1` | off the upper floor on its open side, to 2240 |
-| `piston1` | off its upper floor, down to 22 |
+| `piston1` | west along its upper floor, off it, and along the floor (22) to `litetun1` |
+| `litein1` | up the spiral ledge along its wall, from the floor to 8330: below |
+| `litrndb1`, `litrnda1`, `intvaly1` | walking, opening the doors |
 
 By the doorway of `htotun1` the gate stops him from both sides and he opens it from both
 ([unit-doorways](unit-doorways.md), "Walls and doors of the next unit").
 
-Not played yet: from `piston1` up through `litein1` (a climb from 550 to 8330) to `litrndb1`,
-`litrnda1` and `intvaly1`.
+The ledge of `litein1` goes round two and a half times. A high jump takes him from the floor to its low end,
+and it is broken in six places; each takes a high jump and a glide of about 1200:
+
+| From | To |
+|---|---|
+| 0, at (630, -2160) | 570 |
+| 2013, at (-1430, 1380) | 2510, at (250, 1820) |
+| 3794, at (1040, -1580) | 4214, at (-270, -1940) |
+| 4425, at (-1200, -1550) | 4863, at (-1980, -620) |
+| 5201, at (-1890, 650) | 5579, at (-770, 1630) |
+| 5900, at (150, 1800) | 6341, at (1380, 1280) |
+| 6841, at (1750, -610) | 7267, at (780, -1640) |
+
+The whole climb was played in one go. The first visits of `piston1` and `litein1` start scenes that
+place him; a test that puts him there needs a saved game that has seen them.

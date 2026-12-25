@@ -273,6 +273,19 @@ struct Edge {
 }
 
 impl WallTriangle {
+    fn shifted(&self, by: [i32; 3]) -> Self {
+        let (across, up) = (horizontal_of(by), by[UP]);
+        let moved = |point: [i32; 2]| [point[0] + across[0], point[1] + across[1]];
+        Self {
+            horizontal: self.horizontal.map(moved),
+            up: self.up.map(|height| height + up),
+            min: moved(self.min),
+            max: moved(self.max),
+            min_up: self.min_up + up,
+            max_up: self.max_up + up,
+        }
+    }
+
     /// Whether a point lies before it, not behind.
     fn fronts(&self, at: [i32; 3]) -> bool {
         let corner = |index: usize| {
@@ -846,19 +859,34 @@ impl CollisionMesh {
             .max_by_key(|(number, height)| (*height, std::cmp::Reverse(*number)))
     }
 
-    /// Its walls within `reach` of `at` that he sees from their front, if there are
-    /// any. The original tests a move only against the front of a face.
-    pub fn walls_near(&self, at: [i32; 3], reach: i32) -> Option<CollisionMesh> {
+    /// Its walls within `reach` of `at`.
+    fn walls_near(&self, at: [i32; 3], reach: i32) -> impl Iterator<Item = &WallTriangle> {
         let (across, up) = (horizontal_of(at), at[UP]);
-        let near = |wall: &&WallTriangle| {
+        let near = move |wall: &&WallTriangle| {
             (0..2).all(|axis| wall.min[axis] <= across[axis] + reach && wall.max[axis] >= across[axis] - reach)
                 && wall.min_up <= up + reach
                 && wall.max_up >= up - reach
-                && wall.fronts(at)
         };
-        let found = self.candidates(across, across, reach).into_iter();
-        let walls: Vec<WallTriangle> = found.map(|index| &self.walls[index as usize]).filter(near).cloned().collect();
-        (!walls.is_empty()).then(|| CollisionMesh { grid: grid_of(&walls), walls, ..CollisionMesh::default() })
+        self.candidates(across, across, reach).into_iter().map(|index| &self.walls[index as usize]).filter(near)
+    }
+
+    /// Only what of its walls is within `reach` of `at`, with those of `more`.
+    pub fn joined_near(&self, at: [i32; 3], reach: i32, more: &Self) -> CollisionMesh {
+        let walls: Vec<WallTriangle> = self.walls_near(at, reach).chain(&more.walls).cloned().collect();
+        CollisionMesh { grid: grid_of(&walls), walls, bounds: self.bounds, ..CollisionMesh::default() }
+    }
+
+    /// Add the walls of `other`, `shift` away from where it has them, that are within
+    /// `reach` of `at`; with `fronts`, only those that are seen from their front from
+    /// there. They are not sorted into the grid.
+    pub fn take_walls(&mut self, other: &Self, shift: [i32; 3], at: [i32; 3], reach: i32, fronts: bool) {
+        let there = [0, 1, 2].map(|axis| at[axis] - shift[axis]);
+        let near = other.walls_near(there, reach).filter(|wall| !fronts || wall.fronts(there));
+        self.walls.extend(near.map(|wall| wall.shifted(shift)));
+    }
+
+    pub fn has_walls(&self) -> bool {
+        !self.walls.is_empty()
     }
 
     /// Whether it comes within `reach` across of `at`.
@@ -1554,12 +1582,20 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_is_near_only_from_its_front() {
+    fn a_wall_of_another_unit_counts_from_its_front_and_where_it_is_moved() {
         let corners = [[0, 0, 0], [0, 0, 400], [0, 400, 400]];
-        let near = |face: [u32; 3], x: i32| CollisionMesh::from_room_triangles(&corners, &[face]).walls_near([x, 200, 100], 300).is_some();
-        assert!(near([0, 1, 2], -100) && !near([0, 1, 2], 100));
-        assert!(near([0, 2, 1], 100) && !near([0, 2, 1], -100));
-        assert!(!near([0, 1, 2], -400), "too far");
+        let taken = |face: [u32; 3], x: i32| {
+            let mut mesh = CollisionMesh::default();
+            mesh.take_walls(&CollisionMesh::from_room_triangles(&corners, &[face]), [1000, 0, 0], [1000 + x, 200, 100], 300, true);
+            mesh
+        };
+        assert!(taken([0, 1, 2], -100).has_walls() && !taken([0, 1, 2], 100).has_walls());
+        assert!(taken([0, 2, 1], 100).has_walls() && !taken([0, 2, 1], -100).has_walls());
+        assert!(!taken([0, 1, 2], -400).has_walls(), "too far");
+        let from = [800, 200, 100];
+        let mesh = CollisionMesh::default().joined_near(from, 300, &taken([0, 1, 2], -200));
+        let stopped = mesh.sweep(from, [180, 0, 0], Body::default());
+        assert!(stopped[0] < 1000, "before it: {stopped:?}");
     }
 
     #[test]

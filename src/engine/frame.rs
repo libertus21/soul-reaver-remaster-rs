@@ -772,7 +772,8 @@ pub struct FrameState {
     floor_beyond: CollisionMesh,
     switches_beyond: Vec<beyond::FoundSwitch>,
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
-    solids_beyond: Vec<beyond::SolidBeyond>,
+    /// The walls there that are near him, in the coordinates of his unit.
+    walls_beyond: CollisionMesh,
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
@@ -982,7 +983,7 @@ impl FrameState {
             floor_beyond: CollisionMesh::default(),
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
-            solids_beyond: Vec::new(),
+            walls_beyond: CollisionMesh::default(),
             player_rides: None,
             player_rests: None,
             blocks: BTreeMap::new(),
@@ -1556,7 +1557,8 @@ impl FrameState {
         self.sides = None;
         (self.player_use, self.player_rides, self.player_hold) = (None, None, None);
         self.beyond.clear();
-        (self.switches_beyond, self.worked_switches, self.solids_beyond) = (Vec::new(), Vec::new(), Vec::new());
+        (self.switches_beyond, self.worked_switches) = (Vec::new(), Vec::new());
+        self.walls_beyond = CollisionMesh::default();
         self.set_event_runtime(None);
         self.abroad = Abroad::default();
         self.spawn_queue.clear();
@@ -5402,19 +5404,14 @@ impl FrameState {
                 .combined()
                 .unwrap_or(&self.world.collision);
             let before = self.live.get(player).map_or([0; 3], |object| object.position);
+            // Those of the next units go into the same sweep: at a doorway he comes to
+            // rest at the same place whichever unit is his.
+            let joined = self.walls_beyond.has_walls().then(|| collision.joined_near(before, beyond::WALL_REACH, &self.walls_beyond));
+            let collision = joined.as_ref().unwrap_or(collision);
             let mut after = collision.sweep(before, delta, self.player_body);
             for (_, solid) in self.solids.iter().filter(|(id, _)| !self.cast.away(**id)) {
                 let free = after;
                 after = solid.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
-                if after != free {
-                    after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
-                }
-            }
-            for (shift, solid) in &self.solids_beyond {
-                let free = after;
-                let there = [0, 1, 2].map(|axis| before[axis] - shift[axis]);
-                after = solid.sweep(there, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
-                after = [0, 1, 2].map(|axis| after[axis] + shift[axis]);
                 if after != free {
                     after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
                 }
@@ -5554,7 +5551,7 @@ impl FrameState {
     /// The floors of the units around that he could come to next.
     pub fn tell_floors_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
         self.floor_beyond = CollisionMesh::default();
-        self.solids_beyond.clear();
+        self.walls_beyond = CollisionMesh::default();
         if let Some(at) = self.player_position() {
             around.iter().for_each(|(mesh, shift)| self.floor_beyond.take_surfaces(mesh, *shift, at, FLOOR_REACH));
         }

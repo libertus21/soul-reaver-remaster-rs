@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use super::FrameState;
-use crate::engine::collision::CollisionMesh;
 use crate::engine::live::LiveId;
 use crate::engine::perception;
 use crate::engine::realm::Plane;
@@ -47,15 +46,11 @@ pub enum Handled {
     LetGo,
 }
 
-/// What is solid in another unit near him: how far its coordinates are from his,
-/// and its shape in its own.
-pub(super) type SolidBeyond = ([i32; 3], CollisionMesh);
-
 /// The solid things of the next units that are this near are looked at.
 const SOLID_REACH: i32 = 1024;
 
 /// And its walls: more than he goes in a tick, and as wide as he is.
-const WALL_REACH: i32 = 512;
+pub(super) const WALL_REACH: i32 = 512;
 
 impl FrameState {
     /// The doors and switches of this unit, for who is in the next one.
@@ -101,10 +96,11 @@ impl FrameState {
         for solid in solids.clone().filter(|solid| solid.is_near(there, SOLID_REACH)) {
             self.floor_beyond.take_surfaces(solid, shift, at, SOLID_REACH);
         }
-        let near = unit.interaction.closed().chain(solids).filter(|solid| solid.is_near(there, SOLID_REACH));
-        self.solids_beyond.extend(near.map(|solid| (shift, solid.clone())));
+        for solid in unit.interaction.closed().chain(solids) {
+            self.walls_beyond.take_walls(solid, shift, at, WALL_REACH, false);
+        }
         // The original tries the terrain of every loaded unit after that of his own.
-        self.solids_beyond.extend(unit.world.collision.walls_near(there, WALL_REACH).map(|walls| (shift, walls)));
+        self.walls_beyond.take_walls(&unit.world.collision, shift, at, WALL_REACH, true);
     }
 
     /// The nearest door or switch of the next unit in his reach, nearer than `than`.
@@ -186,7 +182,8 @@ impl FrameState {
     /// He walked from the unit `left` into `entered` while he used something.
     pub(super) fn carry_use(&mut self, left: &str, entered: &str) {
         self.beyond.clear();
-        (self.switches_beyond, self.solids_beyond) = (Vec::new(), Vec::new());
+        self.switches_beyond.clear();
+        self.walls_beyond = Default::default();
         if let Some(used) = &mut self.player_use {
             used.beyond = match used.beyond.take() {
                 None => Some(left.to_ascii_lowercase()),
