@@ -144,6 +144,8 @@ a per-instance pointer at `+0x1C8` is set, with amount `0xA000`):
 - two player flags request the respawn;
 - four effect objects are spawned.
 
+A script does the same at once, in any realm, with `player.6E`.
+
 **Not reproduced:** the respawn itself (the move to the last checkpoint) and
 the effects.
 

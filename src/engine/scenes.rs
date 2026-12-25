@@ -40,6 +40,11 @@ pub enum PlayerOrder {
     Freeze(bool),
     /// Give him an ability: its bit (`docs/notes/abilities.md`).
     Ability(u8),
+    /// The steepest floor that he stands on, in degrees. Without a number it is
+    /// the usual one.
+    Steepest(Option<i32>),
+    /// He dies.
+    Perish,
     /// Fade the picture: the kind, and frames (below 0, to black).
     Fade(i32, i32),
     /// Shake the camera: frames, and how much of a full shake in percent.

@@ -139,8 +139,10 @@ In `oracle5` the door opens when a block is pulled off its mark (tried headless)
 | `monster.8B` | it lies dead | CONFIRMED |
 | `monster.A7` | it is dying: with a weapon in it, on a marker, or from the last blow | CONFIRMED |
 
-A beaten sluagh keeps no such mark here. When the monster is gone neither question
-has an answer, so the slot fails.
+| `monster.A6` | it is dead, whether its body is still there or not. `huba4` asks it of its two ronin | CONFIRMED |
+| `monster.A0` | it is a `sluagh` or a `vwraith` without health, that he can suck in: the original then counts it as a soul. `train5` asks it to say how to feed | CONFIRMED |
+
+When the monster is gone `8B` and `A7` have no answer, so the slot fails.
 
 ## What scripts ask about Raziel
 
@@ -193,6 +195,32 @@ Two levels at the start depend on this. In `under3` Raziel steps on the platform
 the warp gate; its scene opens the invisible wall in front of the way out. In
 `train2` a scene makes a soul; once he has eaten it and his health is full, the
 invisible wall goes.
+
+## What scripts order, beyond scenes
+
+| Order | What it does | Class |
+|---|---|---|
+| `player.6C = degrees` | he stands on floors up to that steep, and slides on others. It lasts until another order, in other units too. 22 levels, from 15 (`out4`) to 90 (`oracle12`) | CONFIRMED |
+| `player.6D` | back to the usual 45 degrees | CONFIRMED |
+| `player.6E` | he dies at once: `cliff1`, when he is below its last marker ([health](player-health.md)) | CONFIRMED |
+| `block.36 = n` | the block goes a square by path 6, over an edge too: 0 to +y, 1 to +x, 2 to -y, 3 to -x. `tomb1` | CONFIRMED |
+| `monster.40 = 1`, `0` | doubles the health it has, or halves it again. The `morlock` of `boss2` | CONFIRMED |
+
+Read and with nothing to do here:
+
+- `object.55 = 0` keeps a physical object from falling, and any other number lets it fall
+  again (INFERRED: its state bit skips the search for a floor). `skinnr1` uses it on
+  its blocks while the floor under them is hidden. Ours only fall after a push.
+- `game.9E` is 1 while the ring of the glyphs is open (CONFIRMED). The scripts stand
+  still then.
+- `game.86` tells a bit that nothing sets in the code that was read; it is 0.
+
+Not done yet:
+
+- Weather: `game.58 = percent` and `game.59 = percent` (INFERRED: how much snow and rain
+  falls; dying sets both to 0), and `unit.70`, `unit.71`, the distances of the fog.
+- Bosses: `object.33`, `38`, `A3`, `A4`, and `5E`/`5F` that set `alukabss` on fire.
+- `player.20` with 1, 2 and 4, `player.A5` (`tower11`), `game.96` (a film by its number).
 
 ## Census
 

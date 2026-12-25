@@ -35,6 +35,10 @@ pub enum CastOrder {
     Floor(bool),
     /// Start this one of its own list of effects.
     Effect(u8),
+    /// Push a block a square: 0 to +y, 1 to +x, 2 to -y, 3 to -x.
+    Shove(u8),
+    /// Make a monster twice as strong, or as it was.
+    Strengthen(bool),
     /// Be gone: 2 and 5 in pieces, 1 as its header says, 0 and 6 at once.
     End(u8),
 }

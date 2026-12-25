@@ -215,6 +215,11 @@ impl Health {
         self.dying
     }
 
+    /// He dies, whatever health he has.
+    pub fn perish(&mut self) {
+        (self.dying, self.perished, self.value) = (false, true, RESPAWN_HEALTH);
+    }
+
     /// Whether a hit is taken now: not during the pause after the last hit
     /// or a forced shift, and not at or below [`DYING_AT`].
     pub fn can_be_hit(&self) -> bool {
@@ -241,9 +246,7 @@ impl Health {
                     self.value = DYING_AT;
                     HealthEvent::Dying
                 } else if self.value < 0 {
-                    self.dying = false;
-                    self.perished = true;
-                    self.value = RESPAWN_HEALTH;
+                    self.perish();
                     HealthEvent::Died
                 } else {
                     HealthEvent::None

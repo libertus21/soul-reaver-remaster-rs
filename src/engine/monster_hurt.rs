@@ -132,6 +132,8 @@ pub struct Blow {
 pub struct Hurt {
     /// Health lost, in 1/4096 units.
     lost: i64,
+    /// A script made it twice as strong.
+    doubled: bool,
     blow: Option<Blow>,
     /// The push: distance along its facing, length in ticks, ticks done.
     push: (i64, i64, i64),
@@ -635,12 +637,22 @@ impl MonsterBrain {
         self.remember(Sensed { distance, local, senses: 0, fresh: false, expires });
     }
 
+    /// A script doubles the health it has, or gives it back as it was.
+    pub fn strengthen(&mut self, on: bool) {
+        if self.hurt.doubled != on {
+            let now = self.health();
+            let then = if on { now * 2 } else { (now + 1) / 2 };
+            self.hurt.doubled = on;
+            self.hurt.lost -= (then - now) << 12;
+        }
+    }
+
     /// Health comes back a little every frame, but not soon after a stun.
     pub(super) fn heal(&mut self) {
         let Some(combat) = self.combat() else { return };
         let gain = i64::from(combat.regain) * TIME_MULT_PER_TICK;
         if !self.mortal() && !self.ghostly() && self.clock() > self.hurt.weak_until {
-            self.hurt.lost = (self.hurt.lost - gain).max(0);
+            self.hurt.lost = (self.hurt.lost - gain).max(self.hurt.lost.min(0));
         }
     }
 
@@ -876,6 +888,20 @@ pub(crate) mod tests {
         brain.take_blow(position, blow(300, 0x1000));
         run(&mut brain, &mut position, 20);
         assert_eq!((brain.facing(), position), (0, [0, -240, 0]));
+    }
+
+    #[test]
+    fn a_script_doubles_its_health_once_and_takes_it_back() {
+        let mut brain = wounded(0x42);
+        for (on, health) in [(true, 0x4000), (true, 0x4000), (false, 0x2000)] {
+            brain.strengthen(on);
+            assert_eq!(brain.health(), health);
+        }
+        brain.strengthen(true);
+        brain.take_blow([0; 3], blow(-300, 0x3000));
+        assert_eq!(brain.health(), 0x1000);
+        brain.heal();
+        assert!(brain.health() >= 0x1000);
     }
 
     #[test]
