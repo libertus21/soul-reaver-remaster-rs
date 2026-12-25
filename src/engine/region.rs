@@ -251,12 +251,16 @@ impl Region {
         door: &Doorway,
     ) -> Result<Option<String>, RunError> {
         let target = key(&door.target);
+        if door.home && target == key(&main.world().level.name) {
+            main.wake();
+            return Ok(Some(target));
+        }
         let unit = match self.units.remove(&target) {
             Some(unit) => Some(unit),
             None => self.load(main, assets, bigfile, &target)?,
         };
         let there = unit.and_then(|unit| {
-            let corner = twin(&unit.world().doorways, door)?.corner;
+            let corner = if door.home { unit.home()?.0 } else { twin(&unit.world().doorways, door)?.corner };
             Some((unit, corner))
         });
         let Some((mut unit, corner)) = there else {
@@ -265,6 +269,9 @@ impl Region {
         };
         let left = key(&main.world().level.name);
         main.cross_with_scripts(&mut unit, std::array::from_fn(|axis| corner[axis] - door.corner[axis]));
+        if door.home {
+            main.wake();
+        }
         self.units.insert(left.clone(), unit);
         self.join(main);
         Ok(Some(left))
