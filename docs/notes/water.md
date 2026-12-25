@@ -61,10 +61,19 @@ In the spectral realm the water does nothing to him.
 With the ability he enters the swim state, with his own physics (damping
 and the `RazielData` swim fields): `swimming.md`.
 
-## 4. In the engine
+## 4. Scripts set the height
+
+`unit.41 = height` writes the height of a unit's water, at once. Eight units use it, on
+themselves or on the next one: `cliff1`, `cathy3`, `cityout1`, `aluka29`, `city9`,
+`city19`, `city20` and `htorm1`; the height comes from a marker (`marker.05.08`, its z).
+In `cityout1` the moat is at -2285 for who comes from `cityout2` or sets off signal 98,
+and signal 99 takes it down to -6123. If the unit is not loaded the action waits for it.
+
+## 5. In the engine
 
 - `level::water_level` reads the height and `World.level.water` keeps it.
 - `PlayerMoves.pelvis` is bone 1's height at rest, from the model.
+- `EventRuntime::take_water` gives the height that a script has set.
 - `FrameState::in_deep_water` runs the rule of §3 before the health update.
   `Health::drown` sets the one bar.
 - Tests: `the_water_level_is_stored_or_read_from_a_level_water_face`,
@@ -79,6 +88,7 @@ and the `RazielData` swim fields): `swimming.md`.
 - The swim ability comes from `aluka6`'s script, or with the Lost Levels
   and the demo (`abilities.md`).
 - The unit flag that makes a whole unit water is not read.
+- A saved game does not keep the height that a script set.
 - Scripts raise or lower the water with a part of the level
   ([terrain groups](terrain-groups.md)); how the original draws its surface
   meanwhile was not read.

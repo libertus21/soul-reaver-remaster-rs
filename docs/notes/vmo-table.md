@@ -1,40 +1,80 @@
-# vmo-table - the room VMO object table
+# The vertex objects of a unit
 
-Parser: `src/vmo.rs` (`vmo::parse(unit_data)`), clean-room over the
-base-relative unit data slice.
+Parts of the level whose vertices move or change colour, frame by frame: water, the
+light of torches, a beam of sun. The game calls them vertex morph objects, and their
+names begin with `vmo`. Status: read in the binary (CONFIRMED) unless a line says
+otherwise. Reader: `src/vmo.rs`.
 
-## Layout
-- Header slot `0x02` (byte `0x08`) is the record count; slot `0x03`
-  (byte `0x0C`) is the record-array offset. Count 0 means no VMO table.
-- Records are `0x3C` bytes, contiguous from the offset.
-- Per record: dword 7 (`+0x1C`) = kind (1/2/3 in the corpus); dword 9
-  (`+0x24`) = program/blob offset; dword 10 (`+0x28`) = parameter/count;
-  dword 14 (`+0x38`) = pointer to an 11-byte NUL-terminated VMO name
-  (`vmotorch`, `vmowarp`, `vmorefl`, `vmowater`, `vmolight`, `vmoflame`,
-  `vmoface*`, `vmounder*`, ...).
-- The parser exposes `VmoEntry { name, kind, blob_offset, parameter,
-  record_offset }` and typed out-of-range errors; record count is reader-bound
-  at 4096.
+216 of the 375 units of the archive have them, 735 in all (`tools/py/vertex_objects.py`).
 
-## Check
-`UNDER1` header slots 0x02/0x03 read `13` records at `0x1FDB4`; the first
-names are `vmounder04`, `vmounder03`, `vmounder02` (kind 1).
+## The data
 
-## Not yet
-- The dword 9 blob (`4 + 6 * count` fit was only partial) is per-kind and its
-  entry size is still UNKNOWN; `vmo_active` (PlayApp) is keyed by the parsed
-  names and awaits a renderer that consumes this table.
-- Hook: `PlayApp` reloads the unit's `VmoTable` on open/warp/door change, matches each applied `script-vmo` cue name and logs `script-vmo entry object=<name> kind=<k> parameter=<p> blob=0x<off>`; `active_vmo_entries()` returns table entries with `vmo_active` state for the renderer. Geometry placement from the dword 9 blob is still unknown, so nothing is drawn yet.
+Header `+0x08` is how many there are and `+0x0C` where they are. Each takes `0x3C` bytes:
 
-## Blob dword 9 observations (UNDER1)
-- Records `vmounder04/03/02` (kind 1) share `blob_offset=0x225DC` and dword10 `21/20/10`.
+| At | Size | What |
+|---|---|---|
+| `+0x00` | u16 | flags |
+| `+0x02` | s16 | the terrain group it goes with |
+| `+0x04` | s16 | the first of its tables for the times of the day |
+| `+0x08` | s16 | the table it uses |
+| `+0x0A` | s16 | `0x1000` in those looked at; its use was not seen |
+| `+0x0C` | s32 | the frame |
+| `+0x10` | 3 × s16, u16 | centre and radius of the sphere it is in: what the camera does not see is not worked out |
+| `+0x1C` | u32 | how many tables |
+| `+0x20` | ptr | their pointers |
+| `+0x24` | ptr | the table it uses; the game sets it |
+| `+0x28` | u32 | how many vertices |
+| `+0x2C` | ptr | the vertices |
+| `+0x30` | u32 | how many vertices between others |
+| `+0x34` | ptr | those |
+| `+0x38` | ptr | its name |
 
-- At `0x225DC`: dword `75`, dword `0`, then a 3-byte pattern growing with a constant step (`00 08 04 | 00 10 08 | 00 18 0c | 00 20 10 ...`; as u24 little-endian the step is `0x040800`).
+Flags:
 
-- Dword 8 (`+0x20`) points to a pointer list of names (`0x200C0`), not geometry.
+| Bit | What | Objects |
+|---|---|---|
+| `0x02` | stopped | scripts set it |
+| `0x04` | the vertices change colour | 682 |
+| `0x08` | they move, when `0x04` is not set | 53 |
+| `0x10` | only the vertices under a height, which goes with its terrain group | 2 |
+| `0x80` | four tables for the times of the day, which go over into each other | none in the archive |
+| `0x100` | in the spectral realm red and blue change places | 222 |
 
-- The consumer of this blob has not been located in the original; the per-kind stride/entries remain UNKNOWN. Do not guess positions from it yet.
+A table is a s32, how many frames it has, and then the frames: three s8 (red, green,
+blue) for colours, three s16 (x, y, z) for places.
 
-- Confirmed in original: the relocation walker iterates the header slot 0x02/0x03 array with stride 0x3c (its struct pointer is data_base - 8, so +0x10/+0x14 map to header bytes +0x08/+0x0C). Per VMO record it relocates pointers at +0x20 (type-indexed name list), +0x24 (companion blob), +0x2c, +0x34 and +0x38 (name); no 0x3c -> 0x58 copy exists, records stay 0x3c in the raw block.
-- Resolver confirmed in original: the EVENT descriptor-table setup handles type-7 descriptors by matching the descriptor area id and comparing the descriptor name against each 0x3c record name at +0x38 (case helper) over the level VMO table (count at +0x08, records at +0x0c) and stores the raw record pointer; the failure string is 'Can not find vertex morph object'. So VMO = Vertex Morph Object and VmObject 0xD/0xE toggles flags bit 0x2 in record dword 0.
-- Type-7 descriptor layout confirmed: i16 type=7, i16 word (+2), u32 area id (+4), inline NUL name at +0x08, resolved VMO record pointer stored at +0x14 (short*+10); FUN_0049b1d0 fills +0x14 with the matching 0x3c table record.
+A vertex of a colour object is two s16: its number in the unit's vertices and the frame
+it is ahead by. One that moves is five: the number, its x, y, z at rest, and the frame it
+is ahead by. The number of a frame is `(ahead + frame) % frames`, and its values are added
+to the colour, or to the place at rest.
+
+One between others is four s16: its number, those of two others, and how far it is from
+the first to the second, of `0x1000`.
+
+## Time
+
+The frame goes on by one every 1/30 s and round, unless it is stopped.
+
+## Scripts
+
+A descriptor of type 7 names one: unit at `+4`, name at `+8`. All 319 in the archive
+name one of their own unit.
+
+| Attribute | Do | Ask |
+|---|---|---|
+| `0D` | goes on (`0`: stops) | it goes on |
+| `0E` | stops (`0`: goes on) | it is stopped |
+| `63` | uses this table | the table |
+| `64` | this frame; `-1` does nothing | the frame |
+
+`sunrm1` asks for the frame. Once the rooms of the gas and the steam run
+(`gasrm1:event 1` and `htorm1:event 1`, both 2 in variable 1), the beam of the sun goes
+around in 180 frames. If he comes back to the material realm while it is at frame 71 to
+108 it stays on the mirror, and the altar gives him the glyph of sunlight.
+
+## In the engine
+
+- `engine::event_runtime::morphs` has the state, for the scripts.
+- They are not drawn yet: the vertices neither move nor change colour.
+- A saved game does not keep them. The scripts that need them set them when the unit
+  is loaded.

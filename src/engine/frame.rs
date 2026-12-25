@@ -4292,6 +4292,7 @@ impl FrameState {
             self.script_place = events.to_use();
             self.set_terrain(events.terrain());
             self.raise_water(events.water_rise());
+            self.world.level.water = events.take_water().or(self.world.level.water);
             for (number, order) in events.take_orders() {
                 let Some(id) = events.record_of(number).and_then(|slot| self.cast.who(slot)) else { continue };
                 if let Some(turn) = self.switches.get_mut(&id).map(|switch| switch.obey(order)) {

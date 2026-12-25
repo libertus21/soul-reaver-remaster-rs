@@ -6,7 +6,8 @@ Usage (inside tools/py, without -I, because it imports another script):
 Walks the scripts of every unit (docs/notes/event-script.md, event-decode.md).
 For each attribute it prints how often it is read in a condition, set to a value
 or applied, in how many units, and the objects it is used on most. With a unit
-it prints that unit's scripts as text instead; `or` ends a slot that has no
+it prints that unit's scripts as text instead, with the unit before what is
+of another one (`gasrm1:event 1`); `or` ends a slot that has no
 action, which runs the next one there is. Read-only.
 """
 import collections
@@ -28,9 +29,14 @@ COMPARE = {4: '==', 0x17: '!=', 0x20: '&'}
 MATH = {0xD: '+', 0xE: '-', 0xF: '*', 0x10: '/', 0x13: '>', 0x14: '>=', 0x15: '<', 0x16: '<=', 0x18: '%'}
 
 
+UNIT_ID = 0x3E * 4
+
+
 class Scripts:
-    def __init__(self, region):
+    def __init__(self, region, units={}):
+        """`units` gives the names of the units by their ids."""
         self.region = region
+        self.units = units
         self.names = {}
         for name, record in placed(region):
             self.names[struct.unpack_from('<I', region, record + RECORD_ID)[0]] = name
@@ -57,10 +63,16 @@ class Scripts:
         kind = KINDS.get(self.half(at), '?')
         if kind == 'Instance':
             return kind, self.names.get(self.word(at + 8), 'object %d' % self.word(at + 8))
+        unit = self.units.get(self.word(at + 4), '')
+        if kind == 'Ins1':
+            return kind, 'unit %s' % (unit or index)
+        other = '%s:' % unit if unit and self.word(at + 4) != self.word(UNIT_ID) else ''
         if kind in ('Event', 'Signal'):
-            return kind, '%s %d' % (kind.lower(), self.half(at + 2))
+            return kind, '%s%s %d' % (other, kind.lower(), self.half(at + 2))
         if kind == 'TGroup':
-            return kind, 'group %d' % self.half(at + 2)
+            return kind, '%sgroup %d' % (other, self.half(at + 2))
+        if kind == 'VmObject':
+            return kind, 'vertices %s' % self.region[at + 8:at + 24].split(b'\0')[0].decode('ascii', 'replace')
         return kind, '%s %d' % (kind.lower(), index)
 
     def run(self, record, table):
@@ -139,10 +151,12 @@ def main(argv):
     uses, where, objects = collections.Counter(), collections.defaultdict(set), collections.defaultdict(collections.Counter)
     failed = total = ors = 0
     with_ors = set()
-    for name, region in units(argv[1]):
+    every = list(units(argv[1]))
+    ids = {struct.unpack_from('<I', region, UNIT_ID)[0]: name for name, region in every if len(region) >= UNIT_ID + 4}
+    for name, region in every:
         if len(argv) == 3 and name.lower() != argv[2].lower():
             continue
-        scripts = Scripts(region)
+        scripts = Scripts(region, ids if len(argv) == 3 else {})
         try:
             if len(argv) == 3:
                 listing(scripts)

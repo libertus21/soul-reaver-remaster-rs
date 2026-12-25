@@ -206,6 +206,8 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
+- The rays of the sun in `sunrm1` turn and stay for the scripts, but are not drawn
+  ([vmo-table](vmo-table.md)).
 - The whole way from `fire6` to the brazier was not walked in one go.
 - Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
   window and comes to lie in the next unit, `soundg4`
