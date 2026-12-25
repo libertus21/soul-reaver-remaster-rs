@@ -5452,9 +5452,16 @@ impl FrameState {
             self.player_vertical_velocity = vertical;
         }
 
-        let Ok(position) = self.live.get(player).map(|object| object.position) else {
+        let Ok(mut position) = self.live.get(player).map(|object| object.position) else {
             return;
         };
+        // A jump up a slope goes along it, not under it.
+        if matches!(self.player_jump, Some(PlayerJump::Air { .. }))
+            && !self.world.is_shaft()
+            && let Some(height) = self.world.collision.risen_ground(stood, position)
+        {
+            position[UP] = height;
+        }
         let gliding = matches!(self.player_jump, Some(PlayerJump::Glide { .. }));
         let lifted = if self.player_grounded {
             self.lift = Lift::default();
@@ -6711,6 +6718,30 @@ pub(crate) mod tests {
         assert_eq!(frame.player_rescues(), 1);
         let at = frame.player_position().expect("a player");
         assert!((200..=300).contains(&at[0]) && at[2] == 0, "{at:?}");
+    }
+
+    #[test]
+    fn a_running_jump_goes_up_a_slope_and_not_under_it() {
+        for rise in [200, 900, 1900] {
+            let mut world = world_with_raziel();
+            let vertices = [[0, -9000, 0], [2000, -9000, rise], [2000, 9000, rise], [0, 9000, 0]];
+            world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3]]);
+            let mut frame = FrameState::new(world);
+            frame.set_player_sight_point([0, 0, 400]);
+            frame.place_player([100, 0, rise / 20]);
+            frame.queue_input(InputEvent::press(InputButton::Right));
+            (0..10).for_each(|index| tick(&mut frame, index));
+            frame.queue_input(InputEvent::press(InputButton::Jump));
+            let mut top = 0;
+            for index in 10..50 {
+                tick(&mut frame, index);
+                let at = frame.player_position().expect("a player");
+                let over = at[2] - at[0] * rise / 2000;
+                assert!(over >= -2, "rise {rise}: {at:?}");
+                top = top.max(over);
+            }
+            assert!(top > 100 || rise == 1900, "rise {rise}: he left the ground, {top}");
+        }
     }
 
     #[test]
@@ -8002,7 +8033,7 @@ pub(crate) mod tests {
             [-1000, -2000, 1000], [1000, -2000, 1000],
             [-3000, -3000, 0], [3000, -3000, 0], [3000, 3000, 0], [-3000, 3000, 0],
         ];
-        let faces = [[0u32, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4], [6, 7, 8], [6, 8, 9]];
+        let faces = [[0u32, 1, 2], [0, 2, 3], [3, 5, 2], [3, 4, 5], [6, 7, 8], [6, 8, 9]];
         world.collision = CollisionMesh::from_room_triangles(&vertices, &faces);
         let mut frame = FrameState::new(world);
         let ledges = [gait(7, false, [0; 3]), gait(6, true, [0; 3]), gait(8, false, [0, -324, 511])];

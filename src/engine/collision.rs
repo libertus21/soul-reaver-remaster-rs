@@ -930,6 +930,16 @@ impl CollisionMesh {
         self.highest_surface(h0, h1, max_up, true).map(|(height, _)| height)
     }
 
+    /// Where a jump that went from `from` to `to` in one tick is, when the ground
+    /// rose over it: on the ground. `None` when it is still in the air.
+    pub fn risen_ground(&self, from: [i32; 3], to: [i32; 3]) -> Option<i32> {
+        let across = f64::from(to[HORIZONTAL_A] - from[HORIZONTAL_A]).hypot(f64::from(to[HORIZONTAL_B] - from[HORIZONTAL_B]));
+        // The steepest floor has 60 degrees.
+        let reach = (across * 3f64.sqrt()).ceil() as i32;
+        let height = self.highest_floor(to[HORIZONTAL_A], to[HORIZONTAL_B], to[UP].saturating_add(reach))?;
+        (height > to[UP]).then_some(height)
+    }
+
     fn highest_surface(&self, h0: i32, h1: i32, max_up: i32, only_floors: bool) -> Option<(i32, u16)> {
         if self.surfaces.is_empty() {
             return None;
@@ -1072,7 +1082,7 @@ impl CollisionMesh {
                 grounded: false,
             };
         }
-        let contact = self.ground_height(horizontal[0], horizontal[1], up.saturating_add(MAX_STEP_UP_UNITS));
+        let contact = self.highest_floor(horizontal[0], horizontal[1], up.saturating_add(MAX_STEP_UP_UNITS));
         let above = self.highest_floor(horizontal[0], horizontal[1], candidate_up.saturating_add(probe.up));
         match contact.max(above) {
             Some(surface) if candidate_up.saturating_sub(probe.down) <= surface => VerticalStep {
