@@ -303,6 +303,10 @@ units under their floor. With a 4-unit tolerance he fell forever in 34 of the
 
 **In the engine:** `GroundProbe` in `engine::collision`. The top uses the rest
 pose. Surfaces above the feet must face up, so a ceiling never counts.
+A floor holds him from its front only, so he does not stand on the back of a ceiling.
+A jump has no probe, so the ground that rose over it in one tick lifts it
+(`CollisionMesh::risen_ground`). Without it the slope before him counted as a ceiling:
+it ended every running jump uphill, and he fell under the slope.
 Slopes over 45 degrees slide him down; the speed (90 units per frame) is ours,
 the original's is UNKNOWN. Faces over 60 degrees are walls. When he comes down on
 one, his feet slide along it to the floor at its foot (`CollisionMesh::slid_off`), at
@@ -393,4 +397,13 @@ This is ours: what the original does is UNKNOWN. A headless run prints
 `raziel fell out=N`.
 
 `tools/py/roam_levels.py` walks him at random through every level to find such
-places: with seed 1, 23 of 326 levels have one.
+places. With seed 1 and 900 ticks these are left, and none is reached so in the game:
+
+| Level | Why he falls |
+|---|---|
+| `huba14` | `huba10` hides the whole unit until its bridge is down, and the walk starts inside it |
+| `skinnr11` | its doorway leads to the lower storey of `skinnr1`, which is hidden until its switch is pulled; there is no other way to `skinnr11` |
+| `city10`, `city11` | no level leads to these two. The doorway of `city10` to `city11` is 639 before and 1073 over the opening it belongs to, so he walks out of the opening |
+| `chrono19` | the stage of the scene with Moebius: a flat floor without walls |
+
+With the bridge down and the switch pulled, the same walks in `huba14` and `skinnr11` have none.
