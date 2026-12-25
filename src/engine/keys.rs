@@ -191,7 +191,8 @@ impl Action {
             Self::Crouch => InputButton::Crouch,
             Self::Glyphs => InputButton::Glyphs,
             Self::Sneak => InputButton::Sneak,
-            Self::Map | Self::Look => return None,
+            Self::Look => InputButton::Look,
+            Self::Map => return None,
         })
     }
 }

@@ -57,6 +57,20 @@ fn transposed(turn: Mat3) -> Mat3 {
     [0, 1, 2].map(|row| [0, 1, 2].map(|col| turn[col][row]))
 }
 
+/// The bones that bend when he looks around by hand, and how much of it each
+/// one takes. When he aims, his chest takes it all.
+pub fn bends(aims: bool) -> &'static [(usize, f32)] {
+    if aims { &[(14, 1.0)] } else { &[(14, 0.5), (16, 0.3), (HEAD, 0.2)] }
+}
+
+/// Bend one bone of a pose to the left and up. `bones` is where the pose puts
+/// them, as he stands.
+pub fn bend(bones: &[PoseMatrix], [parent, bone]: [usize; 2], [left, up]: [f32; 2], poses: &mut [SlotPose]) {
+    let (Some(from), Some(parent), Some(slot)) = (bones.get(bone), bones.get(parent), poses.get_mut(bone)) else { return };
+    let turned = pose::mat3_mul(pose::rotation_from_binary_angles(-up, 0.0, left), from.rotation);
+    *slot = with_rotation(slot, pose::mat3_mul(transposed(parent.rotation), turned));
+}
+
 fn angle(y: f32, x: f32) -> f32 {
     pose::binary_angle_from_radians(y.atan2(x))
 }
@@ -141,6 +155,20 @@ mod tests {
         after(&mut head, Gaze::Free, 0.0, 1);
         after(&mut head, Gaze::Free, 0.0, BACK.into());
         assert!(head.shown.is_none(), "back to his clip");
+    }
+
+    #[test]
+    fn a_bone_bends_to_his_left_and_up_whatever_it_hangs_from() {
+        let turned_by = |angle| PoseMatrix { rotation: pose::rotation_from_binary_angles(0.0, 0.0, angle), ..PoseMatrix::identity() };
+        // It looks ahead, though what it hangs from is turned.
+        let mut poses = [STILL; 2];
+        poses[1] = with_rotation(&STILL, transposed(turned_by(300.0).rotation));
+        bend(&[turned_by(300.0), PoseMatrix::identity()], [0, 1], [512.0, 0.0], &mut poses);
+        let ahead = |poses: &[SlotPose; 2]| turned(pose::mat3_mul(turned_by(300.0).rotation, rotation_of(&poses[1])), [0.0, -1.0, 0.0]);
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(close(ahead(&poses), [half, -half, 0.0]), "{:?}", ahead(&poses));
+        bend(&[turned_by(300.0), PoseMatrix::identity()], [0, 1], [0.0, 512.0], &mut poses);
+        assert!(close(ahead(&poses), [0.0, -half, half]), "{:?}", ahead(&poses));
     }
 
     #[test]

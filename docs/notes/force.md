@@ -56,8 +56,6 @@ It ends in a ring that grows from 20 to 512 (effect 23 of the rings) and sound 1
 ## Limits
 
 - He cannot throw it while he swims, as he can in the original.
-- He cannot aim up or down by hand (the first-person view of the original). The four
-  marks of `bonus1` lie lower than its flight, so they were not hit.
 - Some monsters are also knocked in a way of their own; not done.
 - The hum in his hand, almost silent in the original, is not played.
 - A bolt hits nothing in the next unit, as thrown weapons. So the door of `aluka20`,

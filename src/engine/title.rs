@@ -830,7 +830,7 @@ mod tests {
             title.press(Press::Down);
         }
         assert_eq!(chosen(&title), key("line 116", "[Shift]"), "it passes over what the engine has not");
-        for _ in 0..2 {
+        for _ in 0..3 {
             title.press(Press::Down);
         }
         assert_eq!(chosen(&title), ("line 79".to_string(), None));

@@ -117,6 +117,12 @@ pub fn camera_turn(right: [i16; 2], sensitivity: u8) -> [f32; 2] {
     [(pushed[0] * 2.0).clamp(-8.0, 8.0) * 32.0, pushed[1].clamp(-4.0, 4.0) * -16.0]
 }
 
+/// The same while he looks around by hand.
+pub fn look_turn(right: [i16; 2], sensitivity: u8) -> [f32; 2] {
+    let pushed = right.map(|axis| (i32::from(axis) * 2 * i32::from(sensitivity) / 10) as f32);
+    [pushed[0] / 3.0, pushed[1] / -4.0]
+}
+
 /// The pad that the player holds: the last one that was touched.
 #[derive(Debug, Default)]
 pub struct Pad {
