@@ -103,7 +103,7 @@ Header fields are dwords, often called "slots" (slot `k` is byte `4k`).
 |---|---|---|---|
 | `0x00` | `0x00` | pointer to the **room record** (§4) | CONFIRMED |
 | `0x04` | `0x01` | pointer to the material **light list**: ambient `r, g, b, pad`, `u32` count, pointer to that many 64-byte groups (`notes/object-lighting.md`) | CONFIRMED |
-| `0x08` / `0x0C` | `0x02` / `0x03` | count / pointer of `0x3C`-byte records (AI/path/trigger, role UNKNOWN) | CONFIRMED shape |
+| `0x08` / `0x0C` | `0x02` / `0x03` | count / pointer of `0x3C`-byte records: the **vertex objects**, whose vertices move or change colour frame by frame, such as water and torchlight (`notes/vmo-table.md`) | CONFIRMED |
 | `0x3C` | | material back colour `r, g, b, pad` | CONFIRMED |
 | `0x54` | `0x15` | pointer to the spectral light list, the same shape | CONFIRMED |
 | `0x40` | | spectral back colour `r, g, b, pad` | CONFIRMED |

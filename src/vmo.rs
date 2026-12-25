@@ -7,9 +7,17 @@
 
 use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VmoEntry {
     pub name: String,
+    /// 2 stopped, 4 its vertices change colour, 8 they move, 0x80 its tables are
+    /// for the times of the day.
+    pub flags: u16,
+    /// The table it begins with, its frame, and how many frames each table has.
+    pub table: u16,
+    pub frame: i32,
+    pub lengths: Vec<u32>,
+    /// How many tables it has.
     pub kind: u32,
     pub blob_offset: u32,
     pub parameter: u32,
@@ -79,9 +87,16 @@ pub fn parse(data: &[u8]) -> Result<VmoTable, VmoError> {
         let Some(name) = c_string(data, name_offset as usize) else {
             return Err(VmoError::NameOutOfRange { offset: name_offset });
         };
+        let kind = u32_at(data, record + 0x1C).unwrap_or(0);
+        let tables = u32_at(data, record + 0x20).unwrap_or(0) as usize;
+        let length = |table: usize| u32_at(data, u32_at(data, tables.checked_add(table * 4)?)? as usize);
         entries.push(VmoEntry {
             name,
-            kind: u32_at(data, record + 0x1C).unwrap_or(0),
+            flags: u32_at(data, record).unwrap_or(0) as u16,
+            table: u32_at(data, record + 8).unwrap_or(0) as u16,
+            frame: u32_at(data, record + 0x0C).unwrap_or(0) as i32,
+            lengths: (0..kind.min(MAX_ENTRIES) as usize).map_while(length).collect(),
+            kind,
             blob_offset: u32_at(data, record + 0x24).unwrap_or(0),
             parameter: u32_at(data, record + 0x28).unwrap_or(0),
             record_offset: record as u32,
@@ -106,6 +121,10 @@ mod tests {
         let first = 0x100usize;
         let second = first + RECORD_SIZE;
         put_u32(&mut data, first + 0x1C, 1);
+        put_u32(&mut data, first, 0x10004);
+        put_u32(&mut data, first + 0x20, 0x178);
+        put_u32(&mut data, 0x178, 0x180);
+        put_u32(&mut data, 0x180, 60);
         put_u32(&mut data, first + 0x24, 0x180);
         put_u32(&mut data, first + 0x28, 0x15);
         put_u32(&mut data, first + 0x38, 0x1A0);
@@ -117,6 +136,7 @@ mod tests {
         assert_eq!(table.entries.len(), 2);
         assert_eq!(table.entries[0].name, "vmounder04");
         assert_eq!(table.entries[0].kind, 1);
+        assert_eq!((table.entries[0].flags, table.entries[0].lengths.as_slice()), (4, &[60][..]));
         assert_eq!(table.entries[0].record_offset, 0x100);
         assert_eq!(table.entries[1].name, "vmolight");
         assert_eq!(table.entries[1].kind, 2);

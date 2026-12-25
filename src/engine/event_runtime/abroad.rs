@@ -109,6 +109,7 @@ impl EventRuntime {
                 Id::Object(read_u32(&self.data, entry + 8).filter(|id| !self.placed.contains_key(id))?)
             }
             (Kind::Event, 3) | (Kind::TGroup, 4) | (Kind::Signal, 6) => Id::Number(read_i16(&self.data, entry + 2)?),
+            (Kind::Ins1, 5) => Id::Number(unit),
             _ => return None,
         };
         Some((unit, id))
@@ -162,7 +163,13 @@ impl EventRuntime {
         }
         let Some(there) = self.abroad.units.get_mut(&unit) else { return };
         there.sound = self.sound;
-        let value = moved(value, self.origin, there.origin);
+        let value = match (what, moved(value, self.origin, there.origin)) {
+            // The height of its water.
+            (Val::Attr { target, attr: 0x41, .. }, Val::Num(height)) if matches!(**target, Val::Obj(Kind::Ins1, _)) => {
+                Val::Num(height + self.origin[2] - there.origin[2])
+            }
+            (_, value) => value,
+        };
         there.assign_target(what, value, 0, word, between(player_pos, self.origin, there.origin));
     }
 
@@ -244,6 +251,18 @@ mod tests {
         assert_eq!([(); 2].map(|()| events.resolve(&used, 0, 0, [0; 3])), [1, 0].map(|used| Some(Val::Num(used))));
         events.abroad.wake(&BTreeSet::new());
         assert!(events.waits_for(&place, 0), "it is too far away");
+    }
+
+    #[test]
+    fn a_script_sets_the_water_of_the_next_unit() {
+        let (mut events, water) = (here(5, 0), attr(Kind::Ins1, 0x41, Vec::new()));
+        events.origin = [0, 0, 300];
+        assert!(events.waits_for(&water, 0), "until that unit is loaded");
+        events.abroad.put(2, there());
+        events.assign_target(&water, Val::Num(-2285), 0, 0, [0; 3]);
+        assert_eq!(events.take_water(), None);
+        let next = events.abroad.units.get_mut(&2).expect("the unit");
+        assert_eq!([(); 2].map(|()| next.take_water()), [Some(-1985), None], "in its own coordinates");
     }
 
     #[test]

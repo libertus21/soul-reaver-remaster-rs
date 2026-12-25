@@ -8,6 +8,7 @@
 //! runs here too. See `docs/notes/event-runtime.md` and `live-scenes.md`.
 
 pub mod abroad;
+pub mod morphs;
 pub mod stage;
 
 use std::cell::{Cell, RefCell};
@@ -355,6 +356,10 @@ pub struct EventRuntime {
     first_flags: Vec<u16>,
     /// The ones that scripts raised or lowered, by their place there.
     lifts: BTreeMap<usize, Lift>,
+    /// The parts of the level whose vertices move.
+    morphs: Vec<morphs::Morph>,
+    /// The height that a script has just given the unit's water.
+    water: Option<i32>,
     /// The states of the doors and switches, and what the scripts ask of them.
     switches: HashMap<u32, u16>,
     /// How many times each was worked, and how many the scripts noticed. Asking
@@ -584,7 +589,8 @@ impl EventRuntime {
         let room = read_u32(&data, 0).filter(|room| *room != 0).map(|room| room as usize).unwrap_or(0);
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
-        let mut runtime = Self { data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let morphs = morphs::of(&data);
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -652,6 +658,7 @@ impl EventRuntime {
             }
         }
         self.move_terrain();
+        self.tick_morphs();
         // The unit he is in moves the camera on for all.
         if !frame.is_beside() {
             let watched = self.abroad.watched(Some(self), pos);
@@ -879,6 +886,11 @@ impl EventRuntime {
     /// How far the scripts have raised the water.
     pub fn water_rise(&self) -> i32 {
         self.lifts.values().map(|lift| lift.wet).sum()
+    }
+
+    /// The height that a script has given the water since the last call.
+    pub fn take_water(&mut self) -> Option<i32> {
+        self.water.take()
     }
 
     /// The flags of the groups that scripts changed, and how far they raised
@@ -1306,6 +1318,7 @@ impl EventRuntime {
                 }
                 match (kind, *attr, id) {
                     (Kind::Game, 0x1B, _) => Some(Val::Bits(word)),
+                    (Kind::VmObject, attr, id) => self.morphs[self.morph(signal_index, id)?].read(attr).map(Val::Num),
                     (Kind::Camera, 0x10, _) => Some(Val::Num(self.abroad.stage.mode)),
                     (Kind::Camera, 0x75, _) => Some(Val::Num(i32::from(self.abroad.stage.shot.as_ref().is_none_or(Shot::over)))),
                     (Kind::Camera, 0x43, _) => Some(Val::Num(self.abroad.stage.slowness)),
@@ -1623,6 +1636,17 @@ impl EventRuntime {
                         self.set_terrain(signal_index, *id, *attr, value != 0);
                     }
                 }
+                Val::Obj(Kind::VmObject, id) => {
+                    if let (Some(morph), Some(Val::Num(value))) = (self.morph(signal_index, *id), self.resolve(&value, signal_index, word, player_pos)) {
+                        self.morphs[morph].write(*attr, value);
+                    }
+                }
+                // The water of a unit.
+                Val::Obj(Kind::Ins1, _) if *attr == 0x41 => {
+                    if let Some(Val::Num(height)) = self.resolve(&value, signal_index, word, player_pos) {
+                        self.water = Some(height);
+                    }
+                }
                 Val::Obj(Kind::Signal, Id::Desc(desc)) => {
                     if let Some(Val::Num(value)) = self.resolve(&value, signal_index, word, player_pos) {
                         self.signal_values.insert((signal_index, *desc, *attr, inline.clone()), value);
@@ -1800,6 +1824,9 @@ impl EventRuntime {
                                 self.abroad.stage.restore();
                             }
                         }
+                        morph @ Val::Attr { .. } if matches!(&morph, Val::Attr { target, .. } if matches!(**target, Val::Obj(Kind::VmObject, _))) => {
+                            self.assign_target(&morph, Val::Num(1), signal_index, word, player_pos);
+                        }
                         path @ Val::Attr { .. } if spline_of(&path).is_some() => self.order_path(&path, None, signal_index),
                         Val::Attr { target, attr, inline } if matches!(*target, Val::Obj(Kind::TGroup, _)) => {
                             if let Val::Obj(_, desc) = *target {
@@ -1953,6 +1980,8 @@ pub(crate) mod tests {
             ],
         };
         EventRuntime {
+            morphs: Vec::new(),
+            water: None,
             data,
             unit: None,
             name: String::new(),
