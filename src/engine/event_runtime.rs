@@ -310,6 +310,8 @@ pub struct EventRuntime {
     met: HashMap<u32, bool>,
     /// The monsters that are here: whether each is dead, and whether it dies.
     fates: HashMap<u32, (bool, bool)>,
+    /// Those that he can suck in.
+    weak: HashSet<u32>,
     /// The objects that each clause of the last condition found (`list n`).
     found: Vec<Vec<u32>>,
     /// What Raziel has just gone around twice, and which way.
@@ -590,7 +592,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -629,6 +631,12 @@ impl EventRuntime {
             .placed
             .iter()
             .filter_map(|(id, placed)| Some((*id, frame.monster_fate(frame.cast().who(placed.slot)?)?)))
+            .collect();
+        self.weak = self
+            .placed
+            .iter()
+            .filter(|(_, placed)| frame.cast().who(placed.slot).is_some_and(|who| frame.is_weak(who)))
+            .map(|(id, _)| *id)
             .collect();
         self.around = self
             .placed
@@ -1014,6 +1022,9 @@ impl EventRuntime {
             (0x5B, &Val::Num(group)) if group >= 0 => PlayerOrder::Light(group as u8),
             (0x5C, &Val::Num(group)) if group >= 0 => PlayerOrder::SpectralLight(group as u8),
             (0x67, value) => PlayerOrder::Floor(!matches!(value, Val::Num(0))),
+            (0x6C, &Val::Num(degrees)) => PlayerOrder::Steepest(Some(degrees)),
+            (0x6D, _) => PlayerOrder::Steepest(None),
+            (0x6E, _) => PlayerOrder::Perish,
             // `player.6F = n` gives the ability bit `1 << n`.
             (0x6F, &Val::Num(bit)) if (0..32).contains(&bit) => PlayerOrder::Ability(bit as u8),
             _ => return,
@@ -1055,6 +1066,8 @@ impl EventRuntime {
             (0x67, _) => orders.push(CastOrder::Floor(on)),
             (0x04, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 7).map(CastOrder::End)),
             (0x37, &Val::Num(number)) => orders.extend(u8::try_from(number).ok().map(CastOrder::Effect)),
+            (0x36, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 4).map(CastOrder::Shove)),
+            (0x40, _) => orders.push(CastOrder::Strengthen(on)),
             _ => {}
         }
         self.cast_orders.extend(orders.into_iter().map(|order| (placed.slot, order)));
@@ -1362,6 +1375,16 @@ impl EventRuntime {
                     (Kind::Instance, STRUCK | FORCED, Id::Desc(_) | Id::Object(_)) => {
                         let id = self.object_id(signal_index, id)?;
                         Some(Val::Num(i32::from(self.struck.borrow_mut().remove(&(Kind::Instance, id, *attr)))))
+                    }
+                    // A creature without health that is still to be sucked in.
+                    (Kind::Instance, 0xA0, Id::Desc(_) | Id::Object(_)) => {
+                        Some(Val::Num(i32::from(self.weak.contains(&self.object_id(signal_index, id)?))))
+                    }
+                    // Dead, with its body there or not.
+                    (Kind::Instance, 0xA6, Id::Desc(_) | Id::Object(_)) => {
+                        let id = self.object_id(signal_index, id)?;
+                        let lies = self.fates.get(&id).is_some_and(|(dead, _)| *dead);
+                        Some(Val::Num(i32::from(lies || self.met.get(&id) == Some(&false))))
                     }
                     // A monster that lies dead, and one that is dying.
                     (Kind::Instance, 0x8B | 0xA7, Id::Desc(_) | Id::Object(_)) => {
@@ -1852,6 +1875,7 @@ impl EventRuntime {
                                     }
                                     (Id::Player, 0x4F) => self.player_orders.push(PlayerOrder::Release),
                                     (Id::Player, 0x54) => self.player_orders.push(PlayerOrder::LookAway),
+                                    (Id::Player, 0x6D | 0x6E) => self.order_player(attr, &Val::Num(1)),
                                     _ => {}
                                 }
                             }
@@ -2023,6 +2047,7 @@ pub(crate) mod tests {
             ground: None,
             met: HashMap::new(),
             fates: HashMap::new(),
+            weak: HashSet::new(),
             found: Vec::new(),
             around: HashMap::new(),
             struck: RefCell::default(),
@@ -2139,6 +2164,11 @@ pub(crate) mod tests {
             events.order_cast(5, 0x04, &Val::Num(way));
         }
         assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::End(0))]);
+        for (attr, value) in [(0x36, 1), (0x36, 4), (0x40, 1), (0x40, 0)] {
+            events.order_cast(5, attr, &Val::Num(value));
+        }
+        let orders = [CastOrder::Shove(1), CastOrder::Strengthen(true), CastOrder::Strengthen(false)];
+        assert_eq!(events.take_cast_orders(), orders.map(|order| (9, order)));
     }
 
     #[test]
@@ -2252,6 +2282,43 @@ pub(crate) mod tests {
         assert_eq!(rt.exec_action(&give(1), 0, 0, 0, [0; 3], &mut armed), None);
         assert_eq!(rt.exec_action(&give(40), 0, 0, 0, [0; 3], &mut armed), None);
         assert_eq!(rt.take_player_orders(), vec![PlayerOrder::Ability(1)], "a bit past 31 is not one");
+    }
+
+    #[test]
+    fn scripts_say_how_steep_he_stands_and_end_him() {
+        let mut rt = runtime();
+        let him = |attr| [Step { word: 0, op: StepOp::PushPlayer }, Step { word: 1, op: StepOp::Attr { target: Kind::Instance, attr, inline: Vec::new() } }];
+        let mut armed = Vec::new();
+        let mut limit = him(0x6C).to_vec();
+        limit.extend([Step { word: 2, op: StepOp::PushConst(70) }, Step { word: 3, op: StepOp::Assign }]);
+        rt.exec_action(&limit, 0, 0, 0, [0; 3], &mut armed);
+        for attr in [0x6D, 0x6E] {
+            let mut steps = him(attr).to_vec();
+            steps.push(Step { word: 2, op: StepOp::Apply });
+            rt.exec_action(&steps, 0, 0, 0, [0; 3], &mut armed);
+        }
+        assert_eq!(rt.take_player_orders(), [PlayerOrder::Steepest(Some(70)), PlayerOrder::Steepest(None), PlayerOrder::Perish]);
+    }
+
+    #[test]
+    fn scripts_ask_whether_a_monster_is_dead_or_can_be_sucked_in() {
+        let mut events = runtime();
+        events.data[0x28..0x2C].copy_from_slice(&0x60u32.to_le_bytes());
+        events.data[0x60] = 1;
+        events.data[0x68] = 5;
+        let read = |events: &EventRuntime| {
+            [0xA0, 0xA6].map(|attr| events.resolve(&Val::Attr { target: Box::new(Val::Obj(Kind::Instance, Id::Desc(2))), attr, inline: Vec::new() }, 0, 0, [0; 3]))
+        };
+        let told = |weak, dead| [weak, dead].map(|told| Some(Val::Num(told)));
+        assert_eq!(read(&events), told(0, 0));
+        events.weak.insert(5);
+        assert_eq!(read(&events), told(1, 0));
+        events.weak.clear();
+        events.fates.insert(5, (true, false));
+        assert_eq!(read(&events), told(0, 1));
+        events.fates.clear();
+        events.met.insert(5, false);
+        assert_eq!(read(&events), told(0, 1), "its body is gone too");
     }
 
     #[test]

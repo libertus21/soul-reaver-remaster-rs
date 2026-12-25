@@ -293,7 +293,8 @@ along a vertical segment through Raziel's origin:
   up by at most `128` per frame.
 - Without one he leaves the ground and the fall starts.
 - A surface only holds him when its normal's up component is at least
-  `0xb50 / 0x1000` (45 degrees); steeper ones make him slide.
+  `0xb50 / 0x1000` (45 degrees); steeper ones make him slide. Scripts change that
+  number (`player.6C`, [event runtime](event-runtime.md)).
 - The **jump state** clears the bit, so nothing pulls him down at take-off. The
   fall state sets it again.
 

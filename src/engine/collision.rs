@@ -963,8 +963,9 @@ impl CollisionMesh {
     }
 
     /// The horizontal way down, of length 1, when the floor at this point and
-    /// height is too steep to stand on.
-    pub fn downhill(&self, h0: i32, h1: i32, height: i32) -> Option<[f32; 2]> {
+    /// height is too steep to stand on: its normal points up by less than
+    /// `least` of 4096.
+    pub fn downhill(&self, h0: i32, h1: i32, height: i32, least: i16) -> Option<[f32; 2]> {
         let (pa, pb) = (i64::from(h0) * SUBUNITS, i64::from(h1) * SUBUNITS);
         let here = self.surfaces.iter().filter(|floor| floor.height_at(pa, pb).map(to_world) == Some(height));
         // A level floor at the same height holds him.
@@ -972,8 +973,7 @@ impl CollisionMesh {
             .map(|floor| {
                 let normal = floor.normal.map(|axis| axis as f32 * floor.normal[UP].signum() as f32);
                 let across = normal[HORIZONTAL_A].hypot(normal[HORIZONTAL_B]);
-                // `0xb50 / 0x1000`: 45 degrees.
-                (across * 4096.0 > normal[UP] * 4098.0).then(|| normal.map(|axis| axis / across))
+                (normal[UP] * 4096.0 < f32::from(least) * across.hypot(normal[UP])).then(|| normal.map(|axis| axis / across))
             })
             .collect();
         normals?.first().map(|normal| [normal[HORIZONTAL_A], normal[HORIZONTAL_B]])
@@ -1987,11 +1987,13 @@ mod tests {
         let gentle = slope(100);
         assert_eq!((gentle.wall_count(), gentle.floor_count()), (0, 2));
         assert_eq!(gentle.ground_height(50, 0, 200), Some(50));
-        assert_eq!(gentle.downhill(50, 0, 50), None, "45 degrees can be walked");
+        assert_eq!(gentle.downhill(50, 0, 50, 0xB50), None, "45 degrees can be walked");
+        assert_eq!(gentle.downhill(50, 0, 50, 0xC00), Some([-1.0, 0.0]), "a script asks for less");
         let steep = slope(150);
         assert_eq!((steep.wall_count(), steep.floor_count()), (0, 2));
-        assert_eq!(steep.downhill(50, 0, 75), Some([-1.0, 0.0]));
-        assert_eq!(steep.downhill(50, 0, 300), None, "not on it");
+        assert_eq!(steep.downhill(50, 0, 75, 0xB50), Some([-1.0, 0.0]));
+        assert_eq!(steep.downhill(50, 0, 75, 0), None, "90 degrees: he never slides");
+        assert_eq!(steep.downhill(50, 0, 300, 0xB50), None, "not on it");
         assert_eq!(slope(200).wall_count(), 2);
     }
 

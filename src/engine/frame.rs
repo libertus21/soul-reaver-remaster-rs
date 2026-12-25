@@ -325,6 +325,9 @@ const MAX_SOUND_ORDERS: usize = 256;
 /// How far a slope over 45 degrees carries him per tick. The original slides him
 /// too; its speed is UNKNOWN.
 const SLIDE_PER_TICK: f32 = 45.0;
+/// The part of 4096 by which the normal of a floor points up, at least, for him
+/// to stand on it: 45 degrees.
+const USUAL_FOOTING: i16 = 0xB50;
 /// How far under the lowest floor of a unit a fall has left it.
 const LOST_BELOW: i32 = 2000;
 
@@ -836,6 +839,8 @@ pub struct FrameState {
     action_taken: bool,
     climb_plays: u64,
     let_go_of_wall: bool,
+    /// What he needs of a floor to stand on it, which scripts change.
+    footing: i16,
     /// His ability bits; the Lost Levels and the demo give him a fixed set.
     pub(super) player_abilities: u32,
     /// What he has for the glyphs.
@@ -1024,6 +1029,7 @@ impl FrameState {
             climb_plays: 0,
             let_go_of_wall: false,
             player_abilities: 0,
+            footing: USUAL_FOOTING,
             energy: Energy::default(),
             took_energy: None,
             circling: Default::default(),
@@ -2171,6 +2177,15 @@ impl FrameState {
                     reaver.turn_into(bit as u8 - 9);
                 }
             }
+            PlayerOrder::Steepest(degrees) => {
+                let least = |degrees: i32| (f64::from(degrees % 360 * 0x1000 / 360) * std::f64::consts::TAU / 4096.0).cos() * 4096.0;
+                self.footing = degrees.map_or(USUAL_FOOTING, |degrees| least(degrees) as i16);
+            }
+            PlayerOrder::Perish => {
+                self.player_health.perish();
+                self.reaver_goes();
+                self.realm = Realm::settled_spectral();
+            }
             PlayerOrder::Look(place) => self.gaze = Gaze::At(place),
             PlayerOrder::Light(group) => self.player_shine.groups[0] = group,
             PlayerOrder::SpectralLight(group) => self.player_shine.groups[1] = group,
@@ -2478,6 +2493,11 @@ impl FrameState {
         self.player_hold.as_ref()
     }
 
+    /// Whether he can suck that monster in.
+    pub fn is_weak(&self, id: LiveId) -> bool {
+        self.monsters.get(&id).is_some_and(|brain| brain.weak() && !brain.swallowed())
+    }
+
     /// Whether that monster is dead, and whether it is dying.
     pub fn monster_fate(&self, id: LiveId) -> Option<(bool, bool)> {
         self.monsters.get(&id).map(MonsterBrain::fate)
@@ -2623,6 +2643,17 @@ impl FrameState {
             CastOrder::Effect(number) => {
                 if self.effect_orders.len() < MAX_SOUND_ORDERS {
                     self.effect_orders.push((id, number));
+                }
+            }
+            CastOrder::Shove(way) => {
+                let axis = [[0, 1], [1, 0], [0, -1], [-1, 0]][usize::from(way & 3)];
+                if let Some(at) = self.blocks.get(&id).map(Block::base) {
+                    self.shove(id, at, axis);
+                }
+            }
+            CastOrder::Strengthen(on) => {
+                if let Some(brain) = self.monsters.get_mut(&id) {
+                    brain.strengthen(on);
                 }
             }
             CastOrder::End(way) => {
@@ -3564,14 +3595,19 @@ impl FrameState {
             && self.player_rides != Some(id)
             && let Some(at) = self.blocks.get(&id).filter(|block| block.slides()).map(Block::base)
         {
-            let floor = match self.block_way(id, at, axis) {
-                blocks::Way::Plain => at[UP],
-                blocks::Way::Edge(floor) => floor,
-                blocks::Way::Shut => return,
-            };
-            if let Some(block) = self.blocks.get_mut(&id) {
-                block.start(at, axis, blocks::EDGE_PATH, floor);
-            }
+            self.shove(id, at, axis);
+        }
+    }
+
+    /// The block at `at` goes a square along `axis`, over an edge too, when it can.
+    fn shove(&mut self, id: LiveId, at: [i32; 3], axis: [i32; 2]) {
+        let floor = match self.block_way(id, at, axis) {
+            blocks::Way::Plain => at[UP],
+            blocks::Way::Edge(floor) => floor,
+            blocks::Way::Shut => return,
+        };
+        if let Some(block) = self.blocks.get_mut(&id) {
+            block.start(at, axis, blocks::EDGE_PATH, floor);
         }
     }
 
@@ -5379,9 +5415,9 @@ impl FrameState {
         if self.player_jump.is_some() || led.is_some() || swung.is_some() || self.player_crouching || stood_up_by_stick {
             self.stride = Stride::Still;
         }
-        // A slope over 45 degrees carries him down faster than he climbs.
+        // A slope over 45 degrees, or what a script says, carries him down faster than he climbs.
         let slide = self.player_position().filter(|_| self.player_grounded && self.player_jump.is_none()).and_then(
-            |at| self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP]),
+            |at| self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP], self.footing),
         );
         let planned = match slide {
             Some(down) => {
@@ -6761,6 +6797,43 @@ pub(crate) mod tests {
         assert!(gentle[0] > 1200 && gentle[2] > 1100, "43 degrees: he climbs, {gentle:?}");
         let steep = slope(2800);
         assert!(steep[0] < 950, "54 degrees: he slides, {steep:?}");
+    }
+
+    #[test]
+    fn a_script_says_how_steep_a_slope_he_stands_on() {
+        use crate::engine::scenes::PlayerOrder;
+        // 54 degrees.
+        let mut world = world_with_raziel();
+        let vertices = [[0, -9000, 0], [2000, -9000, 2800], [2000, 9000, 2800], [0, 9000, 0]];
+        world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3]]);
+        for (limit, slides) in [(Some(70), false), (Some(90), false), (Some(43), true), (None, true)] {
+            let mut frame = FrameState::new(world.clone());
+            frame.obey_scene(PlayerOrder::Steepest(Some(70)));
+            frame.obey_scene(PlayerOrder::Steepest(limit));
+            frame.place_player([1000, 0, 1400]);
+            run(&mut frame, 0, 10);
+            let at = frame.player_position().expect("a player");
+            assert_eq!(at[0] < 900, slides, "{limit:?}: {at:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_pushes_a_block_over_an_edge() {
+        let (mut frame, id) = with_block_on(1500, &[(0, -5000, 5000, -5000, 1900), (-700, -5000, 5000, 1900, 5000)]);
+        assert!(frame.block_way(id, [0, 1500, 0], [0, 1]) == crate::engine::blocks::Way::Edge(-700));
+        frame.cast.join(Some(7), id, crate::engine::cast::Part::default());
+        frame.direct(7, super::CastOrder::Shove(0));
+        run(&mut frame, 1, 200);
+        assert_eq!(block_at(&frame, id), [0, 1500 + 640, -700]);
+    }
+
+    #[test]
+    fn a_script_ends_him_wherever_he_is() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.obey_scene(crate::engine::scenes::PlayerOrder::Perish);
+        assert_eq!((frame.player_health(), frame.realm.player_plane()), (50_000, crate::engine::realm::Plane::Spectral));
+        assert_ne!(frame.player_view().done & super::PlayerView::PERISHED, 0);
     }
 
     #[test]
