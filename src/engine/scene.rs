@@ -36,6 +36,7 @@ use crate::object_texture::{self, PageBank};
 use crate::render;
 use crate::sra::SraAnimation;
 use crate::textures::TexturesError;
+use crate::vmo::{self, Air, Moment};
 
 /// Stable identity of one mesh inside a [`RenderScene`].
 ///
@@ -993,6 +994,12 @@ pub(crate) struct RoomShown {
     offsets: Vec<[i32; 3]>,
     /// The vertices of the groups no torch lights; empty when there are none.
     unlit: Vec<bool>,
+    /// Its colours before those that change frame by frame.
+    still: Vec<[u8; 3]>,
+    moments: Vec<Moment>,
+    shifting: Option<i32>,
+    /// Where the mesh has each vertex that moves or changes colour, with its face.
+    copies: HashMap<u16, Vec<(usize, usize)>>,
 }
 
 /// Add the light of a torch to the colours of a room.
@@ -1013,6 +1020,93 @@ fn lighten(mesh: &mut MeshData, shown: &RoomShown, glow: &Glow) {
 /// is the original's scaled material colour. A room without colour lists keeps
 /// an empty buffer and the shader draws white.
 pub(crate) fn morph_room(mesh: &mut SourceMesh, shown: &mut RoomShown, world: &World, realm: &Realm, day: &Daytime) {
+    let was = (shown.weight, shown.light, shown.offsets.clone(), shown.groups.clone());
+    settle_room(mesh, shown, world, realm, day);
+    let recoloured = was.0 != shown.weight || was.1 != shown.light;
+    if recoloured {
+        shown.still.clone_from(&mesh.colors);
+    }
+    if recoloured || was.2 != shown.offsets || was.3 != shown.groups || shown.shifting != realm.shifting() || shown.moments != world.morph.moments {
+        shown.shifting = realm.shifting();
+        shown.moments.clone_from(&world.morph.moments);
+        move_room(mesh, shown, world);
+    }
+}
+
+/// Move and colour the vertices that the unit has frame by frame
+/// (`docs/notes/vmo-table.md`).
+fn move_room(mesh: &mut SourceMesh, shown: &mut RoomShown, world: &World) {
+    let (room, morph) = (&world.room, &world.morph);
+    if morph.motions.is_empty() || shown.weight.is_none() {
+        return;
+    }
+    let flat = mesh.positions.len() == room.vertices.len();
+    if shown.copies.is_empty() {
+        for motion in &morph.motions {
+            let between = motion.between.iter().flat_map(|(vertices, _)| *vertices);
+            shown.copies.extend(motion.corners.iter().map(|corner| corner.vertex).chain(between).map(|vertex| (vertex, Vec::new())));
+        }
+        for (face, corners) in room.faces.iter().enumerate() {
+            for (corner, vertex) in corners.iter().enumerate() {
+                if let Some(copies) = u16::try_from(*vertex).ok().and_then(|vertex| shown.copies.get_mut(&vertex)) {
+                    copies.push((if flat { *vertex as usize } else { 3 * face + corner }, face));
+                }
+            }
+        }
+    }
+    let copies = |vertex: u16| shown.copies.get(&vertex).map_or(&[][..], Vec::as_slice);
+    let shift = |face: usize| room.face_groups.get(face).and_then(|group| room.groups.get(usize::from(*group))).map_or([0; 3], |group| group.offset);
+    let light = shown.light.map_or([realm::ONE; 3], |(scale, _)| scale);
+    let air = Air { shifting: shown.shifting, light };
+    for (motion, moment) in morph.motions.iter().zip(&morph.moments) {
+        if motion.flags & vmo::COLOURS != 0 {
+            let swaps = motion.flags & vmo::TURNS_BLUE != 0 && shown.shifting.is_none() && shown.weight == Some(realm::ONE);
+            let water = world.level.water.unwrap_or(i32::MIN) - room.groups.get(motion.group).map_or(0, |group| group.offset[2]);
+            for corner in &motion.corners {
+                let dry = motion.flags & vmo::UNDER_WATER != 0 && room.vertices.get(usize::from(corner.vertex)).is_none_or(|at| at[2] > water);
+                let mut more = if dry { [0; 3] } else { motion.at(*moment, corner.ahead, &air) };
+                if swaps {
+                    more.swap(0, 2);
+                }
+                for &(index, _) in copies(corner.vertex) {
+                    if let (Some(still), Some(colour)) = (shown.still.get(index), mesh.colors.get_mut(index)) {
+                        *colour = [0, 1, 2].map(|part| (i32::from(still[part]) + more[part]).clamp(0, 255) as u8);
+                    }
+                }
+            }
+            for (vertices, far) in &motion.between {
+                let colour = |vertex: u16| copies(vertex).first().and_then(|(index, _)| mesh.colors.get(*index)).copied();
+                let (Some(from), Some(to)) = (colour(vertices[1]), colour(vertices[2])) else { continue };
+                let new = [0, 1, 2].map(|part| ((i32::from(to[part]) - i32::from(from[part])) * far >> 12) as u8).map(i32::from);
+                let new = [0, 1, 2].map(|part| (new[part] + i32::from(from[part])) as u8);
+                for &(index, _) in copies(vertices[0]) {
+                    mesh.colors.get_mut(index).into_iter().for_each(|colour| *colour = new);
+                }
+            }
+        } else if motion.flags & vmo::MOVES != 0 {
+            let mut places = HashMap::new();
+            for corner in &motion.corners {
+                let more = motion.at(*moment, corner.ahead, &air);
+                places.insert(corner.vertex, [0, 1, 2].map(|axis| i32::from(corner.rest[axis]) + more[axis]));
+            }
+            for (vertices, far) in &motion.between {
+                let place = |vertex: u16| places.get(&vertex).or_else(|| room.vertices.get(usize::from(vertex))).copied();
+                let (Some(from), Some(to)) = (place(vertices[1]), place(vertices[2])) else { continue };
+                places.insert(vertices[0], [0, 1, 2].map(|axis| ((to[axis] - from[axis]) * far >> 12) + from[axis]));
+            }
+            for (vertex, place) in places {
+                for &(index, face) in copies(vertex) {
+                    let shift = shift(face);
+                    if let Some(position) = mesh.positions.get_mut(index) {
+                        *position = [0, 1, 2].map(|axis| (place[axis] + shift[axis]) as f32);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn settle_room(mesh: &mut SourceMesh, shown: &mut RoomShown, world: &World, realm: &Realm, day: &Daytime) {
     let weight = realm.vertex_weight();
     let look = day.look(world.morph.hours.as_ref());
     let light = (look.scale, look.sun);
@@ -1271,6 +1365,34 @@ mod tests {
         }
         assets.apply_realm(&world, &Realm::default(), &Daytime::at(18, 30));
         assert_eq!(assets.level.colors[1], [124; 3]);
+    }
+
+    #[test]
+    fn vertices_change_colour_and_move_frame_by_frame() {
+        use crate::engine::realm::Realm;
+        use crate::vmo::{COLOURS, Corner, MOVES, Moment, Motion};
+        let mut assets = SceneAssets::for_test(SourceMesh { positions: vec![[0.0; 3]; 6], ..SourceMesh::default() }, &[]);
+        let mut world = crate::engine::world::World::default();
+        world.room.vertices = vec![[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 0]];
+        world.room.faces = vec![[0, 1, 2], [1, 2, 3]];
+        world.morph.material_colors = vec![0x0C63; 4];
+        world.morph.spectral_colors = vec![0; 4];
+        let corner = |vertex, rest, ahead| Corner { vertex, rest, ahead };
+        world.morph.motions = vec![
+            Motion { flags: COLOURS, tables: vec![vec![[-100, 0, 8], [0; 3]]], corners: vec![corner(1, [0; 3], 0)], between: vec![([2, 0, 1], 0x800)], ..Motion::default() },
+            Motion { flags: MOVES, tables: vec![vec![[0, 0, 5], [0, 0, 9]]], corners: vec![corner(3, [10, 10, 1], 1)], ..Motion::default() },
+        ];
+        let mut show = |frame| {
+            world.morph.moments = vec![Moment { table: 0, frame, part: 0x1000 }; 2];
+            assets.apply_realm(&world, &Realm::default(), &Daytime::default());
+            (assets.level.colors.clone(), assets.level.positions[5])
+        };
+        let (colours, place) = show(0);
+        assert_eq!([colours[1], colours[3]], [[0, 24, 32]; 2], "every copy of the corner");
+        assert_eq!((colours[0], colours[2]), ([24; 3], [12, 24, 28]), "one between two others");
+        assert_eq!(place, [10.0, 10.0, 10.0]);
+        let (colours, place) = show(1);
+        assert_eq!((colours[1], colours[2], place), ([24; 3], [24; 3], [10.0, 10.0, 6.0]), "nothing adds up");
     }
 
     #[test]

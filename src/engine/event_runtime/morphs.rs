@@ -3,7 +3,8 @@
 //! and set or ask the frame (`docs/notes/vmo-table.md`).
 
 use super::{EventRuntime, Id, read_i16, read_u32};
-use crate::vmo::{self, VmoEntry};
+use crate::engine::realm::Plane;
+use crate::vmo::{self, Moment, VmoEntry};
 
 /// Flag of a record: it does not go on by itself.
 const STOPPED: u16 = 2;
@@ -16,12 +17,15 @@ pub struct Morph {
     pub table: usize,
     lengths: Vec<i32>,
     frame: i32,
+    /// Its tables for the realms, and the realm it took the last for.
+    realms: Option<[usize; 2]>,
+    realm: Option<Plane>,
 }
 
 impl Morph {
     fn new(entry: VmoEntry) -> Self {
         let lengths = entry.lengths.iter().map(|length| (*length).clamp(1, 0x7fff) as i32).collect();
-        Self { name: entry.name, stopped: entry.flags & STOPPED != 0, table: usize::from(entry.table), lengths, frame: entry.frame }
+        Self { name: entry.name, stopped: entry.flags & STOPPED != 0, table: usize::from(entry.table), lengths, frame: entry.frame, realms: entry.realms, realm: None }
     }
 
     fn length(&self) -> i32 {
@@ -30,6 +34,15 @@ impl Morph {
 
     pub fn frame(&self) -> i32 {
         self.frame % self.length()
+    }
+
+    /// Take the table of the realm when the world has settled in another.
+    fn settle(&mut self, realm: Plane) {
+        if self.realm.replace(realm) != Some(realm)
+            && let Some(table) = self.realms.map(|tables| tables[usize::from(realm == Plane::Spectral)]).filter(|table| *table < self.lengths.len())
+        {
+            self.table = table;
+        }
     }
 
     fn step(&mut self) {
@@ -68,14 +81,19 @@ pub(super) fn of(data: &[u8]) -> Vec<Morph> {
 
 impl EventRuntime {
     /// Two ticks make a frame.
-    pub(super) fn tick_morphs(&mut self) {
+    pub(super) fn tick_morphs(&mut self, realm: Option<Plane>) {
+        if let Some(realm) = realm {
+            self.morphs.iter_mut().for_each(|morph| morph.settle(realm));
+        }
         if self.ticks % 2 == 0 {
             self.morphs.iter_mut().for_each(Morph::step);
         }
     }
 
-    pub fn morphs(&self) -> &[Morph] {
-        &self.morphs
+    /// Where each of them is. A tick shows half of the way to the next frame.
+    pub fn moments(&self) -> Vec<Moment> {
+        let part = |morph: &Morph| if morph.stopped || self.ticks % 2 != 0 { 0x1000 } else { 0x800 };
+        self.morphs.iter().map(|morph| Moment { table: morph.table, frame: morph.frame(), part: part(morph) }).collect()
     }
 
     /// The one that a script names. Scripts name only those of their own unit.
@@ -114,16 +132,31 @@ mod tests {
         events.assign_target(&attr(0x64), Val::Num(178), 0, 0, [0; 3]);
         for tick in 1..=6 {
             events.ticks = tick;
-            events.tick_morphs();
+            events.tick_morphs(None);
         }
         assert_eq!(read(&events, 0x64), Some(Val::Num(1)), "three frames, and round");
+        assert_eq!(events.moments(), [Moment { table: 0, frame: 1, part: 0x800 }]);
         events.assign_target(&attr(0x0E), Val::Num(1), 0, 0, [0; 3]);
         events.ticks = 8;
-        events.tick_morphs();
+        events.tick_morphs(None);
         assert_eq!((read(&events, 0x0D), read(&events, 0x64)), (Some(Val::Num(0)), Some(Val::Num(1))));
         events.assign_target(&attr(0x63), Val::Num(2), 0, 0, [0; 3]);
         assert_eq!(read(&events, 0x63), Some(Val::Num(0)), "there is no such table");
         events.assign_target(&attr(0x63), Val::Num(1), 0, 0, [0; 3]);
         assert_eq!((read(&events, 0x63), read(&events, 0x64)), (Some(Val::Num(1)), Some(Val::Num(0))));
+    }
+
+    #[test]
+    fn a_vertex_object_takes_the_table_of_the_realm_when_the_world_settles() {
+        let mut events = runtime();
+        events.morphs = vec![Morph { realms: Some([1, 0]), ..morph(&[5, 5]) }];
+        let mut table = |realm| {
+            events.tick_morphs(realm);
+            events.morphs[0].table
+        };
+        assert_eq!([Some(Plane::Material), None, Some(Plane::Spectral)].map(&mut table), [1, 1, 0]);
+        events.morphs[0].write(0x63, 1);
+        events.tick_morphs(Some(Plane::Spectral));
+        assert_eq!(events.morphs[0].table, 1, "a script's stays until the next change");
     }
 }

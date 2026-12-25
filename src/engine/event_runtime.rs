@@ -658,7 +658,7 @@ impl EventRuntime {
             }
         }
         self.move_terrain();
-        self.tick_morphs();
+        self.tick_morphs(frame.realm().settled());
         // The unit he is in moves the camera on for all.
         if !frame.is_beside() {
             let watched = self.abroad.watched(Some(self), pos);

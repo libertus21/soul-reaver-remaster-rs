@@ -1046,6 +1046,10 @@ pub struct RoomMorph {
     /// The material side for each hour, when the unit has it.
     pub hours: Option<Hours>,
     pub holds_time: bool,
+    /// The vertices that move or change colour frame by frame, and the frame each
+    /// of them is at now.
+    pub motions: Vec<crate::vmo::Motion>,
+    pub moments: Vec<crate::vmo::Moment>,
 }
 
 /// Read the morph list, the per-vertex colours and the level's realm colours.
@@ -1060,6 +1064,7 @@ fn room_morph(data: &[u8]) -> Result<RoomMorph, LevelError> {
         fog: fog(LEVEL_FOG),
         spectral_fog: fog(LEVEL_SPECTRAL_FOG),
         hours: Hours::read(data),
+        motions: crate::vmo::motions(data),
         holds_time: read_u32(data, LEVEL_FLAGS).is_some_and(|flags| flags & LEVEL_HOLDS_TIME != 0),
         ..RoomMorph::default()
     };
