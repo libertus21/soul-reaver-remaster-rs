@@ -8,6 +8,7 @@ The plan file names the unit where Raziel is and what to do, in order:
     side <unit> x <less|more> <x>      he is in that unit there (optional)
     buttons <unit> <+x> <-x> <+y> <-y> the button for each way, as the camera starts
     block <unit> <record> to <x> <y> <z> turn <z turn, or any>
+    block <unit> <record> to <x> <y> <z> along <z turn>   its y axis on that line, either way
     step <unit> <record> <move|roll> <x way> <y way>    only this, with the others there
 
 Every step is one short run of the game: it loads the saved game that the step before
@@ -134,8 +135,18 @@ class Game:
                 return after, side
         return None
 
+def wanted(how, turn):
+    """Whether a turn is the one of a plan's line."""
+    if turn == 'any':
+        return lambda now: True
+    goal = turned(int(turn))
+    if how == 'turn':
+        return lambda now: now == goal
+    return lambda now: all(abs(row[1]) == abs(want[1]) for row, want in zip(now, goal))
+
+
 def solve(game, save, block, goal, turn, tried, banned, pool):
-    """The steps to `goal`. `tried` keeps where each step ends when no other block is
+    """The steps to `goal`, with a turn for which `turn` is true. `tried` keeps where each step ends when no other block is
     near, and `banned` has those that another block stops."""
     base = save.place(block)
     alone = save
@@ -158,7 +169,7 @@ def solve(game, save, block, goal, turn, tried, banned, pool):
     best, queue, known = {start: 0}, [(far(base), 0, start, [])], {}
     while queue:
         _, cost, (at, now), steps = heapq.heappop(queue)
-        if all(abs(a - b) <= 2 for a, b in zip(at, goal)) and turn in (None, now):
+        if all(abs(a - b) <= 2 for a, b in zip(at, goal)) and turn(now):
             return steps
         if cost > best[at, now]:
             continue
@@ -220,7 +231,7 @@ def main(argv):
                 save, count = after, count + 1
                 write(folder, count, save, f'{kind} {axis} from {side} -> {save.place(block)} turned {save.turn(block)}')
                 continue
-            goal, turn = tuple(map(int, line[4:7])), None if line[8] == 'any' else turned(int(line[8]))
+            goal, turn = tuple(map(int, line[4:7])), wanted(line[7], line[8])
             banned = set()
             while True:
                 try:

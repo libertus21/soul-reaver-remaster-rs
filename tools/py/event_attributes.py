@@ -7,7 +7,8 @@ Walks the scripts of every unit (docs/notes/event-script.md, event-decode.md).
 For each attribute it prints how often it is read in a condition, set to a value
 or applied, in how many units, and the objects it is used on most. With a unit
 it prints that unit's scripts as text instead, with the unit before what is
-of another one (`gasrm1:event 1`); `or` ends a slot that has no
+of another one (`gasrm1:event 1`), and where each of several objects of one name
+is and how it is turned, by the number they have in the text (`marker#4205`); `or` ends a slot that has no
 action, which runs the next one there is. Read-only.
 """
 import collections
@@ -18,6 +19,7 @@ from level_params import placed, units
 
 SCRIPTS = 0xDC
 RECORD_ID = 0x14
+RECORD_TURN = 0x18
 KINDS = {1: 'Instance', 2: 'SubList', 3: 'Event', 4: 'TGroup', 5: 'Ins1', 6: 'Signal', 7: 'VmObject'}
 INLINE = {('Instance', 0x7E): 1, ('Game', 0x31): 1, ('Game', 0x4A): 2, ('Game', 0x5A): 2, ('Game', 0xA2): 4,
           ('Spline', 0x1F): 2, ('Camera', 0x5D): 2, ('Camera', 0x69): 1, ('Event', 3): 1, ('TGroup', 0x2C): 2,
@@ -40,6 +42,14 @@ class Scripts:
         self.names = {}
         for name, record in placed(region):
             self.names[struct.unpack_from('<I', region, record + RECORD_ID)[0]] = name
+        self.shared = {}
+        if units:
+            count = collections.Counter(self.names.values())
+            for name, record in placed(region):
+                number = struct.unpack_from('<I', region, record + RECORD_ID)[0]
+                if count[name] > 1:
+                    self.names[number] = '%s#%d' % (name, number)
+                    self.shared[self.names[number]] = struct.unpack_from('<7h', region, record + RECORD_TURN)
 
     def word(self, at):
         return struct.unpack_from('<I', self.region, at)[0]
@@ -73,6 +83,9 @@ class Scripts:
             return kind, '%sgroup %d' % (other, self.half(at + 2))
         if kind == 'VmObject':
             return kind, 'vertices %s' % self.region[at + 8:at + 24].split(b'\0')[0].decode('ascii', 'replace')
+        if kind == 'SubList':
+            name = self.word(at + 8)
+            return kind, 'any %s' % self.region[name:name + 16].split(b'\0')[0].split(b'?')[0].decode('ascii', 'replace')
         return kind, '%s %d' % (kind.lower(), index)
 
     def run(self, record, table):
@@ -132,6 +145,8 @@ def is_or(slots, slot):
 
 
 def listing(scripts):
+    for name, numbers in sorted(scripts.shared.items()):
+        print('%s at %d,%d,%d turned %d,%d,%d' % ((name,) + numbers[4:] + numbers[:3]))
     for control, number, slots, table in scripts.signals():
         print('signal %d control %d' % (number, control))
         for slot, (condition, action) in enumerate(slots):
