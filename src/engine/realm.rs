@@ -151,6 +151,13 @@ impl Realm {
         true
     }
 
+    /// While it goes, how far it is from the material plane, in a straight line and
+    /// of [`ONE`].
+    pub fn shifting(&self) -> Option<i32> {
+        let gone = i32::from(self.morph_time) * ONE / 1000;
+        self.settled().is_none().then_some(if self.morph_type == 0 { gone } else { ONE - gone })
+    }
+
     /// The `0..=0x1000` spectral weight applied to every morph vertex and colour.
     ///
     /// Mid-morph it is the original cubic ease-in/ease-out of `morph_time`,

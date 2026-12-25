@@ -15,7 +15,8 @@ Header `+0x08` is how many there are and `+0x0C` where they are. Each takes `0x3
 |---|---|---|
 | `+0x00` | u16 | flags |
 | `+0x02` | s16 | the terrain group it goes with |
-| `+0x04` | s16 | the first of its tables for the times of the day |
+| `+0x04` | s16 | its table in the material realm, or the first of those for the times of the day |
+| `+0x06` | s16 | its table in the spectral realm |
 | `+0x08` | s16 | the table it uses |
 | `+0x0A` | s16 | `0x1000` in those looked at; its use was not seen |
 | `+0x0C` | s32 | the frame |
@@ -55,6 +56,23 @@ the first to the second, of `0x1000`.
 
 The frame goes on by one every 1/30 s and round, unless it is stopped.
 
+What is drawn goes in a straight line from the frame before to this one. The sum of a
+colour is kept from 0 to 255.
+
+## The realms
+
+52 colour objects have a table for each realm, and those of flag `0x100` change with
+them too.
+
+- When the world settles in a realm they take its table (`+0x04` or `+0x06`), whatever a
+  script had set.
+- While it shifts, each value goes from the material table to the spectral one in a
+  straight line of time, not with the ease of the room. With `0x100` the spectral one has
+  red and blue in each other's place.
+
+The light of the hour (`daytime.md` §2) multiplies the values of the colours, and the
+result is kept in a signed byte: a high value at night goes round to a negative one.
+
 ## Scripts
 
 A descriptor of type 7 names one: unit at `+4`, name at `+8`. All 319 in the archive
@@ -75,6 +93,11 @@ around in 180 frames. If he comes back to the material realm while it is at fram
 ## In the engine
 
 - `engine::event_runtime::morphs` has the state, for the scripts.
-- They are not drawn yet: the vertices neither move nor change colour.
+- `vmo::Motion` has what each does, and `engine::scene` puts it on the room after the
+  colours of the realm and the hour, in his unit and in those around it.
+- Only the picture moves: collision has the vertices at rest. Whether the original meets
+  the moved ones was not looked at.
+- The original gives the values the light of the hour again some time after a shift,
+  when the minute changes. Here they have it as soon as it ends.
 - A saved game does not keep them. The scripts that need them set them when the unit
   is loaded.
