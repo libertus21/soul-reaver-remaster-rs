@@ -67,7 +67,7 @@ The Soul Reaver counts as bare hands too. The first way goes before the second.
 | `mcat` | anything | `cathy7` |
 | `stake_f`, `stake_l`, `stake_r` | his bare hands | `nightb3` |
 | `babar` | a torch that burns | `fire4` |
-| `msounda` | a torch that is out | `soundg5` |
+| `msounda` | a torch that is out; the mallet `gong` counts as one | `soundg5` |
 
 **The marks.** When it happens, the object gets mark `object.79` if what it did is
 that of the first way, and `object.7A` if it is that of the second; `srdoor` gets
@@ -188,4 +188,3 @@ frames where the bolt stopped, with a ring across its way.
 - Its light does not shine on the room, and it makes no sound.
 - Eggs (`eggsac`, `wcegg`) cannot be used until something in the game allows it; that
   is not read.
-- `babar` and `msounda` follow the same rule but were not tried in their levels.

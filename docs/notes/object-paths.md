@@ -34,6 +34,24 @@ Object header flags, at `+0x00`:
 | `0x01001000` | stops at the end |
 | `0x10002000` | stops at the end for good |
 | `0x50` | its own shapes stop Raziel |
+| `0x8` | it belongs to the spectral realm |
+| `0x80000` | it is in both realms |
+
+## The other realm stands still
+
+CONFIRMED in the binary. When the world has finished its change to a realm, the original
+marks every object of the other one, unless its header has `0x80000`. A marked object does
+not go along its path. Without `0x8` an object belongs to the material realm, so a
+spectral Raziel stops the doors, lifts and bridges where they are.
+
+- During the 50 frames of the change they still move; back in their realm they go on when
+  the change is over.
+- Orders of scripts still arrive, and scripts go on counting their waits. A door that was
+  told to close closes when he is back.
+- `spldum` moves in the material realm only; `spldus`, which does the same work, in both.
+
+A few puzzles are made of this: he works a door that shuts too soon, shifts, goes
+through, and comes back at a portal behind it (`fire5`, [glyphs](glyphs.md) §6).
 
 ## Scripts
 
@@ -70,3 +88,5 @@ Code: `src/object_path.rs` reads the path, `src/engine/movers.rs` moves along it
 - A moving object does not push Raziel or crush him. It only stops him.
 - Monsters are not stopped or carried.
 - What an object does after its end for other header flags is not read.
+- An object of the material realm whose second flag word has `0x2000000` starts again when
+  the way back begins, not when it ends. Ours waits for the end.
