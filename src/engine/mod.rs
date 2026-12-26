@@ -37,6 +37,7 @@ pub mod cast;
 /// Live area event monitors and armed-signal trigger runtime.
 #[allow(dead_code)]
 pub mod dumah;
+pub mod planner;
 pub mod event_runtime;
 /// Doors and switches, and Raziel while he uses one.
 pub mod blocks;

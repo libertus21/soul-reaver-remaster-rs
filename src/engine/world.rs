@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::engine::collision::CollisionMesh;
 use crate::engine::doorway::Doorway;
 use crate::engine::placed::{PlacedDb, PlacedObject};
+use crate::engine::planner::Ways;
 use crate::level::{self, GroupWorldRoom, LevelError, RoomMorph, RoomTriangles, Who};
 use crate::level_edit::{self, Experience, UnitSource};
 use crate::object_path::ObjectPath;
@@ -61,6 +62,8 @@ pub struct World {
     pub camera_walls: Option<CollisionMesh>,
     /// The numbered places of the unit, for the monster of its fight.
     pub marks: Vec<([i32; 3], u16)>,
+    /// What monsters know of it when they look for their way.
+    pub ways: Arc<Ways>,
     /// In the lair of Melchiah: the bars he can pass, alone, and what stops
     /// monsters without them.
     pub bars: Option<[CollisionMesh; 2]>,
@@ -119,6 +122,8 @@ impl World {
         if self.bars.is_some() {
             self.raise_bars(vertices);
         }
+        let (vertices, faces) = self.room.moved(vertices, self.room.faces_in_the_way().collect());
+        self.ways = Arc::new(Ways::new(&vertices, &faces).with_marks_of(&self.ways));
     }
 
     fn raise_bars(&mut self, vertices: &[[i32; 3]]) {
@@ -173,6 +178,7 @@ impl World {
         world.paths = level::object_paths(&bytes, &report);
         let data = level::parse_pcm_bytes(&bytes).ok().and_then(|unit| bytes.get(unit.structure.data_base..));
         world.marks = data.map(level::marks).unwrap_or_default();
+        Arc::make_mut(&mut world.ways).set_marks(&world.marks);
         world.level.water = data.and_then(level::water_level);
         world.level.sunny = data.is_some_and(|data| crate::engine::score::level_flags(data) & SUNNY != 0);
         Ok(world)
@@ -197,6 +203,7 @@ impl World {
             level: LevelData { name, entry, rooms: 1, unit_id: report.unit_id, ..LevelData::default() },
             placed,
             collision: CollisionMesh::default(),
+            ways: Arc::default(),
             monster_walls: None,
             camera_walls: None,
             marks: Vec::new(),
@@ -272,6 +279,7 @@ impl World {
             },
             placed: PlacedDb::from_records(records),
             collision: CollisionMesh::from_room_triangles(&vertices, &faces),
+            ways: Arc::default(),
             monster_walls: None,
             camera_walls: None,
             marks: Vec::new(),

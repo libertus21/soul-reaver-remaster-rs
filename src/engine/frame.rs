@@ -135,6 +135,7 @@ pub mod beyond;
 pub mod strays;
 mod remember;
 mod scripts;
+mod ways;
 
 /// What a script can ask about Raziel, wherever he is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -301,6 +302,7 @@ use crate::engine::monster_fight::{MonsterAct, Play};
 use crate::engine::monster_hurt::Blow;
 use crate::engine::perception::{self, Prey, SenseTurns};
 use crate::engine::player_attack::Swing;
+use crate::engine::planner::{Near, Planner};
 use crate::engine::player_health::HealthEvent;
 use crate::engine::rumble::{self, Shock};
 use crate::engine::realm::{self, Realm, RealmAnchor, TICK_TIME_MULT};
@@ -814,6 +816,11 @@ pub struct FrameState {
     /// The terrain of the units around this one, by the monster that goes from one
     /// to another.
     roamer_ground: CollisionMesh,
+    /// The ways through this unit and the ones around it, for the monsters that
+    /// look for theirs. They go on every other tick.
+    planner: Planner,
+    ways_beyond: Vec<Near>,
+    planner_beat: bool,
     switches_beyond: Vec<beyond::FoundSwitch>,
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
     /// The walls there that are near him, in the coordinates of his unit.
@@ -1042,6 +1049,9 @@ impl FrameState {
             solids: BTreeMap::new(),
             floor_beyond: CollisionMesh::default(),
             roamer_ground: CollisionMesh::default(),
+            planner: Planner::default(),
+            ways_beyond: Vec::new(),
+            planner_beat: false,
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
             walls_beyond: CollisionMesh::default(),
@@ -1393,6 +1403,9 @@ impl FrameState {
         std::mem::swap(&mut self.anchors, &mut next.anchors);
         std::mem::swap(&mut self.cast, &mut next.cast);
         std::mem::swap(&mut self.monsters, &mut next.monsters);
+        std::mem::swap(&mut self.planner, &mut next.planner);
+        std::mem::swap(&mut self.planner_beat, &mut next.planner_beat);
+        (self.ways_beyond, next.ways_beyond) = (Vec::new(), Vec::new());
         std::mem::swap(&mut self.sense_turns, &mut next.sense_turns);
         std::mem::swap(&mut self.sense_turn, &mut next.sense_turn);
         std::mem::swap(&mut self.interaction, &mut next.interaction);
@@ -1616,6 +1629,7 @@ impl FrameState {
         self.anchors.clear();
         self.cast = Cast::default();
         self.monsters.clear();
+        (self.planner, self.ways_beyond) = (Planner::default(), Vec::new());
         self.souls.clear();
         self.flights.clear();
         self.impaled.clear();
@@ -2907,6 +2921,9 @@ impl FrameState {
             }
         }
         self.sense_turn = self.sense_turns.next(&awake);
+        if !self.frozen {
+            self.plan_paths(&awake, &prey);
+        }
         self.gather_brood();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
@@ -3049,6 +3066,7 @@ impl FrameState {
         for id in drops {
             self.throw_monster(id, facing, [crate::engine::grip::DROP_POWER, crate::engine::grip::THROW_LIFT]);
         }
+        self.plan_net(&prey);
         self.tick_brood();
         self.tick_wave();
         self.tick_flights();

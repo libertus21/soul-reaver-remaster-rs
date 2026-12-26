@@ -5,6 +5,7 @@ use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::{MonsterAct, Verdict, RUN, WALK};
 use crate::engine::monster_hurt::{Blow, DEAD, DYING, REELING};
 use crate::engine::perception::{self, Prey, Sensed, SEEN};
+use crate::engine::planner::Lead;
 use crate::engine::player_health::approx_distance;
 use crate::engine::zephon::{far, milliseconds, span, wrapped, TURN};
 
@@ -459,6 +460,11 @@ impl MonsterBrain {
         }
     }
 
+    /// Whether he goes after his victim now, neither roaring nor stamping.
+    pub(super) fn dumah_seeks(&self) -> bool {
+        self.dumah.as_ref().is_some_and(|boss| boss.may_go() && boss.stamp.is_none())
+    }
+
     fn runs(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, act: &mut MonsterAct) {
         if self.stamps(act) {
             return;
@@ -480,6 +486,15 @@ impl MonsterBrain {
             self.rests_now();
             return self.switch(RETURNING);
         }
+        let place = match self.path.as_ref().map_or(Lead::Goes(prey.position), |path| path.lead) {
+            Lead::Goes(place) => place,
+            Lead::Looks | Lead::None => {
+                self.dumah.iter_mut().for_each(|boss| boss.walking = false);
+                self.rests_now();
+                return self.turn_toward(position, prey.position);
+            }
+        };
+        let Some(boss) = &self.dumah else { return };
         // Until the clip of a gait begins again he keeps to it.
         let goes_on = boss.walking && passed.is_some_and(|(serial, time)| serial == boss.seen.0 && time >= boss.seen.1);
         let gait = if distance < reach + self.travel_of(WALK) { WALK } else { RUN };
@@ -487,7 +502,7 @@ impl MonsterBrain {
         let speed = self.speed_of(gait);
         // His turning circle would miss it.
         let tight = rate > 0 && (speed << 12) / rate > distance * 3;
-        if self.turns_at(position, prey.position, if tight { rate * 3 } else { rate }) && !goes_on {
+        if self.turns_at(position, place, if tight { rate * 3 } else { rate }) && !goes_on {
             if let Some(boss) = &mut self.dumah {
                 boss.walking = true;
             }

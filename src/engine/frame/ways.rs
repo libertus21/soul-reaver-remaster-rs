@@ -1,0 +1,65 @@
+//! The paths of the monsters of a unit (`docs/notes/path-planner.md`).
+
+use super::FrameState;
+use crate::engine::live::LiveId;
+use crate::engine::perception::Prey;
+use crate::engine::planner::{Around, Near, MOST_PATHS};
+use crate::engine::realm::{Plane, MORPH_DONE};
+
+impl FrameState {
+    /// What this unit is for a path that goes through it, `shift` away.
+    pub fn ways(&self, shift: [i32; 3]) -> Near {
+        let level = &self.world.level;
+        Near { unit: level.unit_id.map_or(-1, i32::from), shift, ways: self.world.ways.clone(), water: level.water }
+    }
+
+    /// The loaded units around this one.
+    pub fn set_ways_beyond(&mut self, near: Vec<Near>) {
+        self.ways_beyond = near;
+    }
+
+    fn ways_around(&self) -> Around<'_> {
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        Around {
+            units: std::iter::once(self.ways([0; 3])).chain(self.ways_beyond.iter().cloned()).collect(),
+            solids: solids.chain(self.interaction.closed()).collect(),
+            spectral: self.realm.player_plane() == Plane::Spectral && self.realm.morph_time() == MORPH_DONE,
+        }
+    }
+
+    /// Every other tick, 1/30 s of the path of each monster that wants to go
+    /// somewhere. Without terrain nothing is planned.
+    pub(super) fn plan_paths(&mut self, awake: &[LiveId], prey: &Prey) {
+        if self.world.ways.is_empty() {
+            return;
+        }
+        self.planner_beat = !self.planner_beat;
+        let (mut monsters, mut planner) = (std::mem::take(&mut self.monsters), std::mem::take(&mut self.planner));
+        let around = self.planner_beat.then(|| self.ways_around());
+        let mut paths = monsters.values().filter(|brain| brain.has_path()).count();
+        for (id, brain) in &mut monsters {
+            let at = self.live.get(*id).ok().map(|object| object.position).filter(|_| awake.contains(id));
+            let target = at.and_then(|at| Some((at, brain.seeks(at, prey)?)));
+            let had = brain.has_path();
+            match (target, &around) {
+                (Some(_), _) if !had && paths >= MOST_PATHS => {}
+                (Some((at, target)), Some(around)) => brain.plan(&mut planner, around, at, target),
+                (Some(_), None) => brain.waits_for_a_path(),
+                (None, _) => brain.drops_path(&mut planner),
+            }
+            paths += usize::from(brain.has_path());
+            paths -= usize::from(had);
+        }
+        (self.monsters, self.planner) = (monsters, planner);
+    }
+
+    /// And of the net that they go through, around the player.
+    pub(super) fn plan_net(&mut self, prey: &Prey) {
+        if self.world.ways.is_empty() || self.monsters.is_empty() || !self.planner_beat {
+            return;
+        }
+        let mut planner = std::mem::take(&mut self.planner);
+        planner.step(&self.ways_around(), prey.position);
+        self.planner = planner;
+    }
+}
