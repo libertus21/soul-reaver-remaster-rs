@@ -125,6 +125,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 mod death;
+mod lair;
 mod near;
 pub mod look;
 pub mod passing;
@@ -2509,6 +2510,12 @@ impl FrameState {
         self.monsters.get(&id).is_some_and(|brain| brain.weak() && !brain.swallowed())
     }
 
+    /// What the scripts of his lair see of Melchiah, now and after they let a
+    /// gate go.
+    pub fn melchiah_tells(&self, id: LiveId) -> Option<[i32; 2]> {
+        self.monsters.get(&id)?.tells(self.live.get(id).ok()?.position)
+    }
+
     /// Whether that monster is dead, and whether it is dying.
     pub fn monster_fate(&self, id: LiveId) -> Option<(bool, bool)> {
         self.monsters.get(&id).map(MonsterBrain::fate)
@@ -2662,6 +2669,11 @@ impl FrameState {
                     self.shove(id, at, axis);
                 }
             }
+            CastOrder::Tell(what) => {
+                if let (Some(brain), Ok(object)) = (self.monsters.get_mut(&id), self.live.get(id)) {
+                    brain.told(what, object.position);
+                }
+            }
             CastOrder::Strengthen(on) => {
                 if let Some(brain) = self.monsters.get_mut(&id) {
                     brain.strengthen(on);
@@ -2775,7 +2787,7 @@ impl FrameState {
             self.strike_monsters();
         }
         // Held by a scene, they only do what it asks.
-        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || brain.duty() && !self.cast.away(id);
+        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || brain.duty() && !self.cast.away(id) || brain.is_crushed();
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
@@ -2804,6 +2816,7 @@ impl FrameState {
             }
         }
         self.sense_turn = self.sense_turns.next(&awake);
+        let gates = self.gates_of_melchiah();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
@@ -2812,12 +2825,22 @@ impl FrameState {
             let act = if brain.duty() {
                 MonsterAct { step: brain.run_duty(object.position, &prey), damage: None }
             } else {
-                brain.think(object.position, &prey, zone, self.world.monster_walls())
+                let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
+                brain.think(object.position, &prey, zone, bars.map_or(self.world.monster_walls(), |[_, rest]| rest))
             };
+            let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
+            let body = spheres.flatten().unwrap_or_default();
+            let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
+            if let Some([bars, _]) = bars {
+                lair::feels_bars(brain, gates.iter().chain([bars]), object.position, act.step, body);
+            }
             if act.step != [0; 2] {
-                let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
-                let body = spheres.flatten().unwrap_or_default();
-                let to = monster_step(self.world.monster_walls(), object.position, act.step, prey.position, body);
+                let ghost = brain.is_ghost() == Some(true);
+                let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
+                let mut to = monster_step(walls, object.position, act.step, prey.position, body);
+                if bars.is_some() && !ghost && lair::blocked(&gates, object.position, to, body) {
+                    to = object.position;
+                }
                 // It does not walk onto ground that hurts it, unless something
                 // makes it.
                 let led = brain.duty() || brain.state() == crate::engine::monster_hurt::REELING;
@@ -6204,6 +6227,7 @@ impl FrameState {
                 let footing = self.footing(position, &setup);
                 let mut brain = MonsterBrain::new(setup).place(position, id.index.wrapping_mul(0x9E37_79B1));
                 brain.create(footing);
+                brain.lair(&self.world.marks);
                 self.monsters.insert(id, brain);
                 placed.push(id);
             }

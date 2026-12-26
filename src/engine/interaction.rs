@@ -64,16 +64,18 @@ pub enum InteractKind {
 /// kinds are our reading of each name's physical role:
 ///
 /// - `Blocking`: doors and gates that stand across a passage.
+/// The gates of Melchiah, `skgate`, are not here: they are solid as their clip has
+/// them, like anything that stands fixed (`docs/notes/melchiah.md`).
+///
 /// - `Passive`: wall-mounted switches and bell pulls that are activated, not
 ///   walked through.
-pub const INTERACTABLES: [(&str, InteractKind); 15] = [
+pub const INTERACTABLES: [(&str, InteractKind); 14] = [
     ("sudoor", InteractKind::Blocking),
     ("catdoor", InteractKind::Blocking),
     ("catdora", InteractKind::Blocking),
     ("wrpdoor", InteractKind::Blocking),
     ("hatch", InteractKind::Blocking),
     ("dblgate", InteractKind::Blocking),
-    ("skgate", InteractKind::Blocking),
     ("sugate", InteractKind::Blocking),
     ("sugatea", InteractKind::Blocking),
     ("nitdbld", InteractKind::Blocking),
@@ -539,7 +541,7 @@ mod tests {
         assert_eq!(
             blocking,
             [
-                "avdoor", "catdoor", "catdora", "dblgate", "hatch", "nitdbld", "skdoor", "skgate", "sudoor", "sugate",
+                "avdoor", "catdoor", "catdora", "dblgate", "hatch", "nitdbld", "skdoor", "sudoor", "sugate",
                 "sugatea", "wrpdoor",
             ],
             "a deliberate edit must update this pinned Blocking set"
@@ -557,7 +559,7 @@ mod tests {
             "a deliberate edit must update this pinned Passive set"
         );
 
-        assert_eq!(INTERACTABLES.len(), 15);
+        assert_eq!(INTERACTABLES.len(), 14);
         assert_eq!(kind_of("doorh"), None, "doorh stays outside the corrected set");
         assert!(is_blocking("sudoor"));
         assert!(!is_blocking("valve"));

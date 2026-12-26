@@ -34,7 +34,8 @@ Raziel's clips have his 66 bones, so the same file is read with two sizes.
 3. He is put at his distance, looking at it. Both clips start together.
 4. A door starts to close when his clip ends. He walks on with clip 123, 16 units
    every 1/30 s.
-5. A held lever goes back when he lets go of the button.
+5. A held lever goes back when he lets go of the button. The clip with which
+   `lngswch` does has one key and moves nothing, and lasts 1/30 s.
 
 A disabled one plays its refusal, or does nothing.
 

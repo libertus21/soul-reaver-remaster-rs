@@ -623,6 +623,8 @@ struct ClipTable {
     additional: bool,
     /// An animation-list slot with no decodable keylist.
     missing: bool,
+    /// How long such a slot lasts all the same: its keys and their time.
+    length: Option<(usize, i64)>,
     /// The keylist's event list (`docs/notes/sra-anim-list.md`, "Events").
     events: Vec<AnimEvent>,
 }
@@ -692,6 +694,12 @@ fn external_reference(slice: &[u8]) -> Option<(usize, String)> {
     Some((usize::from(index), name.to_ascii_uppercase()))
 }
 
+/// The length of a keylist that moves nothing: it has no values to decode.
+fn length(slice: &[u8]) -> Option<(usize, i64)> {
+    let header = packed_channel::parse_header(slice).ok()?;
+    Some((usize::from(header.frame_count), i64::from(header.divisor)))
+}
+
 impl ClipTable {
     fn missing(record: usize) -> Self {
         Self {
@@ -704,6 +712,7 @@ impl ClipTable {
             legacy_fingerprint: 0,
             additional: false,
             missing: true,
+            length: None,
             events: Vec::new(),
         }
     }
@@ -755,9 +764,15 @@ struct LocatedTable {
 /// offsets, validate the bit planes, require the angle plane, and decode the
 /// whole inline stream for `slot_count` slots.
 fn located_table(slice: &[u8], slot_count: usize) -> Option<LocatedTable> {
+    listed_table(slice, slot_count).filter(|table| table.flags & 0x01 != 0)
+}
+
+/// The keylist of a list entry. It may only move or scale its bones, which a
+/// byte scan could not tell from chance.
+fn listed_table(slice: &[u8], slot_count: usize) -> Option<LocatedTable> {
     let table = PackedFrameTable::parse(slice, TableForm::File).ok()?;
     let planes = table.bit_planes(slot_count).ok()?;
-    if planes.flags() & 0x01 == 0 {
+    if planes.flags() == 0 {
         return None;
     }
     let end = packed_channel::inline_stream_end(&table, slot_count).ok()?;
@@ -841,6 +856,7 @@ fn scan_additional(
                     legacy_fingerprint: located.legacy_fingerprint,
                     additional: true,
                     missing: false,
+                    length: None,
                     events: Vec::new(),
                 });
                 stats.additional_distinct += 1;
@@ -960,7 +976,7 @@ impl SraAnimation {
                 });
                 continue;
             }
-            clips.push(match located_table(slice, slot_count) {
+            clips.push(match listed_table(slice, slot_count) {
                 Some(base) => {
                     stats.base_count += 1;
                     fingerprints.insert(base.fingerprint);
@@ -974,10 +990,11 @@ impl SraAnimation {
                         legacy_fingerprint: base.legacy_fingerprint,
                         additional: false,
                         missing: false,
+                        length: None,
                         events: parse_events(&bytes, container.payload_base, range.start),
                     }
                 }
-                None => ClipTable::missing(record),
+                None => ClipTable { length: length(slice), ..ClipTable::missing(record) },
             });
         }
         if stats.base_count == 0 {
@@ -1018,6 +1035,7 @@ impl SraAnimation {
                 legacy_fingerprint: base.legacy_fingerprint,
                 additional: false,
                 missing: false,
+                length: None,
                 events: parse_events(&bytes, container.payload_base, range.start + offset),
             });
             fingerprints.insert(base.fingerprint);
@@ -1125,6 +1143,11 @@ impl SraAnimation {
     pub fn tail_of(&self, clip: usize) -> Option<i64> {
         let table = self.bytes.get(self.clip_at(clip).ok()?.table.clone())?;
         table.get(1).map(|&tail| i64::from(tail))
+    }
+
+    /// The keys of a clip that moves nothing, and the time of each.
+    pub fn still_of(&self, clip: usize) -> Option<(usize, i64)> {
+        self.clips.get(clip)?.length
     }
 
     /// Number of value streams one clip declares.
@@ -2695,6 +2718,28 @@ mod tests {
         assert_eq!(animation.frame_count_of(2), Err(ClipError::Missing { clip: 2 }));
         assert!(animation.decode_clip_index(0, 4).is_ok());
         assert_eq!(asked, ["HUMAN", "GHOST"]);
+    }
+
+    #[test]
+    fn a_listed_clip_may_move_its_bones_without_turning_them() {
+        let mut moves = palette_record(&[0x100], 2, 100, &[&[5.0, 7.0]]);
+        // Leave only the plane of the moves, in the place of the angles.
+        (moves[0x20], moves[0x21]) = (4, moves[0x22]);
+        let animation = SraAnimation::load(multi_record_container(&[moves.clone()]), 1);
+        assert!(animation.is_ok(), "{:?}", animation.err());
+        moves[0x20] = 0;
+        assert!(SraAnimation::load(multi_record_container(&[moves]), 1).is_err(), "nothing in it");
+    }
+
+    #[test]
+    fn a_clip_without_values_still_says_how_long_it_lasts() {
+        let mut empty = palette_record(&[0x001], 1, 100, &[&[1.0]]);
+        empty.truncate(0x1C);
+        let file = multi_record_container(&[palette_record(&[0x001], 3, 100, &[&[1.0, 2.0, 3.0]]), empty]);
+        let animation = SraAnimation::load(file, 1).expect("an animation list");
+        assert_eq!(animation.frame_count_of(1), Err(ClipError::Missing { clip: 1 }));
+        assert_eq!(animation.still_of(1), Some((1, 100)));
+        assert_eq!(animation.still_of(0), None, "it has values");
     }
 
     fn event_list_bytes() -> Vec<u8> {

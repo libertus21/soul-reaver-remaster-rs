@@ -59,6 +59,11 @@ pub struct World {
     /// What stops monsters and the camera, where it is not the same.
     pub monster_walls: Option<CollisionMesh>,
     pub camera_walls: Option<CollisionMesh>,
+    /// The numbered places of the unit, for the monster of its fight.
+    pub marks: Vec<([i32; 3], u16)>,
+    /// In the lair of Melchiah: the bars he can pass, alone, and what stops
+    /// monsters without them.
+    pub bars: Option<[CollisionMesh; 2]>,
     /// The faces Raziel can climb, alone (`docs/notes/wall-climbing.md`).
     pub climbable: CollisionMesh,
     pub room: RoomTriangles,
@@ -111,6 +116,20 @@ impl World {
         self.collision = self.walls_of(Who::Raziel, vertices);
         [self.monster_walls, self.camera_walls] =
             [Who::Monster, Who::Camera].map(|who| self.room.differs_for(who).then(|| self.walls_of(who, vertices)));
+        if self.bars.is_some() {
+            self.raise_bars(vertices);
+        }
+    }
+
+    fn raise_bars(&mut self, vertices: &[[i32; 3]]) {
+        let room = &self.room;
+        let faces: Vec<_> = room.faces_for(Who::Monster).zip(room.flags_that_stop(Who::Monster)).collect();
+        self.bars = Some([true, false].map(|bars| {
+            let part = faces.iter().filter(|((face, _), _)| room.bars.get(*face).copied().unwrap_or(false) == bars);
+            let (faces, flags): (Vec<_>, Vec<_>) = part.copied().unzip();
+            let (vertices, faces) = room.moved(vertices, faces);
+            CollisionMesh::of_room(&vertices, &faces, &flags)
+        }));
     }
 
     pub fn monster_walls(&self) -> &CollisionMesh {
@@ -147,11 +166,13 @@ impl World {
         (world.level.source, world.level.experience) = (source, experience);
         world.climbable = CollisionMesh::from_room_triangles(&triangles.vertices, &triangles.climbable);
         world.room = triangles;
+        world.bars = report.objects.iter().any(|object| object.name.trim_end_matches('_') == crate::engine::melchiah::NAME).then(Default::default);
         world.raise_walls(&world.room.vertices.clone());
         world.morph = morph;
         world.doorways = doorways;
         world.paths = level::object_paths(&bytes, &report);
         let data = level::parse_pcm_bytes(&bytes).ok().and_then(|unit| bytes.get(unit.structure.data_base..));
+        world.marks = data.map(level::marks).unwrap_or_default();
         world.level.water = data.and_then(level::water_level);
         world.level.sunny = data.is_some_and(|data| crate::engine::score::level_flags(data) & SUNNY != 0);
         Ok(world)
@@ -178,6 +199,8 @@ impl World {
             collision: CollisionMesh::default(),
             monster_walls: None,
             camera_walls: None,
+            marks: Vec::new(),
+            bars: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
@@ -251,6 +274,8 @@ impl World {
             collision: CollisionMesh::from_room_triangles(&vertices, &faces),
             monster_walls: None,
             camera_walls: None,
+            marks: Vec::new(),
+            bars: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),

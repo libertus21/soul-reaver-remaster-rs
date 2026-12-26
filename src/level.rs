@@ -617,6 +617,8 @@ pub struct RoomTriangles {
     /// The faces that nothing collides with, a flag each: the water's surface
     /// and textures with [`TEXTURE_PASSABLE`]. Faces past its end stop.
     pub passable: Vec<bool>,
+    /// The faces with [`crate::engine::melchiah::TEXTURE_BARS`], a flag each.
+    pub bars: Vec<bool>,
 }
 
 /// Whom a wall stops: some groups of faces are only for one of them
@@ -841,6 +843,17 @@ const WATER_LEVEL: usize = 0x38;
 /// Face attribute bit of a water surface face.
 const FACE_WATER: u8 = 0x08;
 
+/// The marks of a unit, for what thinks in it: a place and a number each, with
+/// `0x1000` for those of the behaviour of one monster
+/// (`docs/level-format.md`).
+pub fn marks(data: &[u8]) -> Vec<([i32; 3], u16)> {
+    let count = read_u32(data, LEVEL_MARKS).unwrap_or(0);
+    let list = read_u32(data, LEVEL_MARKS + 4).filter(|&list| list != 0).and_then(|list| array_range(data.len(), list, count, MARK_STRIDE));
+    let half = |at| read_i16(data, at);
+    let read = |at: usize| Some(([half(at)?.into(), half(at + 2)?.into(), half(at + 4)?.into()], read_u16(data, at + 6)?));
+    list.map(|(start, end)| (start..end).step_by(MARK_STRIDE).filter_map(read).collect()).unwrap_or_default()
+}
+
 /// The height of the unit's water surface, or `None` for a unit without
 /// water. A stored height wins; without one the first water face whose three
 /// corners are level gives it. (The game adds the first terrain group's
@@ -963,6 +976,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             }
             let water = data.get(at + FACE_ATTRIBUTES).is_some_and(|bits| bits & FACE_WATER != 0);
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
+            triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
         }
     }
     Ok((triangles, triggers))
@@ -987,6 +1001,9 @@ const LEVEL_SPECTRAL_FOG: usize = 0x48;
 /// The unit's flags, and the one of the units with light of their own for each
 /// hour of the day (`docs/notes/daytime.md`).
 const LEVEL_FLAGS: usize = 0xCC;
+/// How many marks the unit has, and where (4 bytes on).
+const LEVEL_MARKS: usize = 0xE0;
+const MARK_STRIDE: usize = 8;
 const LEVEL_HAS_HOURS: u32 = 2;
 /// The clock stands still while the player is in the unit.
 const LEVEL_HOLDS_TIME: u32 = 0x2000;

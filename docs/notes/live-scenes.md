@@ -61,7 +61,7 @@ script names.
 | `obj.4C` / `4D` | put it at a place / turn it like another object, at once |
 | `obj.4E` / `4F` | keep a monster from acting by itself / let it |
 | `obj.4B`, `obj.72` / `obj.50` | a monster walks to a place with its walk clip / turns to an angle |
-| `obj.1D.65` / `1E` / `66` / `28` | whose clips / which clip / frames to blend / where it begins, in the time units of the clip |
+| `obj.1D.65` / `1E` / `66` / `28` | whose clips / which clip / frames to blend / the frame of 1/30 s where it begins |
 | `obj.1D.2A` / `29` / `0D` / `6B` | play it over and over / once / once / stay at that start |
 | `obj.1D.0E` | stop at the frame it is at |
 | `obj.5B` / `5C` / `67` | its group of the level's lights in each realm; whether the floor under it colours it |

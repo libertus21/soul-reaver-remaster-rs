@@ -101,6 +101,15 @@ its model's rest pose. The engine does that too: the loader finds no decodable
 table and the actor keeps the rest mesh. Any motion the soul has in the game
 comes from its own code (position, effects), not from this file.
 
+## 6d. Clips that turn no bone (CONFIRMED in the data)
+
+Bit 0 of the flags says that the clip has angles. 23 files have entries with moves
+(bit 2) or sizes (bit 1) and no angles: `SKGATE` opens and closes that way, and so do
+the flames, `MOUND`, `SPHINCA` and `WALBOSE`. The list takes them; only the byte scan
+for further tables still asks for angles, to tell a table from chance. An entry with
+flags 0 has no values at all and is a missing clip, but its length counts: the "off"
+clip of `LNGSWCH` is one (`physical-objects.md`).
+
 ## 7. UNKNOWN
 
 - The payload meaning of event type 2.

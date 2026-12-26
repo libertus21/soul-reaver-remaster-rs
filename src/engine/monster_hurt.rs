@@ -178,7 +178,7 @@ impl Hurt {
     }
 }
 
-fn ticks(ms: i16) -> u64 {
+pub(super) fn ticks(ms: i16) -> u64 {
     u64::try_from(ms).unwrap_or(0) * 60 / 1000
 }
 
@@ -337,7 +337,7 @@ impl MonsterBrain {
     /// calls `MON_BirthSoul`). Humans die of blows, vampires of the world
     /// (`exposed`); both give the default `0x1000`.
     pub fn soul(&mut self) -> Option<i16> {
-        if !self.lifeless() || self.hurt.souled {
+        if !self.lifeless() || self.hurt.souled || self.melchiah.is_some() {
             return None;
         }
         self.hurt.souled = true;
@@ -608,6 +608,12 @@ impl MonsterBrain {
     /// Take a hit: lose health and reel, be stunned without any left, or die.
     /// Returns whether it counted: a monster without health data takes none.
     pub fn take_blow(&mut self, position: [i32; 3], blow: Blow) -> bool {
+        if self.flinches() {
+            self.hurt.blow = Some(blow);
+            self.notice(position, blow.from);
+            self.fight.was_hit();
+            return true;
+        }
         if self.defeated() || self.petrified() || self.hurt.cause.is_some() || self.combat().is_none_or(|combat| combat.health == 0) {
             return false;
         }
@@ -658,7 +664,7 @@ impl MonsterBrain {
 
     /// Play the clip of the blow. One from the front turns it to the attacker
     /// and throws it back, one from behind throws it ahead.
-    fn react(&mut self, position: [i32; 3], push: bool) {
+    pub(super) fn react(&mut self, position: [i32; 3], push: bool) {
         let Some(blow) = self.hurt.blow.take() else { return };
         let toward = perception::facing_toward(position, blow.from);
         let off = (self.facing() - toward) & 0xfff;
