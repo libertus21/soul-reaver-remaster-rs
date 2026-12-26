@@ -619,6 +619,8 @@ pub struct RoomTriangles {
     pub passable: Vec<bool>,
     /// The faces with [`crate::engine::melchiah::TEXTURE_BARS`], a flag each.
     pub bars: Vec<bool>,
+    /// The faces with [`crate::engine::zephon::TEXTURE_STINGS`], a flag each.
+    pub stings: Vec<bool>,
 }
 
 /// Whom a wall stops: some groups of faces are only for one of them
@@ -977,6 +979,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             let water = data.get(at + FACE_ATTRIBUTES).is_some_and(|bits| bits & FACE_WATER != 0);
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
+            triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));
         }
     }
     Ok((triangles, triggers))

@@ -782,6 +782,23 @@ fn per_tick(fps: u32, record: Option<MonsterAnim>) -> u64 {
     (units_per_second_for_fps(fps) / 60 * speed) >> 12
 }
 
+/// The scale of a pose along each axis of its parent.
+fn row_lengths(pose: &SlotPose) -> [f32; 3] {
+    [0, 3, 6].map(|row| {
+        let length = pose[row..row + 3].iter().map(|value| value * value).sum::<f32>().sqrt();
+        // A turn alone is a hair off 1: that is no scale.
+        if (length - 1.0).abs() < 1e-3 { 1.0 } else { length.max(f32::EPSILON) }
+    })
+}
+
+fn unscaled(pose: &SlotPose, sizes: [f32; 3]) -> SlotPose {
+    let mut pose = *pose;
+    for (row, size) in pose.chunks_exact_mut(3).zip(sizes) {
+        row.iter_mut().for_each(|value| *value /= size);
+    }
+    pose
+}
+
 /// Unit quaternion `[w, x, y, z]` of a row-major rotation.
 fn quaternion(pose: &SlotPose) -> [f32; 4] {
     let m = |row: usize, col: usize| pose[row * 3 + col];
@@ -805,7 +822,8 @@ fn quaternion(pose: &SlotPose) -> [f32; 4] {
 
 /// Spherical interpolation of the rotation, linear for scale and translation.
 pub(crate) fn slerp_pose(from: &SlotPose, to: &SlotPose, t: f32) -> SlotPose {
-    let (a, mut b) = (quaternion(from), quaternion(to));
+    let (sizes, sizes_to) = (row_lengths(from), row_lengths(to));
+    let (a, mut b) = (quaternion(&unscaled(from, sizes)), quaternion(&unscaled(to, sizes_to)));
     let mut dot: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
     if dot < 0.0 {
         b = b.map(|v| -v);
@@ -827,6 +845,9 @@ pub(crate) fn slerp_pose(from: &SlotPose, to: &SlotPose, t: f32) -> SlotPose {
         2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x),
         2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y),
     ]);
+    for (i, value) in out[..9].iter_mut().enumerate() {
+        *value *= sizes[i / 3] + (sizes_to[i / 3] - sizes[i / 3]) * t;
+    }
     for i in 9..13 {
         out[i] = from[i] + (to[i] - from[i]) * t;
     }
@@ -2629,6 +2650,10 @@ mod tests {
         let c = std::f32::consts::FRAC_1_SQRT_2;
         assert!(close(&half[..9], &[c, -c, 0.0, c, c, 0.0, 0.0, 0.0, 1.0]), "{half:?}");
         assert!((half[10] - 4.0).abs() < 1e-6, "translation is linear");
+        let mut large = quarter;
+        large[..3].iter_mut().for_each(|value| *value *= 3.0);
+        let half = super::slerp_pose(&identity, &large, 0.5);
+        assert!(close(&half[..9], &[2.0 * c, -2.0 * c, 0.0, c, c, 0.0, 0.0, 0.0, 1.0]), "and so is the scale: {half:?}");
     }
 
     #[test]

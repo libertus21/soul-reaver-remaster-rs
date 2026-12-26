@@ -328,6 +328,7 @@ impl MonsterBrain {
     /// there. Other monsters have no use for them.
     pub fn lair(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
         self.becomes_kain(armed);
+        self.becomes_zephon();
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }
@@ -336,7 +337,7 @@ impl MonsterBrain {
     /// is let go now: 1 the masher can kill him, 2 a gate caught him, 8 it holds
     /// him and he has struggled. Of Kain only that he is beaten.
     pub fn tells(&self, position: [i32; 3]) -> Option<[i32; 2]> {
-        if let Some(beaten) = self.kain_tells() {
+        if let Some(beaten) = self.kain_tells().or_else(|| self.zephon_tells()) {
             return Some([beaten; 2]);
         }
         let boss = self.melchiah.as_ref()?;
@@ -349,6 +350,7 @@ impl MonsterBrain {
     /// open, 3 it is let go, 4 it has broken.
     pub fn told(&mut self, what: i32, position: [i32; 3]) {
         self.kain_told(what);
+        self.zephon_told(what);
         let Some(boss) = &mut self.melchiah else { return };
         match what {
             0 => {

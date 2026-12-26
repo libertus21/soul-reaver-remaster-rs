@@ -87,6 +87,16 @@ impl Cue {
         }
     }
 
+    /// Zephon burns or loses a leg.
+    pub const fn cries(at: [i32; 3]) -> Self {
+        Self::new(0x172, 0, 90, 15500, at)
+    }
+
+    /// One of his legs comes down.
+    pub const fn slams(at: [i32; 3]) -> Self {
+        Self::new(0x179, -200, 90, 15500, at)
+    }
+
     /// Raziel shifts between the realms: heard everywhere.
     pub const fn shift(at: [i32; 3]) -> Self {
         Self::new(0x1d9, 0, 127, 32767, at)
