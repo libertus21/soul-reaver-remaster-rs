@@ -4,6 +4,7 @@
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::kain::Kain;
+use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
@@ -260,6 +261,7 @@ pub struct MonsterBrain {
     pub(super) ghost: Ghost,
     pub(super) melchiah: Option<Box<Melchiah>>,
     pub(super) kain: Option<Box<Kain>>,
+    pub(super) zephon: Option<Box<Zephon>>,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -290,6 +292,7 @@ impl MonsterBrain {
             ghost: Ghost::default(),
             melchiah: None,
             kain: None,
+            zephon: None,
         }
     }
 
@@ -400,6 +403,10 @@ impl MonsterBrain {
         self.sensed.as_ref()
     }
 
+    pub(super) fn sensed_mut(&mut self) -> Option<&mut Sensed> {
+        self.sensed.as_mut()
+    }
+
     fn is_enemy(&self) -> bool {
         self.setup.variant.enemies & PLAYER_TYPE != 0
     }
@@ -486,7 +493,7 @@ impl MonsterBrain {
             return act;
         }
         let known = if self.is_enemy() { self.sensed } else { None };
-        if self.melchiah_thinks(position, prey, known, walls, &mut act) {
+        if self.zephon_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {

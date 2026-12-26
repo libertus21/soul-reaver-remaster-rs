@@ -220,6 +220,8 @@ pub struct MonsterMoves {
     pub melchiah: Option<crate::engine::melchiah::Traits>,
     /// What only the model of Kain has.
     pub kain: Option<crate::engine::kain::Traits>,
+    /// What only the models of Zephon and of his legs have.
+    pub zephon: Option<std::sync::Arc<crate::engine::zephon::Traits>>,
 }
 
 /// The bones of a burning body: `+0x1B`..`+0x1F` throw the flames, and a glow
@@ -319,6 +321,7 @@ impl MonsterMoves {
             .collect::<Option<Vec<_>>>()?;
         let list_of_clips = u32_at(data, record + ANIM_LIST)?;
         let animation = clips;
+        let numbers: Vec<_> = (0..usize::from(*data.get(record + 0x2C)?)).map(|index| usize::try_from(*data.get(list_of_clips + index * ANIM_STRIDE + 0x0C)? as i8).ok()).collect();
         let variants = fill_reach(variants, &attacks);
         let clips = (0..usize::from(*data.get(record + 0x2C)?))
             .map(|index| parse_clip(data.get(list_of_clips + index * ANIM_STRIDE..)?.get(..ANIM_STRIDE)?, clips?))
@@ -349,7 +352,8 @@ impl MonsterMoves {
             };
             kain.hand = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
         }
-        Some(Self { melchiah, kain, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
+        let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
+        Some(Self { melchiah, kain, zephon, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

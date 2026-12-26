@@ -2209,6 +2209,15 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
         frame.furnish_touch(touch);
         frame.cast_spawn(slot, flags, manner);
     }
+    if !frame.world().placed.by_name(crate::engine::zephon::NAME).is_empty() {
+        // No record places what he makes in his fight.
+        let mut load = |name: &str| -> Result<_, RunError> {
+            let completion = assets.load(AssetRequest::for_name(name)).map_err(|error| RunError::Asset(error.to_string()))?;
+            Ok(completion.asset().map(|asset| (asset.weapon.clone(), asset.sting.clone())))
+        };
+        let (egg, sting) = (load(crate::engine::zephon::EGG)?, load(crate::engine::zephon::STING)?);
+        frame.furnish_brood(egg.and_then(|egg| egg.0), sting.and_then(|sting| sting.1));
+    }
     if let (Some(player), Some(profile)) = (player, player_profile) {
         let _ = frame.attach_actor(player, profile);
     }
@@ -3200,6 +3209,7 @@ fn open_window(
         player_anim: None,
         actors: ActorAnimations::default(),
         actors_loaded: actor_dir.is_none(),
+        newcomers: 0,
         actor_dir,
         actor_store,
         actor_sources: None,
@@ -3886,6 +3896,19 @@ fn turn_monsters(poses: &mut Vec<ActorPose>, unit: &FrameState) {
     }
 }
 
+/// Zephon turns from the waist, and his legs lean.
+fn bend_monsters(assets: &mut SceneAssets, poses: &mut [ActorPose], unit: &FrameState) {
+    for (&id, brain) in unit.monsters() {
+        let Some((bone, about, angle)) = brain.bends() else { continue };
+        let Some(slots) = poses.iter_mut().find(|pose| pose.actor == id).and_then(|pose| pose.animation.as_mut()) else { continue };
+        let Some(name) = unit.live().get(id).ok().map(|object| object.name.clone()) else { continue };
+        let Some((bones, parent)) = assets.bones_of(&name, slots, bone) else { continue };
+        let mut turn = [0.0; 3];
+        turn[about] = angle as f32;
+        gaze::turn_about(&bones, (parent != bone && parent < bones.len()).then_some(parent), bone, turn, slots);
+    }
+}
+
 /// The monster he holds hangs from his hand.
 fn hang_body(assets: &mut SceneAssets, poses: &mut [ActorPose], unit: &FrameState) -> Option<()> {
     let (body, holder) = unit.gripped()?;
@@ -3964,6 +3987,8 @@ struct PlayApp {
     actors: ActorAnimations,
     /// Whether the one-time per-actor load has run (or cannot run).
     actors_loaded: bool,
+    /// The late objects whose clips are loaded.
+    newcomers: u64,
     /// `--sra-dir`, kept until the first tick realizes the boot spawns.
     actor_dir: Option<PathBuf>,
     /// `--labels-store` or the merged repository-plus-home sources.
@@ -4534,6 +4559,7 @@ impl PlayApp {
             player_yaw,
         );
         turn_monsters(&mut poses, &self.frame);
+        bend_monsters(&mut self.assets, &mut poses, &self.frame);
         if let Some(facing) = self.player_facing()
             && !poses.iter().any(|pose| pose.actor == facing.player)
         {
@@ -5555,6 +5581,11 @@ impl ApplicationHandler for PlayApp {
                 event_loop.exit();
                 return;
             }
+        }
+        // What came in later needs its clips too.
+        if self.newcomers != self.frame.newcomers() {
+            self.newcomers = self.frame.newcomers();
+            self.actors_loaded = false;
         }
         // Reload per-actor animations only after the swapped unit's boot actors
         // have materialized in stage 18 of a real tick.

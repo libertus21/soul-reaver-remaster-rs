@@ -71,6 +71,15 @@ pub fn bend(bones: &[PoseMatrix], [parent, bone]: [usize; 2], [left, up]: [f32; 
     *slot = with_rotation(slot, pose::mat3_mul(transposed(parent.rotation), turned));
 }
 
+/// Turn one bone of a pose, and all that hangs from it, about the axes of the
+/// body. The root has no parent.
+pub fn turn_about(bones: &[PoseMatrix], parent: Option<usize>, bone: usize, [x, y, z]: [f32; 3], poses: &mut [SlotPose]) {
+    let (Some(from), Some(slot)) = (bones.get(bone), poses.get_mut(bone)) else { return };
+    let turned = pose::mat3_mul(pose::rotation_from_binary_angles(x, y, z), from.rotation);
+    let parent = parent.and_then(|parent| bones.get(parent)).map(|parent| transposed(parent.rotation));
+    *slot = with_rotation(slot, parent.map_or(turned, |parent| pose::mat3_mul(parent, turned)));
+}
+
 fn angle(y: f32, x: f32) -> f32 {
     pose::binary_angle_from_radians(y.atan2(x))
 }

@@ -495,6 +495,9 @@ pub fn encode_single_record_container(record: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// The least a clip leaves of a bone.
+const SMALLEST: f32 = 1e-4;
+
 /// One decoded animation frame: per-slot binary-angle triples (`X`, `Y`, `Z`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SraFrame {
@@ -509,6 +512,9 @@ pub struct SraFrame {
     /// How far the clip puts each bone from its rest place, in its parent's
     /// axes. Zero without [`SraAnimation::with_rest`].
     pub shifts: Vec<[f32; 3]>,
+    /// How much larger the clip makes each bone and what hangs from it, 1 for its
+    /// own size.
+    pub scales: Vec<[f32; 3]>,
 }
 
 /// Public descriptor of one located clip (packed frame table).
@@ -1263,6 +1269,9 @@ impl SraAnimation {
         let following = self.decode_clip_index(clip, next as usize)?;
         current.angles = blend_angles(&current.angles, &following.angles, fraction as f32);
         current.shifts = blend_angles(&current.shifts, &following.shifts, fraction as f32);
+        for (scale, next) in current.scales.iter_mut().zip(&following.scales) {
+            *scale = [0, 1, 2].map(|axis| scale[axis] + (next[axis] - scale[axis]) * fraction as f32 / 4096.0);
+        }
         Ok(current)
     }
 
@@ -1340,12 +1349,22 @@ impl SraAnimation {
                 }
             }
         }
+        let mut scales = vec![[1.0; 3]; lanes.len()];
+        for (slot, scale) in scales.iter_mut().enumerate() {
+            let mask = planes.slot_mask(slot)?;
+            for axis in 0..3 {
+                if mask & (1 << (4 + axis)) != 0 {
+                    scale[axis] = lanes[slot][4 + axis] / 4096.0;
+                }
+            }
+        }
         Ok(SraFrame {
             frame_index,
             frame_count: usize::from(table.header.frame_count),
             channel_count: usize::from(table.header.table_count),
             angles: lanes.iter().map(|lane| [lane[0], lane[1], lane[2]]).collect(),
             shifts,
+            scales,
         })
     }
 
@@ -1406,6 +1425,12 @@ impl SraAnimation {
         let mut poses = poses_from_angles(&frame.angles);
         for (pose, shift) in poses.iter_mut().zip(&frame.shifts) {
             pose[10..].copy_from_slice(shift);
+        }
+        for (pose, scale) in poses.iter_mut().zip(&frame.scales) {
+            for (row, scale) in pose.chunks_exact_mut(3).zip(scale) {
+                // Never nothing, or the turn would be lost.
+                row.iter_mut().for_each(|value| *value *= scale.max(SMALLEST));
+            }
         }
         poses
     }
@@ -1944,7 +1969,7 @@ pub fn blend_angles(current: &[[f32; 3]], next: &[[f32; 3]], fraction: f32) -> V
 ///
 /// The nine rotation floats are [`rotation_from_binary_angles`]'s
 /// `Rz(c) * Ry(b) * Rx(a)` matrix. The scale marker and the translation stay
-/// zero; [`SraAnimation::poses`] adds where the clip puts the bones.
+/// zero; [`SraAnimation::poses`] adds where the clip puts the bones and their scale.
 pub fn poses_from_angles(angles: &[[f32; 3]]) -> Vec<SlotPose> {
     angles
         .iter()
@@ -2510,6 +2535,20 @@ mod tests {
                 PlaybackLoop::Loop
             )
         );
+    }
+
+    #[test]
+    fn a_clip_makes_a_bone_larger_along_the_axes_of_its_parent() {
+        let container = synthetic_animation_container(&[0x007], 1, 100, &[0.0, 0.0, 1024.0]);
+        let animation = SraAnimation::load(container, 1).expect("synthetic table must locate");
+        let mut frame = animation.decode_index(0).expect("frame 0");
+        assert_eq!(frame.scales, [[1.0; 3]], "a clip without scales leaves it as it is");
+        let plain = animation.poses(&frame)[0];
+        frame.scales[0] = [2.0, 1.0, 0.0];
+        let pose = animation.poses(&frame)[0];
+        assert_eq!(pose[..3], [plain[0] * 2.0, plain[1] * 2.0, plain[2] * 2.0]);
+        assert_eq!(pose[3..6], plain[3..6]);
+        assert!(pose[6..9].iter().all(|value| value.abs() < 0.001), "it is gone, but knows its turn");
     }
 
     #[test]

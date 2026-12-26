@@ -166,7 +166,8 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 `u, v` of corner 0 at `+0, +1`; at `+2` a `u16` whose low 11 bits
 (`& 0x07FF`) are the texture page; corner 1 at `+4, +5`; corner 2 at
 `+8, +9`. In the `u16` at `+0xA` the bit `0x1000` marks bars, which Melchiah passes
-(`notes/melchiah.md`). The rest is UNKNOWN; copy it.
+(`notes/melchiah.md`), and `0x0100` the faces of `cathy55` out of which the sting of
+Zephon comes (`notes/zephon.md`). The rest is UNKNOWN; copy it.
 
 **A page is a mosaic.** The box around a face's corners is the texture it shows.
 In the 372 released units 529,000 of 571,000 faces show one of 64 by 64 texels,

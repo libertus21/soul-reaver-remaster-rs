@@ -432,6 +432,13 @@ impl Missile {
         Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, age: 0 }
     }
 
+    /// It leaves something that looks along `facing`, 0 along `-y`: so fast
+    /// ahead and up in a frame, and then it falls.
+    pub fn tossed(facing: i64, [ahead, up]: [i64; 2]) -> Self {
+        let [x, y] = crate::engine::perception::turned([0, -(ahead as i32), 0], facing);
+        Self { velocity: [x, y, up << 12], ..Self::dropped() }
+    }
+
     pub fn dropped() -> Self {
         Self { velocity: [0; 3], rest: [0; 3], falls: true, age: 0 }
     }

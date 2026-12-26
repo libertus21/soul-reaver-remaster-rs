@@ -252,6 +252,22 @@ impl MonsterBrain {
         true
     }
 
+    /// Its body stays where it dies.
+    pub(super) fn keep_body(&mut self) {
+        self.hurt.kept = true;
+    }
+
+    /// Lose the health of a blow and nothing else. Returns what is left.
+    pub(super) fn wounds(&mut self, blow: Blow) -> i64 {
+        self.lose(blow.damage);
+        self.health()
+    }
+
+    /// It breaks in pieces as it dies.
+    pub(super) fn tears(&mut self) {
+        self.hurt.torn = true;
+    }
+
     /// Its body breaks now.
     pub fn breaks(&self) -> bool {
         self.hurt.torn && self.lifeless()
@@ -610,6 +626,10 @@ impl MonsterBrain {
     pub fn take_blow(&mut self, position: [i32; 3], blow: Blow) -> bool {
         if let Some(counts) = self.kain_struck() {
             return counts;
+        }
+        if self.zephon.is_some() {
+            self.notice(position, blow.from);
+            return self.zephon_struck(blow).unwrap_or(false);
         }
         if self.flinches() {
             self.hurt.blow = Some(blow);

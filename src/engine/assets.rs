@@ -58,6 +58,8 @@ pub struct ModelAsset {
     pub monster: Option<crate::monster_data::MonsterAttributes>,
     /// The player's attacks, for Raziel's model with its `.SRA` beside it.
     pub moves: Option<crate::player_moves::PlayerMoves>,
+    /// The sting of the lair of Zephon.
+    pub sting: Option<crate::engine::zephon::Sting>,
     /// What makes it a door or a switch.
     pub switch: Option<std::sync::Arc<crate::switch_data::SwitchModel>>,
     /// The type bits of a block Raziel pushes.
@@ -216,6 +218,8 @@ impl AssetSource for ImmediateSource {
             let switch = crate::switch_data::SwitchModel::load(&self.path, &bytes, &model).map(std::sync::Arc::new);
             let fixture = crate::switch_data::Fixture::load(&self.path, &bytes, &model).map(std::sync::Arc::new);
             let weapon = crate::engine::weapons::weapon_of(&bytes).map(|weapon| weapon.with_edges(&model, &object::spheres(&bytes)));
+            let stings = weapon.as_ref().filter(|_| request.name.trim_end_matches('_') == crate::engine::zephon::STING);
+            let sting = stings.and_then(|weapon| crate::engine::zephon::Sting::load(&self.path, &bytes, &model, weapon.damage));
             let mut touch = crate::engine::touch::Touch::of(&bytes, &model);
             if !touch.shape.is_empty() && switch.is_none() && monster.is_none() && crate::engine::blocks::block_kind(&bytes).is_none() {
                 touch.moves = crate::engine::touch::moving_shape(&self.path, &bytes, &model).into();
@@ -230,6 +234,7 @@ impl AssetSource for ImmediateSource {
                     actor,
                     monster,
                     moves,
+                    sting,
                     switch,
                     block: crate::engine::blocks::block_kind(&bytes),
                     weapon,

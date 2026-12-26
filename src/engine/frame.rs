@@ -125,6 +125,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 mod death;
+mod brood;
 mod lair;
 mod near;
 pub mod look;
@@ -561,6 +562,32 @@ pub struct DeferredSpawn {
     pub soul: Option<Soul>,
 }
 
+impl DeferredSpawn {
+    /// Something of that name and nothing more.
+    fn plain(name: &str, position: [i32; 3], rotation: [i16; 3]) -> Self {
+        Self {
+            name: name.into(),
+            class: None,
+            position,
+            rotation,
+            switch: None,
+            mover: None,
+            block: None,
+            weapon: None,
+            fixture: None,
+            hazard: None,
+            updraft: None,
+            pickup: None,
+            actor: None,
+            anchor: None,
+            monster: None,
+            role: None,
+            touch: None,
+            soul: None,
+        }
+    }
+}
+
 /// What the frame driver can fail on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FrameError {
@@ -898,6 +925,9 @@ pub struct FrameState {
     gate_awake: bool,
     guest_damage: i64,
     guest_holds: u64,
+    /// What Zephon makes in his fight.
+    brood: brood::Brood,
+    newcomers: u64,
     /// How far what is in the player's unit shows, of this one beside it.
     visitor_sight: i32,
     /// How many ticks a light still holds him: he does nothing meanwhile.
@@ -1073,6 +1103,8 @@ impl FrameState {
             gate_awake: false,
             guest_damage: 0,
             guest_holds: 0,
+            brood: brood::Brood::default(),
+            newcomers: 0,
             visitor_sight: 0,
             player_held_for: 0,
         };
@@ -1880,7 +1912,7 @@ impl FrameState {
             // The dying state: clip 214 with 3 interpolation frames, once.
             return Some(PlayerClip::once(214, 3));
         }
-        if let Some(clip) = self.climb_clip().or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()) {
+        if let Some(clip) = self.egg_clip().or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()) {
             return Some(clip);
         }
         if let (Some(ledges), Some(hang)) = (self.player_moves.ledges.as_ref(), self.player_ledge.as_ref()) {
@@ -2828,6 +2860,7 @@ impl FrameState {
             }
         }
         self.sense_turn = self.sense_turns.next(&awake);
+        self.gather_brood();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let mut holds = 0;
@@ -2944,6 +2977,7 @@ impl FrameState {
         for id in drops {
             self.throw_monster(id, facing, [crate::engine::grip::DROP_POWER, crate::engine::grip::THROW_LIFT]);
         }
+        self.tick_brood();
         self.tick_wave();
         self.tick_flights();
         self.tick_missiles();
@@ -3177,7 +3211,7 @@ impl FrameState {
         self
             .weapons
             .iter()
-            .filter(|(id, weapon)| weapon.liftable() && !self.missiles.contains_key(id))
+            .filter(|(id, weapon)| weapon.liftable() && !self.missiles.contains_key(id) && !self.egg_is_shut_off(**id))
             .filter_map(|(&id, weapon)| {
                 let at = self.live.get(id).ok()?.position;
                 if self.skewers.get(&id).is_some_and(|body| !self.lies_dead(*body)) {
@@ -3678,7 +3712,10 @@ impl FrameState {
         let Ok(object) = self.live.get_mut(id) else { return };
         let at = object.position;
         // It slides down a wall that leans, as he does: behind it is no floor.
-        let through = [at[0], at[1], at[UP] + travel[UP]];
+        // What was tossed also goes ahead, up to a wall.
+        let ahead = [at[0] + travel[0], at[1] + travel[1], at[UP]];
+        let [x, y, _] = if ahead == at || self.world.collision.line_clear(at, ahead) { ahead } else { at };
+        let through = [x, y, at[UP] + travel[UP]];
         let (to, stands) = self.world.collision.slid_off(at, through).unwrap_or((through, false));
         let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).filter(|&floor| floor >= to[UP]);
         object.position = to;
@@ -3738,6 +3775,12 @@ impl FrameState {
             }
             at = next;
             if let Some((monster, ..)) = self.touched(&[(there, radius)]) {
+                if let Ok(object) = self.live.get_mut(id) {
+                    object.position = at;
+                }
+                if self.egg_hits(id, monster) {
+                    return;
+                }
                 self.missile_hits(id, &weapon, monster, start);
                 met = true;
                 break;
@@ -3832,25 +3875,10 @@ impl FrameState {
     }
 
     fn queue_spawn_soul(&mut self, soul: Soul) {
+        let at = soul.position();
         self.spawn_queue.push(DeferredSpawn {
-            name: "soul".into(),
-            class: None,
-            position: soul.position(),
-            rotation: [0; 3],
-            switch: None,
-            mover: None,
-            block: None,
-            weapon: None,
-            fixture: None,
-            hazard: None,
-            updraft: None,
-            pickup: None,
-            actor: None,
-            anchor: None,
-            monster: None,
-            role: None,
-            touch: None,
             soul: Some(soul),
+            ..DeferredSpawn::plain("soul", at, [0; 3])
         });
     }
 
@@ -4037,7 +4065,7 @@ impl FrameState {
         let grip = |weapon: LiveId| self.weapons.get(&weapon).map_or([0; 3], |weapon| weapon.grip);
         let held = self.player_held.zip(self.player).map(|(held, player)| (held, player, crate::player_moves::HAND, grip(held)));
         let stuck = self.skewers.iter().map(|(&staff, &body)| (staff, body, crate::engine::weapons::SKEWER_BONE, grip(staff)));
-        held.into_iter().chain(stuck).chain(self.sword_of_kain()).collect()
+        held.into_iter().chain(stuck).chain(self.sword_of_kain()).chain(self.egg_of_zephon()).collect()
     }
 
     /// Whether this is a torch that went out.
@@ -4090,8 +4118,8 @@ impl FrameState {
             }
             let at = self.live.get(*id).ok()?.position;
             let moves = brain.setup.moves.as_ref()?;
-            let hand = moves.body.iter().find_map(|&(centre, radius)| {
-                let centre = perception::body_point(at, centre, brain.facing());
+            let resting = || moves.body.iter().map(|&(centre, radius)| (perception::body_point(at, centre, brain.facing()), radius)).collect();
+            let hand = brain.posed_body(at).unwrap_or_else(resting).into_iter().find_map(|(centre, radius)| {
                 hands.iter().position(|&(hand, reach)| {
                     let gap: i64 = (0..3).map(|axis| i64::from(hand[axis] - centre[axis]).pow(2)).sum();
                     gap <= i64::from(reach + radius).pow(2)
@@ -4874,6 +4902,9 @@ impl FrameState {
 
     /// The object whose clip Raziel plays with his own body.
     pub fn player_borrows(&self) -> Option<&str> {
+        if self.egg_holds_him() {
+            return Some(crate::engine::zephon::EGG);
+        }
         self.player_use.as_ref().filter(|used| used.borrows()).map(|used| used.lender.as_str())
     }
 
@@ -6101,7 +6132,7 @@ impl FrameState {
                 Err(_) => continue,
             };
             // A monster that fights moves by its own clips.
-            if self.monsters.get(&id).is_some_and(MonsterBrain::engaged) || !self.cast.wanders(id) {
+            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg()) || !self.cast.wanders(id) {
                 continue;
             }
             let patrol = match self.patrols.get_mut(&id) {
@@ -8745,6 +8776,112 @@ pub(crate) mod tests {
         (object.name, object.position, object.class) = ("other".to_string(), [0, ahead, 0], crate::engine::class::RenderClass::Monster);
         let other = frame.live.spawn(object);
         (frame, torch, other)
+    }
+
+    /// Zephon at y 3000, who lays an egg, and Raziel with a burning torch far
+    /// from him. Returns the egg too, once it lies on the floor.
+    fn with_an_egg() -> (FrameState, LiveId, LiveId, u64) {
+        let (mut frame, _, boss) = with_torch(true, 3000);
+        let mut brain = crate::engine::monster::MonsterBrain::new(crate::engine::zephon::tests::part_setup(false));
+        brain.create(crate::engine::monster::Footing::Ground);
+        brain.lair(&[], true);
+        brain.told(crate::engine::zephon::said::LAY, [0; 3]);
+        frame.monsters.insert(boss, brain);
+        frame.furnish_brood(Some(torch_weapon(true)), None);
+        let egg = |frame: &FrameState| frame.live.iter().find(|(_, object)| object.name == crate::engine::zephon::EGG).map(|(id, _)| id);
+        let came = (1..60).find(|&index| {
+            tick(&mut frame, index);
+            egg(&frame).is_some()
+        });
+        let (came, egg) = came.zip(egg(&frame)).expect("an egg");
+        tick(&mut frame, came + 1);
+        assert!(frame.egg_is_shut_off(egg), "it hangs from him");
+        for index in came + 2..came + 40 {
+            tick(&mut frame, index);
+        }
+        let at = frame.live.get(egg).expect("egg").position;
+        assert!(at[2] == 0 && at[1] < 3000 && !frame.egg_is_shut_off(egg), "it fell ahead of him: {at:?}");
+        assert!(!frame.burns(egg), "it is not lit, and the torch is far");
+        (frame, boss, egg, came + 40)
+    }
+
+    #[test]
+    fn a_fire_lights_the_egg_of_zephon_and_thrown_at_him_it_burns_him() {
+        let (mut frame, boss, egg, now) = with_an_egg();
+        frame.live.get_mut(egg).expect("egg").position = [0, 600, 0];
+        tick(&mut frame, now);
+        assert!(frame.burns(egg), "the torch is near");
+        assert!(frame.egg_hits(egg, boss), "it breaks open on him");
+        assert!(frame.egg_is_shut_off(egg));
+        frame.weapons.get_mut(&egg).expect("egg").splinters = Some(crate::engine::shatter::tests::URN);
+        let bodies: Vec<_> = (now + 1..now + 5).map(|index| {
+            tick(&mut frame, index);
+            frame.monsters[&boss].stings()
+        }).collect();
+        assert!(!bodies.contains(&false) && frame.live.get(egg).is_ok(), "he burns where he is, and it stays a while");
+        // The scene of his end freezes the monsters, but not the egg.
+        for index in now + 5..now + 300 {
+            frame.frozen = true;
+            tick(&mut frame, index);
+            if index == now + 15 {
+                assert!(frame.burns(egg) && frame.wrecks().iter().any(|wreck| wreck.id == egg), "its shell flies apart");
+            }
+            assert!(index != now + 30 || !frame.burns(egg), "the flame goes out");
+        }
+        assert!(frame.live.get(egg).is_err(), "and goes away");
+    }
+
+    #[test]
+    fn a_sting_comes_out_of_the_floor_for_who_stays_on_it() {
+        // How often it hurts him in 200 ticks, with Zephon far away.
+        let blows = |stings: bool| {
+            let (mut frame, _, boss) = with_torch(true, 30000);
+            let mut brain = crate::engine::monster::MonsterBrain::new(crate::engine::zephon::tests::part_setup(false));
+            brain.create(crate::engine::monster::Footing::Ground);
+            brain.lair(&[], true);
+            frame.monsters.insert(boss, brain);
+            frame.world.room.vertices = vec![[-4000, -4000, 0], [4000, -4000, 0], [0, 6000, 0]];
+            frame.world.room.faces = vec![[0, 1, 2]];
+            frame.world.room.stings = vec![stings];
+            frame.furnish_brood(Some(torch_weapon(true)), Some(crate::engine::zephon::tests::sting()));
+            let mut health = frame.player_health.value();
+            let mut hurt = Vec::new();
+            for index in 1..200 {
+                tick(&mut frame, index);
+                let now = frame.player_health.value();
+                if health - now > 1000 {
+                    hurt.push(index as i64);
+                }
+                health = now;
+            }
+            assert!(!frame.live.iter().any(|(_, object)| object.name == crate::engine::zephon::STING), "it is gone again");
+            hurt
+        };
+        assert_eq!(blows(false), [0i64; 0]);
+        let hurt = blows(true);
+        let waits = (crate::engine::zephon::span(60) + crate::engine::zephon::span(30)) as i64;
+        assert!(hurt.len() == 1 && (waits..waits + 8).contains(&hurt[0]), "once, after the count: {hurt:?}");
+    }
+
+    #[test]
+    fn an_egg_that_opens_in_his_hand_holds_him() {
+        let (mut frame, _, egg, now) = with_an_egg();
+        for index in now..now + 30 {
+            tick(&mut frame, index);
+        }
+        frame.player_held = Some(egg);
+        let opened = (now + 30..now + 300).find(|&index| {
+            tick(&mut frame, index);
+            frame.egg_holds_him()
+        });
+        let life = crate::engine::zephon::span(60) + crate::engine::zephon::milliseconds(330);
+        let opened = opened.expect("it opens") - now - 30;
+        assert!((life..life + 6).contains(&opened), "its time began again: {opened}");
+        assert!(frame.player_held.is_none() && frame.egg_clip().is_some());
+        for index in now + 300..now + 420 {
+            tick(&mut frame, index);
+        }
+        assert!(!frame.egg_holds_him());
     }
 
     #[test]

@@ -228,7 +228,15 @@ angle-only decode, only lanes 0-2 and the angle plane are needed.
 
 `SraAnimation::with_rest` gives the clips the rest offsets of the body that plays
 them, also when they come from another object. Without it the poses only turn the
-bones. The scale lanes are read and not applied.
+bones.
+
+### What the scale lanes mean (CONFIRMED)
+
+4096 is the bone's own size. The scale multiplies the turned bone along the axes of its
+parent (row by row in a row-major matrix), and everything that hangs from the bone gets
+it too. Between two keys it blends in a straight line. Seven files have such clips:
+`crow`, `ronin`, `roninbss`, `squosh`, `vwraith`, `walbose` and `walboss`. The engine
+never goes below 1/10000, so that a bone that is gone still knows its turn.
 
 ## Now implemented in
 
@@ -929,7 +937,7 @@ transition is the missing observation.
    validated replay used. The inline stream is confirmed; the selection rule for
    the offset array is not.
 4. **The scale plane** (flags bit 1) was absent in the observed table. Its
-   component mapping is inferred from the lane layout, not measured.
+   component mapping was read in the code later ("What the scale lanes mean").
 5. **The transient keyed trigger**: which state or animation sets the frame-array
    pointer for one channel.
 6. **Coverage**: one shipped build, one actor, one animation state, one
