@@ -929,6 +929,9 @@ pub struct FrameState {
     realm: Realm,
     /// The time of day, which the unit he is in gives to the others.
     day: Daytime,
+    /// The colour behind all and of the fog, which follows that of the unit. A unit
+    /// has none until Raziel is in it.
+    back: Option<[u8; 3]>,
     /// Raziel's health, which gates and forces the realm shift.
     pub(super) player_health: crate::engine::player_health::Health,
     /// The player as the monsters of this unit see him from the next one
@@ -1125,6 +1128,7 @@ impl FrameState {
             crossing: None,
             realm: Realm::default(),
             day: Daytime::default(),
+            back: None,
             player_health,
             guest: None,
             guest_view: None,
@@ -1590,7 +1594,7 @@ impl FrameState {
     /// Change the loaded unit under the player; what belongs to the player stays.
     fn replace_unit(&mut self, world: World, player_position: [i32; 3]) {
         (self.player_before, self.crossing) = (None, None);
-        (self.player_stood, self.camera) = (None, None);
+        (self.player_stood, self.camera, self.back) = (None, None, None);
         if Realm::is_underworld_unit(&world.level.name) {
             self.realm = Realm::settled_spectral();
         }
@@ -8984,6 +8988,26 @@ pub(crate) mod tests {
         assert!(at[2] == 0 && at[1] < 3000 && !frame.egg_is_shut_off(egg), "it fell ahead of him: {at:?}");
         assert!(!frame.burns(egg), "it is not lit, and the torch is far");
         (frame, boss, egg, came + 40)
+    }
+
+    #[test]
+    fn the_blue_of_the_spectral_realm_comes_slowly_into_a_new_unit() {
+        let mut world = world_with_floor(0, 0);
+        world.morph.spectral_back_color = [0, 40, 60];
+        let mut frame = FrameState::new(world);
+        frame.realm = super::Realm::settled_spectral();
+        assert_eq!(frame.back(), [0; 3], "it starts as the material one");
+        tick(&mut frame, 0);
+        tick(&mut frame, 1);
+        assert_eq!(frame.back(), [0, 5, 7], "a step each two ticks");
+        for index in 2..200 {
+            tick(&mut frame, index);
+        }
+        assert_eq!(frame.back(), [0, 33, 49]);
+        let mut next = world_with_floor(0, 0);
+        next.morph.back_color = [9, 8, 7];
+        frame.replace_unit(next, [0; 3]);
+        assert_eq!(frame.back(), [9, 8, 7], "another unit starts with its own");
     }
 
     #[test]

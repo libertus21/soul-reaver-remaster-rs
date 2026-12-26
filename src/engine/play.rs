@@ -5341,6 +5341,7 @@ impl ApplicationHandler for PlayApp {
                 self.assets.apply_realm(self.frame.world(), self.frame.realm(), self.frame.day());
                 let own = SceneAssets::own_fog(self.frame.world(), self.frame.realm(), self.frame.day());
                 self.assets.set_fog(self.frame.air().fog(self.frame.world().level.unit_id, own));
+                self.assets.set_back(self.frame.back());
                 self.assets.set_shine(self.frame.live().iter().map(|(id, _)| (id, self.frame.shine(id))).collect());
                 self.assets.set_skins(self.flames.skins(&self.frame.world().level.name.to_ascii_lowercase()));
                 self.rooms.apply_realm(&self.region, self.frame.day());

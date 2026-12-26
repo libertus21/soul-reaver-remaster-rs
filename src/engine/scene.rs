@@ -549,12 +549,22 @@ impl SceneAssets {
     /// the colour blend uses [`realm::ONE`] because the level carries no
     /// light-scale field.
     pub fn apply_realm(&mut self, world: &World, realm: &Realm, day: &Daytime) {
-        let morph = &world.morph;
-        let back = day.look(morph.hours.as_ref()).air.map_or(morph.back_color, |(back, _)| back);
-        self.background = realm.back_color(back, morph.spectral_back_color);
+        let [material, spectral] = Self::own_back(world, day);
+        self.background = realm.back_color(material, spectral);
         self.set_fog(Self::own_fog(world, realm, day));
         morph_room(&mut self.level, &mut self.room_shown, world, realm, day);
         self.weight = realm.vertex_weight();
+    }
+
+    /// The back colour of the unit in each realm.
+    pub fn own_back(world: &World, day: &Daytime) -> [[u8; 3]; 2] {
+        let morph = &world.morph;
+        [day.look(morph.hours.as_ref()).air.map_or(morph.back_color, |(back, _)| back), morph.spectral_back_color]
+    }
+
+    /// The colour behind all and of the fog, on its way to that of the unit.
+    pub fn set_back(&mut self, back: [u8; 3]) {
+        self.background = back;
     }
 
     /// The fog, `[far, near]`, that a script has instead of the unit's.

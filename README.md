@@ -370,8 +370,8 @@ no screen shader: the remaster's hooks for one are empty in this build.
 **In this engine:**
 
 - Reproduced 1:1: geometry, collision, placed objects, timing, the back
-  colour, per-vertex colour and linear distance fog.
-- Not drawn: the spectral blue light.
+  colour, per-vertex colour and linear distance fog. In a level entered in
+  the spectral realm the blue of the back and of the fog comes in slowly, as in the original.
 
 To author your own spectral variant, see `docs/level-format.md` §5.1 (morph
 rules) and §6.1 (object offsets).
@@ -443,8 +443,7 @@ The summary is in [State of the game](#state-of-the-game).
   colour, per-vertex colour and distance fog.** The original morph
   (`docs/notes/realm-morph.md`) is reproduced 1:1 for room vertices, placed
   objects with a spectral offset, timing, collision, the clear colour, the
-  vertex colour and the fog, but the spectral blue light is not drawn and
-  `--group` worlds do not morph.
+  vertex colour and the fog, but `--group` worlds do not morph.
 - **Music reacts to the level and to nearby monsters.** The window plays
   each level's track with the original's driver and chip, and follows level
   and realm changes. The level's flags, the scripts' `game.87`/`game.88`
