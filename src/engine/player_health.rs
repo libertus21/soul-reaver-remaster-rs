@@ -277,6 +277,11 @@ impl Health {
         beats
     }
 
+    /// How long the light of this beat goes down him, in milliseconds.
+    pub fn beat_shows(&self) -> i32 {
+        (((self.beat - 50_000) * 300 / 31_250 + 750) * 1000 / 1200) as i32
+    }
+
     /// A hit of `damage` (fixed point, `0x1000` per unit): removes
     /// `damage * 20000 >> 12` and starts the [`HIT_PAUSE`]. Ignored during a
     /// pause and at or below [`DYING_AT`]. Returns whether it applied.
@@ -425,9 +430,11 @@ mod tests {
         assert_eq!(ticks_to_beat(&mut health), None);
         health.value = BAR + 45_000;
         assert_eq!(ticks_to_beat(&mut health), Some(1));
+        assert_eq!(health.beat_shows(), 585);
         assert_eq!(ticks_to_beat(&mut health), Some(90), "45 frames");
         health.value = BAR + 10_000;
         ticks_to_beat(&mut health);
+        assert_eq!(health.beat_shows(), 375);
         assert_eq!(ticks_to_beat(&mut health), Some(38), "never faster");
     }
 

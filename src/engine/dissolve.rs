@@ -1,5 +1,6 @@
 //! How a dead body burns away (`docs/notes/particles.md` §14): a plane goes
 //! through it from one bone to another, and leaves nothing behind but sparks.
+//! And the ring of light that goes down Raziel as his heart beats (§15).
 
 use crate::engine::scene::MeshData;
 
@@ -12,6 +13,63 @@ pub struct Dissolving {
     pub ends: [usize; 2],
     /// How far it is, up to `0x1000`.
     pub time: i32,
+}
+
+/// The ring of light of a heartbeat, on its way down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pulse {
+    /// The time it has and what is left of it, in halves of a millisecond.
+    whole: i32,
+    left: i32,
+    /// Where its tilt points to at first, in milliseconds of its turn.
+    turn: i32,
+}
+
+impl Pulse {
+    /// It starts this high over his feet.
+    const TOP: f32 = 512.0;
+    /// How far it leans, of 4096 in a turn.
+    const LEAN: f32 = 200.0;
+    /// It turns once in this many milliseconds.
+    const TURN: i32 = 1000;
+    /// A frame counts 33 milliseconds, and has two ticks.
+    const TICK: i32 = 33;
+    const COLOUR: [u8; 3] = [0x10, 0x80, 0xFF];
+    /// Half as wide as the ring.
+    const HALF: f32 = 1.0;
+
+    pub fn new(milliseconds: i32, turn: i32) -> Self {
+        Self { whole: 2 * milliseconds, left: 2 * milliseconds, turn }
+    }
+
+    /// One tick later. It is gone at his feet.
+    pub fn later(self) -> Option<Self> {
+        let left = self.left - Self::TICK;
+        (left > 0).then_some(Self { left, ..self })
+    }
+
+    fn plane(&self) -> Cut {
+        let circle = std::f32::consts::TAU;
+        let turned = (self.turn + (self.whole - self.left) / 2) % Self::TURN;
+        let (sin, cos) = (turned as f32 / Self::TURN as f32 * circle).sin_cos();
+        let (lean, up) = (Self::LEAN / 4096.0 * circle).sin_cos();
+        Cut { normal: [sin * lean, -cos * lean, up], at: Self::TOP * self.left as f32 / self.whole as f32 * up }
+    }
+
+    /// The same `mesh`, with the ring on it.
+    pub fn shows(&self, mesh: &MeshData) -> MeshData {
+        let plane = self.plane();
+        let mut rest = MeshData { lit: mesh.lit, ..MeshData::default() };
+        let mut ring = MeshData::default();
+        for face in mesh.indices.chunks_exact(3) {
+            let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, &plane)).collect();
+            let material = mesh.material_indices.get(face[0] as usize).copied().unwrap_or(1);
+            add(&mut rest, &half(&corners, Self::HALF, true), material);
+            add(&mut rest, &half(&corners, -Self::HALF, false), material);
+            add(&mut ring, &half(&half(&corners, Self::HALF, false), -Self::HALF, true), material);
+        }
+        rest.with_plain(ring, Self::COLOUR)
+    }
 }
 
 /// The edge that burns.
@@ -81,15 +139,21 @@ impl Cut {
             add(&mut left, &half(&corners, EDGE, true), material);
             add(&mut edge, &half(&half(&corners, 0.0, true), EDGE, false), material);
         }
-        // The corners of the edge come after all the others.
-        let first = left.positions.len() as u32;
-        left.plain_from = Some(first as usize);
-        left.indices.extend(edge.indices.iter().map(|corner| first + corner));
-        left.positions.extend(edge.positions);
-        left.uvs.extend(edge.uvs);
-        left.colors.extend(edge.colors.iter().map(|_| COLOUR));
-        left.material_indices.extend(edge.material_indices);
-        left
+        left.with_plain(edge, COLOUR)
+    }
+}
+
+impl MeshData {
+    /// With the faces of `plain` in one colour, after all the others.
+    fn with_plain(mut self, plain: MeshData, colour: [u8; 3]) -> Self {
+        let first = self.positions.len() as u32;
+        self.plain_from = Some(first as usize);
+        self.indices.extend(plain.indices.iter().map(|corner| first + corner));
+        self.colors.extend(plain.positions.iter().map(|_| colour));
+        self.positions.extend(plain.positions);
+        self.uvs.extend(plain.uvs);
+        self.material_indices.extend(plain.material_indices);
+        self
     }
 }
 
@@ -193,6 +257,31 @@ mod tests {
         assert!(half.material_indices.iter().all(|&material| material == 3));
         assert!(left(0x1000).indices.is_empty(), "nothing is left");
         assert!(Cut::between([1.0; 3], [1.0; 3], 5).is_none());
+    }
+
+    #[test]
+    fn the_ring_goes_down_the_body_and_takes_nothing_away() {
+        let mut pulse = Pulse::new(375, 0);
+        let mut seen = 0;
+        let mut last = f32::INFINITY;
+        for _ in 1..23 {
+            pulse = pulse.later().expect("22 ticks and a part");
+            let shown = pulse.shows(&body());
+            assert!((area(&shown, |_| true) - 10_000.0).abs() < 1.0, "nothing is cut away");
+            let first = shown.plain_from.unwrap();
+            let ring = &shown.positions[first..];
+            if ring.is_empty() {
+                continue;
+            }
+            seen += 1;
+            assert!(shown.colors[first..].iter().all(|colour| *colour == [0x10, 0x80, 0xFF]));
+            let middle = ring.iter().map(|at| at[2]).sum::<f32>() / ring.len() as f32;
+            assert!(middle < last, "it goes down");
+            last = middle;
+            assert!(area(&shown, |corner| corner >= first) < 100.0 * 2.0 * 1.2, "2 wide");
+        }
+        assert!(seen > 3);
+        assert_eq!(pulse.later(), None);
     }
 
     #[test]

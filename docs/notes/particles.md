@@ -353,11 +353,22 @@ plane goes through it in 4096 ms and nothing is left behind it. The body is then
   in 7 frames. It leaves with -15 to 16 across and 0 to 15 up a frame, and falls by 1.
 
 The remaster cuts the body in its shader. The same shader can draw a ring of light 2 wide along a plane
-without cutting; Raziel has one, which is not done.
+without cutting; Raziel has one (§15).
+
+## 15. The ring of a heartbeat (CONFIRMED)
+
+With less than half a bar in the material realm, each beat of Raziel's heart (`player-health.md`)
+shows a ring of light on him: his skin is plain `10 80 FF` where it is less than 1 from a plane.
+
+- The plane starts 512 over his feet and goes down to them at an even speed, in
+  `((beat - 50000) * 300 / 31250 + 750) * 1000 / 1200` ms, where `beat` is the time to the next one: 375 to
+  625 ms. A frame counts 33.
+- It leans 200/4096 of a turn, and where it leans to goes round once in 1000 ms, from a random start.
 
 ## In the engine
 
-`engine::dissolve` cuts the body and throws the sparks; `MonsterBrain::dissolving` says when.
+`engine::dissolve` cuts the body and throws the sparks; `MonsterBrain::dissolving` says when. Its `Pulse` is
+the ring, and `Health::beat_shows` its time. It starts at a place that depends on the tick, not at random.
 
 `engine::whirl` has the light of a circle and the numbers of the sparks. `FrameState::circle` and
 `FrameState::drinkers` say who makes them.

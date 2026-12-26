@@ -44,8 +44,8 @@ Each step is `rate * t >> 12`, truncated toward zero. At 60 Hz
     the pause becomes `2 * 0x1E000` (120 ticks).
   - Between `100000` and `150000` his heart beats (CONFIRMED): the pad vibrates
     (`pad.md` §5). The next beat comes after `health - 100000` units, at least
-    `18750`, at 1000 a frame; a hit takes off what it costs. It also shows a light
-    on him, which is not reproduced.
+    `18750`, at 1000 a frame; a hit takes off what it costs. It also sends a ring
+    of light down him (`particles.md` §15).
 - **Spectral:**
   - Below `0x20E` (526) health *drains* by the spectral rate (the dying
     range). Below `0x20D` the player is forced into a dying state (clip
@@ -288,5 +288,5 @@ a shift to the material realm runs.
 - The planar portal's script-message alternative (ability bit `0x40`), the
   disabled-instance test and the exact measuring point.
 - The hit clip and knock-back, the `+0x1C8`
-  environmental source, and the light of the low health.
+  environmental source.
 - The sound of a low bar.
