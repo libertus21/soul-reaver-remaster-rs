@@ -88,8 +88,9 @@ kept as a missing index, not a decoder failure.
 - The engine parses the lists, including borrowed clips, and fires them per
   frame into `ActorPose::events` with the same crossing rule (a loop wrap fires
   the events past the old time and up to the new one). The window plays those of
-  type 0 and starts the effects of type 1 (`particles.md` §1b); type 2 (Raziel's
-  own) is not used yet.
+  type 0 and starts the effects of type 1 (`particles.md` §1b); type 2 is a
+  command to Raziel, a `u16` number and a `u16` value. Only `0xB`, a sound, is used so far
+  (`sounds.md` §5).
 
 ## 6c. `soul` has no skeletal animation (CONFIRMED in the data)
 
@@ -112,7 +113,7 @@ clip of `LNGSWCH` is one (`physical-objects.md`).
 
 ## 7. UNKNOWN
 
-- The payload meaning of event type 2.
+- What most commands of event type 2 do.
 
 - The original resolves a reference only once the named object is loaded, and
   a reference to an object that never loads stays unresolved in-game. The

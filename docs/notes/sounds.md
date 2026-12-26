@@ -122,17 +122,31 @@ volume and reach at a place. They use the same distance and side as a clip sound
 Blows of two special kinds (`0x10` and `0x20`) play no sound in the original. Their
 meaning is not known, and the engine's blows are not of those kinds.
 
-Raziel's clips also have commands (`sra-anim-list.md` §6b, type 2). Command `0xB`
-starts a sound that fades out with the state, from a table of four:
+**The hum of the powers** (CONFIRMED). Raziel has two voices for sounds that change while
+they last. In each frame they take his place, and a pitch and a volume between the first and
+the last. All reach 3500. Two powers of the glyphs start a row of them when he begins:
+
+| Power | Frame | Voice | Sound | Pitch | Volume | Frames |
+|---|---|---|---|---|---|---|
+| force | 0 | 1 | `0x0C`, a loop | 0 to 125 | 80 | 77 |
+| force | 77, 87, 94, 102, 112, 117 | 1 and 2 by turns | `0x0D`, a clap | 0, 50, -20, 100, -100, 30 | 100, 95, 80, 75, 65, 60 | each until the next of its voice; the rest is cut at 127 |
+| sound | 0 | 1 | `0x13`, a loop | 600 to 750 | 60 to 120 | 50 |
+| sound | 50 | 1 and 2 | the same goes on, and `0x14`, a loop | 1000 and 1030 | 120 | 30 |
+| sound | 80 | 1 and 2 | the same | 1000 and 1030 | 120 to 0 | 60 |
+
+Water and fire have none. Stone and sunlight have theirs from their clips: these have commands
+(`sra-anim-list.md` §6b, type 2), and command `0xB` starts a sound from a table of four:
 
 | Index | Sound | Pitch | Volume | Fade | When |
 |---|---|---|---|---|---|
-| 0 | `51` | -100 | 120 to 0 | 90 frames | clip `113` |
-| 1 | `353` | 0 | 80 to 0 | 90 frames | clip `206` |
-| 2 | `8` | -260 | 90 | with the state | weapon blows, with the first weapon |
-| 3 | `418` | -200 | 95 | with the state | weapon blows, with the second weapon |
+| 0 | `51`, a loop | -100 | 120 to 0 | 90 frames | stone, clip `113` at key 59 |
+| 1 | `353`, a loop | 0 | 80 to 0 | 90 frames | sunlight, clip `206` at key 1 |
+| 2 | `8` | -260 | 90 | none: it plays to its end | weapon blows, with the first weapon |
+| 3 | `418` | -200 | 95 | none: it plays to its end | weapon blows, with the second weapon |
 
-The engine plays none of those clips yet, so it does not read these commands.
+`engine::hum` has the rows and the first two. The last two are not played yet. Other
+moves of his use the same two voices, with sounds `0x0C`, `0x1E` and `0x33`: INFERRED, the
+bolt that he gathers, the glide and a blow of a boss. They are not in.
 
 Other sounds of the code wait for what they belong to: the gliding wind, a soul
 being drunk, the death of a monster whose soul flies away, and the voices of each

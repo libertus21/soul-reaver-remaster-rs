@@ -83,6 +83,7 @@ impl FrameState {
         let steps = moves.rites.get(slot - 1).map_or(&[][..], Vec::as_slice);
         self.climb_plays += steps.len() as u64;
         self.player_rite = Rite::start(slot, steps, self.climb_plays);
+        self.hum = self.player_rite.as_ref().map(|rite| rite.slot);
         (self.player_crouching, self.player_moving) = (false, false);
         self.hide_weapon(self.player_rite.is_some());
     }
@@ -127,6 +128,11 @@ impl FrameState {
     /// The light of the wave.
     pub fn wave_light(&self) -> Option<Shape> {
         self.wave.as_ref()?.shape()
+    }
+
+    /// The power he began to use since the last call, for its sound.
+    pub fn take_hum(&mut self) -> Option<usize> {
+        self.hum.take()
     }
 
     /// Whom the wave lit up since the last call.
@@ -217,6 +223,7 @@ mod tests {
         assert_eq!(frame.ring().map(|ring| ring.slot), Some(slot));
         press(&mut frame, InputButton::Action, 5);
         assert_eq!((frame.ring(), clip_of(&frame)), (None, Some(112)));
+        assert_eq!((frame.take_hum(), frame.take_hum()), (Some(slot), None));
         let mut at = 7;
         while frame.wave.is_none() {
             assert!(at < 60, "the wave goes out");

@@ -714,6 +714,8 @@ pub struct FrameState {
     touched: Vec<Touched>,
     music_orders: Vec<(usize, bool)>,
     sound_cues: Vec<Cue>,
+    /// The power he began to use. Only a window takes it.
+    hum: Option<usize>,
     /// What broke and still has pieces in the air.
     wrecks: Vec<Wreck>,
     /// What happened to the weapons that may sound.
@@ -1012,6 +1014,7 @@ impl FrameState {
             touched: Vec::new(),
             music_orders: Vec::new(),
             sound_cues: Vec::new(),
+            hum: None,
             happenings: Vec::new(),
             wrecks: Vec::new(),
             frozen: false,
@@ -1457,6 +1460,7 @@ impl FrameState {
         std::mem::swap(&mut self.touched, &mut next.touched);
         std::mem::swap(&mut self.music_orders, &mut next.music_orders);
         std::mem::swap(&mut self.sound_cues, &mut next.sound_cues);
+        std::mem::swap(&mut self.hum, &mut next.hum);
         std::mem::swap(&mut self.happenings, &mut next.happenings);
         std::mem::swap(&mut self.wrecks, &mut next.wrecks);
         // The scripts of the unit he left still hold him.

@@ -84,6 +84,8 @@ pub mod noises;
 pub mod speakers;
 pub mod spiral;
 pub mod score;
+/// The hum of Raziel's powers.
+pub mod hum;
 pub mod soundscape;
 /// What the voices say, written over the picture.
 pub mod subtitles;

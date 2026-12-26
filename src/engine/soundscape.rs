@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::engine::frame::FrameState;
+use crate::engine::hum::Hum;
 use crate::engine::live::LiveId;
 use crate::engine::noises::{Change, Ears, Heard, Listener, Noises, Source};
 use crate::engine::realm::Plane;
@@ -30,6 +31,8 @@ const ONE_REALM: u32 = 0x200_0000;
 const SPECTRAL: u32 = 8;
 /// The event of a clip that makes a sound.
 const CLIP_SOUND: u8 = 0;
+/// The event of Raziel's clips that is a command.
+const CLIP_COMMAND: u8 = 2;
 /// What every key of the menus plays.
 const MENU_SOUND: u16 = 5;
 const MENU_VOLUME: i32 = 0x5A;
@@ -169,6 +172,7 @@ pub struct Soundscape {
     bigfile: PathBuf,
     speakers: Speakers,
     noises: Noises<(usize, Maker)>,
+    hum: Hum,
     objects: Option<ModelResolver>,
     voices: HashMap<String, Arc<Voice>>,
     units: HashMap<String, Unit>,
@@ -197,6 +201,7 @@ impl Soundscape {
             bigfile: bigfile.to_path_buf(),
             speakers,
             noises: Noises::default(),
+            hum: Hum::default(),
             objects: ModelResolver::load(bigfile).ok(),
             voices: HashMap::new(),
             units: HashMap::new(),
@@ -267,6 +272,13 @@ impl Soundscape {
         }
         if due > 0 {
             self.noises.settle(&mut self.speakers);
+        }
+        if let Some(slot) = main.take_hum() {
+            self.hum.begin(slot);
+        }
+        match main.player_position() {
+            Some(at) => (0..due).for_each(|_| self.hum.tick(at, &self.listener, &mut self.speakers)),
+            None => self.hum.silence(&mut self.speakers),
         }
         if self.speakers.sounding() {
             let unit = main.world().level.name.to_ascii_lowercase();
@@ -347,7 +359,11 @@ impl Soundscape {
             let Ok(object) = frame.live().get(pose.actor) else { continue };
             let at = pose.position.unwrap_or(object.position);
             let at = std::array::from_fn(|axis| at[axis] + shift[axis]);
-            let unlit = frame.player() == Some(pose.actor) && !frame.torch_in_hand();
+            let his = frame.player() == Some(pose.actor);
+            let unlit = his && !frame.torch_in_hand();
+            for event in pose.events.iter().filter(|event| his && event.kind == CLIP_COMMAND) {
+                self.hum.command(&event.data, at, &self.listener, &mut self.speakers);
+            }
             for (sound, volume, pitch, reach) in pose.events.iter().filter_map(|event| clip_sound(event, unlit)) {
                 if let Some(heard) = self.listener.hears(at, reach, volume, pitch) {
                     self.speakers.play(sound, heard);
