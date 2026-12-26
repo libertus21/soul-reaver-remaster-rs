@@ -324,16 +324,21 @@ fn first_mark(marks: &[[i32; 3]], from: [i32; 3], target: [i32; 3], walks: impl 
 }
 
 impl MonsterBrain {
-    /// Give Melchiah the marks of his lair. Other monsters have no use for them.
-    pub fn lair(&mut self, marks: &[([i32; 3], u16)]) {
+    /// Give Melchiah the marks of his lair, and tell Kain whether his weapon is
+    /// there. Other monsters have no use for them.
+    pub fn lair(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
+        self.becomes_kain(armed);
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }
 
     /// What the scripts of his lair see of him, and what they would after a gate
     /// is let go now: 1 the masher can kill him, 2 a gate caught him, 8 it holds
-    /// him and he has struggled.
+    /// him and he has struggled. Of Kain only that he is beaten.
     pub fn tells(&self, position: [i32; 3]) -> Option<[i32; 2]> {
+        if let Some(beaten) = self.kain_tells() {
+            return Some([beaten; 2]);
+        }
         let boss = self.melchiah.as_ref()?;
         let ready = boss.caged && boss.caught >= boss.traits.needed && boss.ghost == 0;
         let bits = |shut| i32::from(ready) | if shut == Shut::Under { 2 } else { 0 } | if boss.held { 8 } else { 0 };
@@ -343,6 +348,7 @@ impl MonsterBrain {
     /// `0x1000017`: what those scripts tell him. 0 he dies, 1 and 2 which gate is
     /// open, 3 it is let go, 4 it has broken.
     pub fn told(&mut self, what: i32, position: [i32; 3]) {
+        self.kain_told(what);
         let Some(boss) = &mut self.melchiah else { return };
         match what {
             0 => {
@@ -747,7 +753,7 @@ mod tests {
         let moves = std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
         moves.variants[0].combat.as_mut().expect("combat").health = 0;
         moves.melchiah = Some(traits);
-        brain.lair(&MARKS);
+        brain.lair(&MARKS, false);
         assert!(brain.melchiah.is_some());
         brain
     }
@@ -776,7 +782,7 @@ mod tests {
     #[test]
     fn a_level_without_the_marks_has_a_common_monster() {
         let mut brain = boss();
-        brain.lair(&MARKS[..10]);
+        brain.lair(&MARKS[..10], false);
         assert!(brain.melchiah.is_none());
         assert_eq!((brain.tells([0; 3]), brain.is_ghost()), (None, None));
     }

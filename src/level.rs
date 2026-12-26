@@ -1252,7 +1252,8 @@ fn room_texture_faces(data: &[u8]) -> Result<RoomTextureFaces, LevelError> {
     }
     let start = read_u32(data, record + ROOM_TEXTURE_START).unwrap_or(0) as usize;
     let end = read_u32(data, record + ROOM_TEXTURE_END).unwrap_or(0) as usize;
-    if start == 0 && end == 0 {
+    // `pillars10` only holds objects: its list is there, and empty.
+    if start == end {
         return Err(LevelError::RoomTexturesMissing);
     }
     let span = end
@@ -3772,6 +3773,9 @@ mod tests {
         );
         let mut bytes = textured_pcm(&[[0, 1, 2]], &[0], &[7]);
         let at = data_base(2) + 16 + ROOM_TEXTURE_START;
+        let mut empty = bytes.clone();
+        empty.copy_within(at + ROOM_TEXTURE_END - ROOM_TEXTURE_START..at + ROOM_TEXTURE_END - ROOM_TEXTURE_START + 4, at);
+        assert_eq!(room_texture_faces(&empty[data_base(2)..]).err(), Some(LevelError::RoomTexturesMissing), "a list of none");
         bytes[at..at + 4].copy_from_slice(&2000u32.to_le_bytes());
         assert_eq!(
             room_texture_faces(&bytes[data_base(2)..]).err(),

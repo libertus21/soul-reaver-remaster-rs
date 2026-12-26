@@ -19,6 +19,8 @@ pub enum CastOrder {
     Solid(bool),
     /// Put it there, or turn it about x, y and z, at once.
     Place([i32; 3]),
+    /// That place is of the unit with this number, not of its own: it is there now.
+    Visit(i16),
     Face([i16; 3]),
     /// Make a monster walk somewhere, or turn to an angle.
     Walk([i32; 3]),
@@ -66,6 +68,8 @@ pub struct Part {
     pub taken: bool,
     /// A script took it or put it somewhere: our own patrol leaves it there.
     pub led: bool,
+    /// The unit it is in, when a script put it in another one.
+    pub visits: Option<i16>,
     pub playing: Option<Playing>,
     pub shine: Shine,
 }
@@ -203,6 +207,11 @@ impl Cast {
         }
     }
 
+    /// What is in another unit, and the number of that one.
+    pub fn visitors(&self) -> impl Iterator<Item = (LiveId, i16)> + '_ {
+        self.parts.iter().filter_map(|(id, part)| Some((*id, part.visits?)))
+    }
+
     /// Whether it may wander without a script or a mind that says so.
     pub fn wanders(&self, id: LiveId) -> bool {
         self.parts.get(&id).is_none_or(|part| !part.led && !part.away)
@@ -218,7 +227,8 @@ impl Cast {
             CastOrder::Draw(on) => part.undrawn = !on,
             CastOrder::Solid(on) => part.away = !on,
             CastOrder::Take(on) => (part.taken, part.led) = (on, true),
-            CastOrder::Place(_) => part.led = true,
+            CastOrder::Place(_) => (part.led, part.visits) = (true, None),
+            CastOrder::Visit(unit) => part.visits = Some(unit),
             CastOrder::Light(group) => part.shine.groups[0] = group,
             CastOrder::SpectralLight(group) => part.shine.groups[1] = group,
             CastOrder::Floor(on) => part.shine.floor = on,

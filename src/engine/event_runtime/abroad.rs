@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::stage::Stage;
+use crate::engine::cast::CastOrder;
 use super::{EventRuntime, Id, Kind, Val, read_i16, read_u32};
 
 /// The variables of events, by the number of their unit and their own.
@@ -145,6 +146,7 @@ impl EventRuntime {
     }
 
     pub(super) fn write_abroad(&mut self, unit: i16, what: &Val, value: Val, signal_index: usize, word: i32, player_pos: [i32; 3]) {
+        let of = self.unit_of(&value, signal_index);
         let value = match value {
             Val::Obj(Kind::Instance, id @ (Id::Desc(_) | Id::Object(_))) => Some(Val::Name(self.name_of(signal_index, id))),
             value => self.resolve(&value, signal_index, word, player_pos),
@@ -176,6 +178,24 @@ impl EventRuntime {
             (_, value) => value,
         };
         there.assign_target(what, value, 0, word, between(player_pos, self.origin, there.origin));
+        if let Val::Attr { target, attr: super::PLACE, .. } = what
+            && let Val::Obj(Kind::Instance, Id::Object(id)) = **target
+        {
+            there.visit(id, of);
+        }
+    }
+
+    /// The unit of what a value names.
+    pub(super) fn unit_of(&self, value: &Val, signal_index: usize) -> Option<i16> {
+        self.chain_elsewhere(value, signal_index).map(|(unit, _)| unit).or(self.unit)
+    }
+
+    /// An object that a script puts at a place is in the unit of that place from
+    /// then on.
+    pub(super) fn visit(&mut self, id: u32, unit: Option<i16>) {
+        if let (Some(placed), Some(unit)) = (self.placed.get(&id), unit.filter(|unit| self.unit != Some(*unit))) {
+            self.cast_orders.push((placed.slot, CastOrder::Visit(unit)));
+        }
     }
 
     /// The object that a script names, by the name of its kind.
@@ -248,6 +268,8 @@ mod tests {
         assert!(!events.waits_for(&place, 0));
         events.assign_target(&place, Val::Vec3([1, 2, 3]), 0, 0, [0; 3]);
         assert_eq!(events.abroad.unit(2).and_then(|unit| unit.here.get(&5)), Some(&[101, -48, 3]));
+        let orders = [CastOrder::Place([101, -48, 3]), CastOrder::Visit(1)];
+        assert_eq!(events.abroad.units.get_mut(&2).map(EventRuntime::take_cast_orders), Some(orders.map(|order| (9, order)).into()), "it is in this unit now");
         assert_eq!(events.resolve(&attr(Kind::Instance, 5, Vec::new()), 0, 0, [0; 3]), Some(Val::Vec3([1, 2, 3])));
         assert_eq!(events.name_of(0, Id::Desc(2)).as_deref(), Some("srdoor"));
         // What he did to it is told once.

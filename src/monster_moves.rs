@@ -218,6 +218,8 @@ pub struct MonsterMoves {
     pub splinters: Option<Splinters>,
     /// What only the model of Melchiah has.
     pub melchiah: Option<crate::engine::melchiah::Traits>,
+    /// What only the model of Kain has.
+    pub kain: Option<crate::engine::kain::Traits>,
 }
 
 /// The bones of a burning body: `+0x1B`..`+0x1F` throw the flames, and a glow
@@ -336,7 +338,18 @@ impl MonsterMoves {
         let bleeds = [usize::from(*data.get(record + 0x18)?), usize::from(*data.get(record + 0x22)?)];
         let splinters = u32_at(data, record + SPLINTERS).filter(|&at| at != 0).and_then(|at| Splinters::read(data, at));
         let melchiah = crate::engine::melchiah::Traits::read(data, record);
-        Some(Self { melchiah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
+        let mut kain = crate::engine::kain::Traits::read(data, record);
+        if let (Some(kain), Some(attack)) = (&mut kain, attacks.get(crate::engine::kain::FAR)) {
+            // Where the bone that fires is once he aims.
+            let aims = || {
+                let clip = usize::try_from(*data.get(list_of_clips + attack.chain.last()? * ANIM_STRIDE + 0x0C)? as i8).ok()?;
+                let keys = crate::player_moves::bone_keys(model.as_ref()?, animation?, clip, None)?;
+                let hand = keys.last()?.get(usize::from(attack.bone))?.translation;
+                Some(hand.map(|axis| axis.round() as i32))
+            };
+            kain.hand = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
+        }
+        Some(Self { melchiah, kain, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

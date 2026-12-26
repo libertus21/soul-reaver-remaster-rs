@@ -9,6 +9,7 @@ use crate::engine::actors::ActorAnimations;
 use crate::engine::frame::FrameState;
 use crate::engine::region::{Place, Region};
 use crate::engine::lighting::Lights;
+use crate::engine::live::LiveId;
 use crate::engine::scene::{RoomShown, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
 
 /// A part of the screen: left, top, right and bottom, `0..=65535` across it.
@@ -109,6 +110,35 @@ pub fn seen<'a>(
         (part[0] < part[2] && part[1] < part[3]).then_some(part)
     };
     places.iter().filter_map(|place| Some((place, through(place)?))).collect()
+}
+
+/// A unit around, where it lies and the part of the screen it shows in. It has no
+/// part when it is not seen.
+pub type Around = (String, [i32; 3], Option<ScreenPart>);
+
+/// Which objects of a unit show in another one, and in which part of the screen:
+/// none for the player's unit, which has all of it.
+pub type Visitors = BTreeMap<LiveId, Option<ScreenPart>>;
+
+/// What scripts put in another unit is drawn with that one. Returns the units
+/// seen, with those that are not but have something in one that is.
+pub fn with_visitors(region: &Region, main: &FrameState, mut seen: Vec<Around>) -> (Vec<Around>, BTreeMap<String, Visitors>) {
+    let number = |unit: &FrameState| unit.world().level.unit_id;
+    let mut parts: BTreeMap<i16, Option<ScreenPart>> = seen.iter().filter_map(|(name, _, part)| Some((number(region.unit(name)?)?, *part))).collect();
+    parts.extend(number(main).map(|main| (main, None)));
+    let mut visitors = BTreeMap::new();
+    for place in region.places() {
+        let Some(unit) = region.unit(&place.name) else { continue };
+        let there: Visitors = unit.cast().visitors().filter_map(|(id, unit)| Some((id, *parts.get(&unit)?))).collect();
+        if there.is_empty() {
+            continue;
+        }
+        if !seen.iter().any(|(name, ..)| *name == place.name) {
+            seen.push((place.name.clone(), place.shift, None));
+        }
+        visitors.insert(place.name.clone(), there);
+    }
+    (seen, visitors)
 }
 
 /// Where a warp gate cuts the room it stands in and the one behind it, which

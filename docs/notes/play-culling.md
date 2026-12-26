@@ -1,5 +1,12 @@
 # `--play` distance culling follows the player
 
+**How far.** The original hides an object that is farther from the camera than the
+`fog far` of the unit the object is in (`u16`, `level-format.md`), as the scripts have
+it now (CONFIRMED). Such an object does nothing either. Some objects use another
+distance (bit `0x80000` of their second flags, UNKNOWN). `FrameState::sight` gives the
+same distance; the 4096 of the text below was ours, and hid Kain across the Pillars. It
+stays for levels without fog. Here what is hidden goes on acting.
+
 ## The bug
 
 Stage 6 (`ActivationCull`) marks a live object visible when it is within

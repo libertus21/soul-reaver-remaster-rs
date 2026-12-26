@@ -58,7 +58,7 @@ script names.
 |---|---|
 | `obj.0A` / `0B` | hide it, out of everybody's way / show it again |
 | `obj.34` / `35` | only not drawn / only not in the way; `= 0` undoes it |
-| `obj.4C` / `4D` | put it at a place / turn it like another object, at once |
+| `obj.4C` / `4D` | put it at a place / turn it like another object, at once. It is in the unit of that place from then on, and drawn with it (CONFIRMED) |
 | `obj.4E` / `4F` | keep a monster from acting by itself / let it |
 | `obj.4B`, `obj.72` / `obj.50` | a monster walks to a place with its walk clip / turns to an angle |
 | `obj.1D.65` / `1E` / `66` / `28` | whose clips / which clip / frames to blend / the frame of 1/30 s where it begins |

@@ -602,12 +602,15 @@ impl MonsterBrain {
 
     /// Its body has lain long enough to disappear.
     pub fn gone(&self) -> bool {
-        self.lifeless() && !self.hurt.kept && self.clock() > self.hurt.dead_since + BODY_TICKS
+        self.has_left() || self.lifeless() && !self.hurt.kept && self.clock() > self.hurt.dead_since + BODY_TICKS
     }
 
     /// Take a hit: lose health and reel, be stunned without any left, or die.
     /// Returns whether it counted: a monster without health data takes none.
     pub fn take_blow(&mut self, position: [i32; 3], blow: Blow) -> bool {
+        if let Some(counts) = self.kain_struck() {
+            return counts;
+        }
         if self.flinches() {
             self.hurt.blow = Some(blow);
             self.notice(position, blow.from);

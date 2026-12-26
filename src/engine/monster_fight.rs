@@ -62,6 +62,10 @@ pub struct MonsterAct {
     pub step: [i32; 2],
     /// Damage it deals to the player.
     pub damage: Option<i64>,
+    /// How many ticks the player cannot do anything from now on.
+    pub holds: Option<u64>,
+    /// Where it is at once.
+    pub place: Option<[i32; 3]>,
 }
 
 /// The clip a monster is playing.

@@ -543,9 +543,31 @@ impl Flames {
                 }
             }
         }
+        lights.extend(self.lights_of_kain(assets, unit, poses, frame, way));
         if let Some(burning) = self.units.get_mut(name) {
             (burning.lights, burning.flash) = (lights, flash);
         }
+    }
+
+    /// The light that closes around his hand, and the one that leaves it.
+    fn lights_of_kain(&mut self, assets: &mut SceneAssets, unit: &FrameState, poses: &[ActorPose], frame: u64, way: f32) -> Vec<Shape> {
+        let mut lights = Vec::new();
+        for (id, brain) in unit.monsters().filter(|(_, brain)| brain.charge().is_some() || brain.rays().is_some()) {
+            let Some(object) = unit.live().get(*id).ok().filter(|object| object.visible) else { continue };
+            let Some(places) = assets.bone_places(object, poses.iter().find(|pose| pose.actor == *id)) else { continue };
+            if let Some((place, left)) = brain.charge().and_then(|(bone, left)| Some((places.get(bone)?, left))) {
+                lights.push(crate::engine::kain::halo(place.at, left));
+            }
+            let Some((rays, from)) = brain.rays().and_then(|rays| Some((rays, *places.get(rays.bone)?))) else { continue };
+            let (_, Some(data)) = self.known(assets, &object.name) else { continue };
+            let Some(Some(common)) = &self.common else { continue };
+            let Some(bolt) = listed(&data, usize::from(rays.effect)).and_then(|effect| spells::bolt(common, effect)).map(spells::Bolt::joining) else { continue };
+            for (number, end) in (1..).zip(&rays.ends) {
+                let chance = |frame: u64| (frame as u32).wrapping_add(number * 0x1_0001).wrapping_mul(0x9E37_79B1) >> 8;
+                lights.extend(bolt.shapes(&[from, spells::Place::level(*end)], frame as i32 & 0xFFFF, way, [frame.saturating_sub(1), frame].map(chance)));
+            }
+        }
+        lights
     }
 
     fn burn(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose], frame: u64) {

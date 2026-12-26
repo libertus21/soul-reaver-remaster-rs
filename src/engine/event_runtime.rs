@@ -40,6 +40,8 @@ use crate::level::{self, TerrainGroup};
 use crate::level_edit::{self, Experience};
 
 /// The game attributes that turn a music modifier on and off.
+/// Puts an object at a place.
+const PLACE: u16 = 0x4C;
 const MODIFIER_ON: u16 = 0x87;
 const MODIFIER_OFF: u16 = 0x88;
 /// The ones that say how much snow and rain falls.
@@ -1087,6 +1089,9 @@ impl EventRuntime {
                     tells[0] = tells[1];
                 }
             }
+            // Fire at Raziel, and stop.
+            (0xA3, Val::Obj(Kind::Instance, Id::Player)) => orders.push(CastOrder::Tell(3)),
+            (0xA4, _) => orders.push(CastOrder::Tell(4)),
             (0x40, _) => orders.push(CastOrder::Strengthen(on)),
             _ => {}
         }
@@ -1670,10 +1675,15 @@ impl EventRuntime {
                     }
                 }
                 Val::Obj(Kind::Instance, id) => {
-                    let key = self.instance_key(signal_index, *id);
+                    let (key, of) = (self.instance_key(signal_index, *id), self.unit_of(&value, signal_index));
                     match (key, self.resolve(&value, signal_index, word, player_pos)) {
                         (Some(PLAYER), Some(value)) => self.order_player(*attr, &value),
-                        (Some(key), Some(value)) => self.order_cast(key, *attr, &value),
+                        (Some(key), Some(value)) => {
+                            self.order_cast(key, *attr, &value);
+                            if *attr == PLACE {
+                                self.visit(key, of);
+                            }
+                        }
                         _ => {}
                     }
                     if let Some(key) = key

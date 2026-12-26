@@ -230,6 +230,11 @@ pub fn bolt(common: &[u8], [kind, entry, from, to]: [u8; 4]) -> Option<Bolt> {
 }
 
 impl Bolt {
+    /// The same between two places of its own: the first two it is given.
+    pub fn joining(self) -> Self {
+        Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, ..self }
+    }
+
     /// One that winds along a bone from where it is, with these lights.
     pub fn winding(bone: usize, length: f32, steps: usize, phase: i32, lights: [(f32, [u8; 3]); 2]) -> Self {
         let ends = [(bone, [0.0; 3]), (bone, [0.0, 0.0, length])];
