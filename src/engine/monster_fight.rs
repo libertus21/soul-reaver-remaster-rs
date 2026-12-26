@@ -294,7 +294,7 @@ impl MonsterBrain {
         usize::try_from(*variant.enums.get(number)?).ok()
     }
 
-    fn play(&mut self, anim: Option<usize>, looping: bool) -> bool {
+    pub(super) fn play(&mut self, anim: Option<usize>, looping: bool) -> bool {
         let moves = self.moves();
         let started = anim.zip(moves).and_then(|(anim, moves)| Some(Play::new(anim, moves.clip(anim)?, looping, self.fight.plays + 1)));
         if started.is_some() {
@@ -454,7 +454,7 @@ impl MonsterBrain {
         } else if !self.fight.dodging {
             self.fight.attack = self.choose(&moves, &combat.attacks, position, prey, record);
             let attack = self.fight.attack.map(|index| &moves.attacks[index]);
-            match self.evaluate(attack, position, prey, record, walls) {
+            match self.evaluate(attack, position, prey, record, Some(walls)) {
                 Verdict::Attack => {
                     self.fight.doing = 0;
                     self.switch(6);
@@ -474,6 +474,21 @@ impl MonsterBrain {
         self.turn_toward(position, prey.position);
     }
 
+    /// Choose an attack and see whether it can be made now.
+    pub(super) fn weigh(&mut self, position: [i32; 3], prey: &Prey, record: Sensed) -> Verdict {
+        let moves = self.moves();
+        let Some((moves, combat)) = moves.as_ref().and_then(|moves| Some((moves, moves.variants[self.setup.variant_index].combat.as_ref()?))) else {
+            return Verdict::Wait;
+        };
+        self.fight.attack = self.choose(moves, &combat.attacks, position, prey, record);
+        self.evaluate(self.fight.attack.map(|index| &moves.attacks[index]), position, prey, record, None)
+    }
+
+    /// How far one pass of the clip of an action goes.
+    pub(super) fn travel_of(&self, action: usize) -> i64 {
+        self.action(action).and_then(|anim| Some(self.moves()?.clip(anim)?.travel())).unwrap_or(0)
+    }
+
     /// The listed attack whose distance is closest, among those aimed at the
     /// player's height.
     fn choose(&self, moves: &MonsterMoves, listed: &[usize], position: [i32; 3], prey: &Prey, record: Sensed) -> Option<usize> {
@@ -487,7 +502,8 @@ impl MonsterBrain {
         })
     }
 
-    fn evaluate(&self, attack: Option<&MonsterAttack>, position: [i32; 3], prey: &Prey, record: Sensed, walls: &CollisionMesh) -> Verdict {
+    /// Without `walls` it strikes whatever is in between.
+    fn evaluate(&self, attack: Option<&MonsterAttack>, position: [i32; 3], prey: &Prey, record: Sensed, walls: Option<&CollisionMesh>) -> Verdict {
         let leash = i64::from(self.setup.distance_b) + 0x280;
         if self.setup.behaviour == 7 && flat_distance(prey.position, self.home()) > leash {
             return Verdict::Wait;
@@ -503,9 +519,9 @@ impl MonsterBrain {
             Verdict::TooClose
         } else if y > 0 || x.abs() > -y || record.senses & SEEN == 0 {
             Verdict::Wait
-        } else if record.distance < i64::from(FEELER_LENGTH)
-            && walls.line_clear(raised(position), raised(prey.position))
-        {
+        } else if walls.is_none_or(|walls| {
+            record.distance < i64::from(FEELER_LENGTH) && walls.line_clear(raised(position), raised(prey.position))
+        }) {
             Verdict::Attack
         } else {
             Verdict::Wait
@@ -644,7 +660,7 @@ fn stands(walls: &CollisionMesh, point: [i32; 3]) -> bool {
 
 /// What [`MonsterBrain::evaluate`] makes of the chosen attack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verdict {
+pub(super) enum Verdict {
     Attack,
     TooFar,
     TooClose,

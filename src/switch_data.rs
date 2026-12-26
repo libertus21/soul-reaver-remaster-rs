@@ -279,6 +279,12 @@ impl Fixture {
     }
 }
 
+/// A clip that moves nothing takes its time all the same: the scripts wait for a
+/// long switch to be going off, and that is one key.
+fn still((keys, key_time): (usize, i64)) -> MonsterClip {
+    MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time, tail: key_time, root: vec![[0; 3]; keys + 1] }
+}
+
 /// A door or switch with the timing of its clips and of his.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitchModel {
@@ -295,7 +301,11 @@ impl SwitchModel {
             let animation = std::fs::read(&file)
                 .ok()
                 .and_then(|sra| SraAnimation::load_beside(&file, sra, slots).ok());
-            let read = |&clip: &u8| Some((clip, MonsterClip::read(animation.as_ref()?, usize::from(clip), 0x1000, 0, 0)?));
+            let read = |&clip: &u8| {
+                let animation = animation.as_ref()?;
+                let moves = MonsterClip::read(animation, usize::from(clip), 0x1000, 0, 0);
+                Some((clip, moves.or_else(|| Some(still(animation.still_of(clip.into())?)))?))
+            };
             clips.iter().filter_map(read).collect()
         };
         let own: Vec<u8> = [record.on, record.off, record.settle, record.rest].into_iter().chain(record.refuse.into_iter().flatten()).collect();

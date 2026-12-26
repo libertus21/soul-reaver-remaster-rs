@@ -39,6 +39,8 @@ pub enum CastOrder {
     Shove(u8),
     /// Make a monster twice as strong, or as it was.
     Strengthen(bool),
+    /// Something that only one kind of monster understands.
+    Tell(i32),
     /// Be gone: 2 and 5 in pieces, 1 as its header says, 0 and 6 at once.
     End(u8),
 }

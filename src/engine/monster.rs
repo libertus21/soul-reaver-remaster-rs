@@ -3,6 +3,7 @@
 //! initialiser's order (`docs/notes/monster-params.md` §2 and §7).
 
 use crate::engine::collision::CollisionMesh;
+use crate::engine::melchiah::Melchiah;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
 use crate::engine::monster_hurt::{FALLING, Hurt, SWIMMING};
@@ -256,6 +257,7 @@ pub struct MonsterBrain {
     pub(super) fight: Fight,
     pub(super) hurt: Hurt,
     pub(super) ghost: Ghost,
+    pub(super) melchiah: Option<Box<Melchiah>>,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -284,6 +286,7 @@ impl MonsterBrain {
             duty: None,
             fight: Fight::new(0),
             ghost: Ghost::default(),
+            melchiah: None,
         }
     }
 
@@ -367,7 +370,9 @@ impl MonsterBrain {
         if !std::mem::take(&mut self.entry_pending) {
             return;
         }
+        self.enter_as_melchiah();
         match self.state {
+            crate::engine::melchiah::PROWLING if self.melchiah.is_some() => {}
             6 => self.start_attack(),
             25 => self.play_alert(),
             FLEEING => self.start_running(),
@@ -472,6 +477,10 @@ impl MonsterBrain {
         let mut act = MonsterAct { step: self.advance_clip(prey), damage: None };
         if let Some(step) = self.drawn(position) {
             act.step = step;
+            return act;
+        }
+        let known = if self.is_enemy() { self.sensed } else { None };
+        if self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {

@@ -99,7 +99,7 @@ implicit in the name list.
 | `wrpdoor` | Blocking | 11 | 11 | warp door; a closed barrier that opens |
 | `hatch` | Blocking | 9 | 3 | floor/ceiling hatch; a closed barrier |
 | `dblgate` | Blocking | 5 | 5 | gate |
-| `skgate` | Blocking | 3 | 1 | gate |
+| `skgate` | none: solid as its clip has it (`melchiah.md`) | 3 | 1 | gate |
 | `sugate` | Blocking | 8 | 8 | gate |
 | `valve` | Passive | 6 | 6 | wall-mounted control; activated, never traversed |
 | `plswtch` | Passive | 11 | 8 | wall switch; activated, never traversed |

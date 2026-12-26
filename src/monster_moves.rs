@@ -216,6 +216,8 @@ pub struct MonsterMoves {
     pub burns: BurningBones,
     /// How its body breaks when the Soul Reaver finishes it.
     pub splinters: Option<Splinters>,
+    /// What only the model of Melchiah has.
+    pub melchiah: Option<crate::engine::melchiah::Traits>,
 }
 
 /// The bones of a burning body: `+0x1B`..`+0x1F` throw the flames, and a glow
@@ -333,7 +335,8 @@ impl MonsterMoves {
             .collect();
         let bleeds = [usize::from(*data.get(record + 0x18)?), usize::from(*data.get(record + 0x22)?)];
         let splinters = u32_at(data, record + SPLINTERS).filter(|&at| at != 0).and_then(|at| Splinters::read(data, at));
-        Some(Self { splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
+        let melchiah = crate::engine::melchiah::Traits::read(data, record);
+        Some(Self { melchiah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

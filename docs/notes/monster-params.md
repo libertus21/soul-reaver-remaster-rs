@@ -169,7 +169,7 @@ the variant count: "row 5, column 1" in the old reading.
 
 | File | Field | Default for |
 |---|---|---|
-| `+0x04` | pointer to the senses block (`monster-perception.md` §1) | perception |
+| `+0x04` | pointer to the senses block (`monster-perception.md` §1); for the kind `0x10042` its own numbers (`melchiah.md`) | perception |
 | `+0x08` | pointer to the combat block, null for the soul | perception, combat |
 | `+0x0C` | pointer to the type masks (enemies, allies, prey) | perception |
 | `+0x24` | memory, in seconds | perception |

@@ -316,6 +316,8 @@ pub struct EventRuntime {
     met: HashMap<u32, bool>,
     /// The monsters that are here: whether each is dead, and whether it dies.
     fates: HashMap<u32, (bool, bool)>,
+    /// What Melchiah shows them, now and after a gate is let go.
+    tells: HashMap<u32, [i32; 2]>,
     /// Those that he can suck in.
     weak: HashSet<u32>,
     /// The objects that each clause of the last condition found (`list n`).
@@ -598,7 +600,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -637,6 +639,11 @@ impl EventRuntime {
             .placed
             .iter()
             .filter_map(|(id, placed)| Some((*id, frame.monster_fate(frame.cast().who(placed.slot)?)?)))
+            .collect();
+        self.tells = self
+            .placed
+            .iter()
+            .filter_map(|(id, placed)| Some((*id, frame.melchiah_tells(frame.cast().who(placed.slot)?)?)))
             .collect();
         self.weak = self
             .placed
@@ -1073,6 +1080,13 @@ impl EventRuntime {
             (0x04, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 7).map(CastOrder::End)),
             (0x37, &Val::Num(number)) => orders.extend(u8::try_from(number).ok().map(CastOrder::Effect)),
             (0x36, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 4).map(CastOrder::Shove)),
+            (0x33, &Val::Num(what)) => {
+                orders.push(CastOrder::Tell(what));
+                // They ask for the answer at once.
+                if let Some(tells) = self.tells.get_mut(&id).filter(|_| what == 3) {
+                    tells[0] = tells[1];
+                }
+            }
             (0x40, _) => orders.push(CastOrder::Strengthen(on)),
             _ => {}
         }
@@ -1098,7 +1112,8 @@ impl EventRuntime {
                 self.clips.entry(who).or_default().host = host;
             }
             (0x1E, Some(Val::Num(clip))) => self.clips.entry(who).or_default().clip = usize::try_from(*clip).unwrap_or(0),
-            (0x0F | 0x28, Some(Val::Num(start))) => self.clips.entry(who).or_default().start = u16::try_from(*start).unwrap_or(0),
+            // In frames of 1/30 s.
+            (0x0F | 0x28, Some(Val::Num(start))) => self.clips.entry(who).or_default().start = u16::try_from(start.saturating_mul(100)).unwrap_or(0),
             (0x66, Some(Val::Num(frames))) => self.clips.entry(who).or_default().blend = (*frames).clamp(0, 255) as u8,
             (0x0D | 0x0E | 0x29 | 0x2A | 0x6B, _) => {
                 let clip = self.clips.remove(&who).unwrap_or_default();
@@ -1402,6 +1417,9 @@ impl EventRuntime {
                     (Kind::Instance, 0x15, Id::Player) => Some(Val::Num(i32::from(self.plane == Some(Plane::Material)))),
                     (Kind::Instance, attr, id) => {
                         let key = self.instance_key(signal_index, id)?;
+                        if let (0x38, Some([bits, _])) = (attr, self.tells.get(&key)) {
+                            return Some(Val::Num(*bits));
+                        }
                         if let (0x79, Some((worked, noticed))) = (attr, self.worked.get(&key)) {
                             return Some(Val::Num(i32::from(noticed.replace(*worked) != *worked)));
                         }
@@ -2063,7 +2081,7 @@ pub(crate) mod tests {
             view: PlayerView::default(),
             ground: None,
             met: HashMap::new(),
-            fates: HashMap::new(),
+            fates: HashMap::new(), tells: HashMap::new(),
             weak: HashSet::new(),
             found: Vec::new(),
             around: HashMap::new(),
@@ -2095,7 +2113,7 @@ pub(crate) mod tests {
         for attr in [0x2A, 0x29, 0x0E] {
             events.order_clip(5, attr, None, 0);
         }
-        let clip = SceneClip { host: Some("kain".to_string()), clip: 3, blend: 30, start: 150, looping: true, still: false };
+        let clip = SceneClip { host: Some("kain".to_string()), clip: 3, blend: 30, start: 15_000, looping: true, still: false };
         let orders = [CastOrder::Clip(clip), CastOrder::Clip(SceneClip::default()), CastOrder::Stop];
         assert_eq!(events.take_cast_orders(), orders.map(|order| (9, order)));
 
