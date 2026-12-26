@@ -31,6 +31,7 @@ pub mod daytime;
 pub mod keys;
 pub mod cutscene;
 pub mod display;
+pub mod dissolve;
 pub mod cast;
 /// Automatic cutscene trigger for a unit's primary `control == -1` script.
 #[allow(dead_code)]

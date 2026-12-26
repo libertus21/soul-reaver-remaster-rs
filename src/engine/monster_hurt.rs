@@ -2,6 +2,7 @@
 //! states 8, 9, 16 and 23 of [`MonsterBrain`].
 
 use crate::engine::blood::{Bleeding, Blood, Wound};
+use crate::engine::dissolve::Dissolving;
 use crate::engine::glyphs;
 use crate::engine::live::LiveId;
 use crate::engine::memory::Wounds;
@@ -164,6 +165,8 @@ pub struct Hurt {
     pierced: bool,
     /// Its body stays: it has a soul to come back, or was placed dead.
     kept: bool,
+    /// Its soul is out and not eaten: the body waits.
+    waits: bool,
     /// It was placed dead and has not risen since.
     placed: bool,
     /// Dead, it is getting up again.
@@ -198,7 +201,7 @@ impl MonsterBrain {
 
     /// Dead, and its body will go.
     pub fn fades(&self) -> bool {
-        self.defeated() && !self.weak() && !self.hurt.kept
+        self.defeated() && !self.weak() && !self.stays_dead()
     }
 
     /// What is left of its health, in the units of the damage.
@@ -326,9 +329,15 @@ impl MonsterBrain {
         }
     }
 
+    /// The dead body does not go: something holds it, or its soul is still out.
+    fn stays_dead(&self) -> bool {
+        self.hurt.kept || self.hurt.waits
+    }
+
     /// Its soul was eaten: nothing comes back to the body, and it fades.
     pub fn soulless(&mut self) {
-        if std::mem::take(&mut self.hurt.kept) {
+        if self.stays_dead() {
+            (self.hurt.kept, self.hurt.waits) = (false, false);
             self.fall_dead();
         }
     }
@@ -361,7 +370,7 @@ impl MonsterBrain {
         if !self.lifeless() || self.hurt.souled || self.melchiah.is_some() {
             return None;
         }
-        self.hurt.souled = true;
+        (self.hurt.souled, self.hurt.waits) = (true, true);
         Some(crate::engine::soul::HUMAN_JUICE)
     }
 
@@ -621,9 +630,16 @@ impl MonsterBrain {
         }
     }
 
+    /// Its dead body burns away, and how far that is.
+    pub fn dissolving(&self) -> Option<Dissolving> {
+        let moves = self.setup.moves.as_ref().filter(|_| self.lifeless() && !self.stays_dead() && !self.has_left())?;
+        let time = (self.clock().saturating_sub(self.hurt.dead_since) * 0x1000 / BODY_TICKS).min(0x1000) as i32;
+        Some(Dissolving { ends: moves.burns.ends(), time })
+    }
+
     /// Its body has lain long enough to disappear.
     pub fn gone(&self) -> bool {
-        self.has_left() || self.lifeless() && !self.hurt.kept && self.clock() > self.hurt.dead_since + BODY_TICKS
+        self.has_left() || self.lifeless() && !self.stays_dead() && self.clock() > self.hurt.dead_since + BODY_TICKS
     }
 
     /// Take a hit: lose health and reel, be stunned without any left, or die.
@@ -1131,7 +1147,7 @@ pub(crate) mod tests {
         assert_eq!(brain.fate(), (true, false), "dead");
         assert_eq!((position, brain.soul()), (at, Some(crate::engine::soul::HUMAN_JUICE)));
         run(&mut brain, &mut position, 300);
-        assert!(!brain.gone(), "the body waits for its soul");
+        assert!(!brain.gone() && brain.dissolving().is_none(), "the body waits for its soul");
         let mut eaten = brain.clone();
         brain.pull_out();
         assert_eq!(brain.soul(), None, "it is not dead any more");
@@ -1187,6 +1203,11 @@ pub(crate) mod tests {
         assert_eq!(brain.soul(), Some(crate::engine::soul::HUMAN_JUICE), "its clip has ended");
         assert_eq!(brain.state(), IMPALED, "it stays on the marker");
         run(&mut brain, &mut position, 250);
+        assert!(!brain.gone() && brain.dissolving().is_none(), "its soul is still out");
+        brain.soulless();
+        run(&mut brain, &mut position, 124);
+        assert!(brain.dissolving().is_some_and(|body| (0x780..0x880).contains(&body.time)), "half of it is gone");
+        run(&mut brain, &mut position, 125);
         assert!(brain.gone());
     }
 }

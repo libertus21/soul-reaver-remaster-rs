@@ -64,7 +64,8 @@ bit.
 **When it touches him** (its collision message):
 - The soul sends him its whole juice and is gone.
 - The scripts count one more soul eaten.
-- If it had a body, the body learns that its soul is gone.
+- If it had a body, the body learns that its soul is gone, and burns away
+  (`particles.md` §14). Until then it stays where it is.
 
 **His health.** He gains `juice * 20000 >> 12`. `0x1000` is 20000, a fifth
 of a bar.

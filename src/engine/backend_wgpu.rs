@@ -79,7 +79,9 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
             let uv = mesh.uvs.get(index).copied().unwrap_or([0, 0]);
             let [r, g, b] = mesh.colors.get(index).copied().unwrap_or([255, 255, 255]);
             // An alpha of 0 marks an object that carries the level's light.
-            let alpha = if mesh.lit { 0 } else { 255 };
+            // One of 128 marks a colour that is drawn as it is.
+            let plain = mesh.plain_from.is_some_and(|first| index >= first);
+            let alpha = if plain { 128 } else if mesh.lit { 0 } else { 255 };
             vertices.push(render::TVertex {
                 pos: point,
                 uv: [f32::from(uv[0]) / 255.0, f32::from(uv[1]) / 255.0],
@@ -991,6 +993,7 @@ mod tests {
             material_indices: vec![material, material, material],
             colors: Vec::new(),
             lit: false,
+            plain_from: None,
         }
     }
 

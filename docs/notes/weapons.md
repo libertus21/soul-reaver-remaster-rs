@@ -394,8 +394,8 @@ Picking up was checked in `skinnr4` with the script
   falls on this side (INFERRED).
 - A falling weapon slides down walls that lean, as he does (INFERRED).
 - Bosses are never finished by a staff (INFERRED).
-- The soul of a human killed by a throw comes out, and its body fades and drops
-  the weapon (INFERRED).
+- The soul of a human killed by a throw comes out. Once it is eaten, its body burns
+  away and drops the weapon (INFERRED).
 - He does not look at the target while he aims.
 - `walbose`, the egg of the boss of `cathy55`, also burns and lights in
   `walfire`. The boss that makes them is not reproduced.

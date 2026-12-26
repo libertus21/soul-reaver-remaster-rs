@@ -5357,9 +5357,11 @@ impl ApplicationHandler for PlayApp {
                 let beside: Vec<Beside> = seen
                     .iter()
                     .filter_map(|(name, shift, part)| {
-                        let live = self.region.unit(name)?.live();
+                        let unit = self.region.unit(name)?;
+                        let live = unit.live();
                         let visitors = visitors.get(name).cloned().unwrap_or_default();
-                        Some(Beside { name, shift: *shift, part: *part, visitors, live, poses: &around[name] })
+                        let shine = live.iter().map(|(id, _)| (id, unit.shine(id))).collect();
+                        Some(Beside { name, shift: *shift, part: *part, visitors, live, poses: &around[name], shine })
                     })
                     .collect();
                 let nobody = Vec::new();

@@ -239,6 +239,11 @@ pub struct BurningBones {
 }
 
 impl BurningBones {
+    /// `+0x19` and `+0x21`: a dead body burns away from the one to the other.
+    pub fn ends(&self) -> [usize; 2] {
+        [self.glows[4][0], self.glows[1][1]]
+    }
+
     fn read(data: &[u8], record: usize) -> Option<Self> {
         let bones = data.get(record..record + 0x28)?;
         let bone = |at: usize| usize::from(bones[at]);

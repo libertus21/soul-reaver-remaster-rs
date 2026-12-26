@@ -28,6 +28,7 @@ use crate::engine::torchlight::{self, Glow};
 use crate::engine::spells::Place;
 use crate::engine::weapons::turned_point;
 use crate::engine::daytime::Daytime;
+use crate::engine::dissolve::{Cut, Dissolving};
 use crate::engine::world::World;
 use crate::level::{self, LevelError, TerrainGroup};
 use crate::engine::world::LevelData;
@@ -126,6 +127,8 @@ pub struct MeshData {
     pub colors: Vec<[u8; 3]>,
     /// The colours are the light of the level, 128 for the texture as it is: the shader adds no light of its own.
     pub lit: bool,
+    /// From this vertex on, the colours are drawn as they are, without the texture.
+    pub plain_from: Option<usize>,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -410,6 +413,7 @@ pub struct Beside<'a> {
     pub visitors: BTreeMap<LiveId, Option<ScreenPart>>,
     pub live: &'a LiveArena,
     pub poses: &'a [ActorPose],
+    pub shine: HashMap<LiveId, Shine>,
 }
 
 /// Static scene assets plus the memoized object-model cache.
@@ -573,11 +577,10 @@ impl SceneAssets {
     /// The colours of a level's light on an object, posed and placed as `mesh`
     /// and standing at `at`: in this unit, or in one beside it. One without an
     /// `id` has come here from another unit.
-    fn light(&mut self, id: Option<LiveId>, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
+    fn light(&mut self, id: Option<LiveId>, shine: Shine, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
         let (lights, room) = beside.map_or((&self.lights, &self.level), |(look, _)| (&look.lights, &look.mesh));
         let Some(lights) = lights else { return };
         let own = id.filter(|_| beside.is_none());
-        let shine = own.and_then(|id| self.shine.get(&id).copied()).unwrap_or_default();
         let shown = beside.map_or(&self.room_shown, |(look, _)| &look.shown);
         let hour = shown.light.map_or([realm::ONE; 3], |(scale, _)| scale);
         let group = lights.group(shine.groups, class == RenderClass::Raziel, self.weight).dimmed(hour);
@@ -829,7 +832,7 @@ impl SceneAssets {
                 if let Some(mesh) = posed.as_mut().filter(|_| !turns) {
                     crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
                 }
-                let shine = self.shine.get(&id).copied().filter(|_| unit.is_none()).unwrap_or_default();
+                let shine = from.map_or(&self.shine, |unit| &unit.shine).get(&id).copied().unwrap_or_default();
                 let key = (object.name.clone(), rotation, shine.groups, unit);
                 let known = if posed.is_none() { handles.get(&key).copied() } else { None };
                 let handle = known.unwrap_or_else(|| {
@@ -850,9 +853,12 @@ impl SceneAssets {
                     let mut data = data;
                     let look = unit.and_then(|name| rooms.get(name)).map(|look| (look, shift));
                     if visits == Some(None) {
-                        self.light(None, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
+                        self.light(None, shine, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
                     } else if unit.is_none() || look.is_some() {
-                        self.light(Some(id), object.class, placed, &mut data, look);
+                        self.light(Some(id), shine, object.class, placed, &mut data, look);
+                    }
+                    if let Some(cut) = shine.dissolving.and_then(|body| self.cut(object, posed_by_id.get(&id).copied(), body)) {
+                        data = cut.leaves(&data);
                     }
                     meshes.push(data);
                     handle
@@ -881,7 +887,8 @@ impl SceneAssets {
             let mut whole = remap_mesh(&mesh, &mut material_pages, &mut page_indices);
             let look = unit.as_ref().and_then(|name| rooms.get(name)).map(|look| (look, *shift));
             if unit.is_none() || look.is_some() {
-                self.light(Some(wreck.id), wreck.object.class, wreck.object.position, &mut whole, look);
+                let shine = self.shine.get(&wreck.id).copied().filter(|_| unit.is_none()).unwrap_or_default();
+                self.light(Some(wreck.id), shine, wreck.object.class, wreck.object.position, &mut whole, look);
             }
             items.push(DrawItem {
                 mesh: MeshHandle(meshes.len() as u32),
@@ -934,6 +941,23 @@ impl SceneAssets {
     /// Where the bones of an object are in its level, in this pose.
     pub fn bones_in_world(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Vec<[i32; 3]>> {
         Some(self.bone_places(object, pose)?.iter().map(|bone| bone.at).collect())
+    }
+
+    /// The plane that goes through a body that burns away, seen from its place.
+    pub fn cut(&mut self, object: &LiveObject, pose: Option<&ActorPose>, body: Dissolving) -> Option<Cut> {
+        let at = pose.and_then(|pose| pose.position).unwrap_or(object.position);
+        let bones = self.bones_in_world(object, pose)?;
+        let end = |bone: usize| bones.get(bone).map(|bone| [0, 1, 2].map(|axis| (bone[axis] - at[axis]) as f32));
+        Cut::between(end(body.ends[0])?, end(body.ends[1])?, body.time)
+    }
+
+    /// The faces of a monster in this pose, in its level.
+    pub fn body(&mut self, object: &LiveObject, pose: &ActorPose) -> Option<(Vec<[f32; 3]>, Vec<u32>)> {
+        let mut mesh = self.posed_mesh(&object.name, pose.yaw_binary, pose.animation.as_deref())?;
+        if let Some(rotation) = pose.rotation {
+            crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+        }
+        Some((mesh.positions, mesh.indices))
     }
 
     /// The same, with how they are turned.
@@ -1254,6 +1278,7 @@ pub(crate) fn remap_mesh(
         colors: source.colors.clone(),
         // The colours of a room are the light of the level in it.
         lit: !source.colors.is_empty(),
+        plain_from: None,
     }
 }
 
