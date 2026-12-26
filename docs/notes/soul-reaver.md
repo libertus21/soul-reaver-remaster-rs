@@ -132,6 +132,9 @@ in reach plays clip 212. Record `+0xC0` of his table of sections: 212, 212, 0, b
   All vampires and humans have these numbers. The pieces are those of the
   [broken things](weapons.md): one for each bone.
 
+The clip also throws light along the blade: streaks, sparks, three bolts and a cloud
+([particles](particles.md) §19). They are blue, and red with the one of fire.
+
 **With it out** his hands are not free: he does not lift a stunned vampire, and he
 sucks in souls with clip 94, which begins to suck at time 765.
 

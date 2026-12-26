@@ -27,10 +27,6 @@ pub struct Trail {
 /// The trail of an effect. With `asked`, also one that does not work from the start.
 pub fn trail(common: &[u8], [kind, entry, ..]: [u8; 4], asked: bool) -> Option<Trail> {
     let record = record(common, TRAILS, entry).filter(|record| kind == TRAIL && (asked || record[1] != 0))?;
-    // One that goes with another object.
-    if record[5] != 0 {
-        return None;
-    }
     let half = |at| half(record, at).unwrap_or_default();
     Trail::of(TrailRecord {
         bones: [usize::from(record[2]), usize::from(record[3])],

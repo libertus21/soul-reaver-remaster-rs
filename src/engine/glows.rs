@@ -65,8 +65,8 @@ pub fn glow(common: &[u8], [kind, a, b, c]: [u8; 4], asked: bool) -> Option<Glow
     let tables = word(common, DATA)?;
     let at = word(common, tables + TABLE)? + usize::from(a) * RECORD;
     let record = common.get(at..at + RECORD)?;
-    // One that waits to be asked, or that hangs from the holder of its object.
-    if record[0] == 0 && !asked || record[5] != 0 {
+    // One that waits to be asked.
+    if record[0] == 0 && !asked {
         return None;
     }
     let half = |at| half(record, at).unwrap_or_default();
