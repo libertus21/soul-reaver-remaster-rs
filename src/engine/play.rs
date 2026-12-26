@@ -5342,6 +5342,7 @@ impl ApplicationHandler for PlayApp {
                 let own = SceneAssets::own_fog(self.frame.world(), self.frame.realm(), self.frame.day());
                 self.assets.set_fog(self.frame.air().fog(self.frame.world().level.unit_id, own));
                 self.assets.set_shine(self.frame.live().iter().map(|(id, _)| (id, self.frame.shine(id))).collect());
+                self.assets.set_skins(self.flames.skins(&self.frame.world().level.name.to_ascii_lowercase()));
                 self.rooms.apply_realm(&self.region, self.frame.day());
                 let seen: Vec<_> = next_rooms::seen(self.region.places(), &camera.mvp, &self.assets.transform(), self.sight)
                     .into_iter()
@@ -5361,7 +5362,7 @@ impl ApplicationHandler for PlayApp {
                         let live = unit.live();
                         let visitors = visitors.get(name).cloned().unwrap_or_default();
                         let shine = live.iter().map(|(id, _)| (id, unit.shine(id))).collect();
-                        Some(Beside { name, shift: *shift, part: *part, visitors, live, poses: &around[name], shine })
+                        Some(Beside { name, shift: *shift, part: *part, visitors, live, poses: &around[name], shine, skins: self.flames.skins(name) })
                     })
                     .collect();
                 let nobody = Vec::new();

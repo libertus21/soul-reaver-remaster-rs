@@ -59,7 +59,7 @@ impl Pulse {
     /// The same `mesh`, with the ring on it.
     pub fn shows(&self, mesh: &MeshData) -> MeshData {
         let plane = self.plane();
-        let mut rest = MeshData { lit: mesh.lit, ..MeshData::default() };
+        let mut rest = MeshData { lit: mesh.lit, marks: mesh.marks.clone(), ..MeshData::default() };
         let mut ring = MeshData::default();
         for face in mesh.indices.chunks_exact(3) {
             let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, &plane)).collect();
@@ -128,7 +128,7 @@ impl Cut {
 
     /// What is left of `mesh`, with the edge in its own colour.
     pub fn leaves(&self, mesh: &MeshData) -> MeshData {
-        let mut left = MeshData { lit: mesh.lit, ..MeshData::default() };
+        let mut left = MeshData { lit: mesh.lit, marks: mesh.marks.clone(), ..MeshData::default() };
         let mut edge = MeshData::default();
         for face in mesh.indices.chunks_exact(3) {
             let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, self)).collect();
@@ -152,6 +152,7 @@ impl MeshData {
         self.colors.extend(plain.positions.iter().map(|_| colour));
         self.positions.extend(plain.positions);
         self.uvs.extend(plain.uvs);
+        self.rest.extend(plain.rest);
         self.material_indices.extend(plain.material_indices);
         self
     }
@@ -160,6 +161,7 @@ impl MeshData {
 #[derive(Debug, Clone, Copy)]
 struct Corner {
     at: Point,
+    rest: Point,
     uv: [f32; 2],
     colour: Point,
     over: f32,
@@ -169,13 +171,14 @@ impl Corner {
     fn of(mesh: &MeshData, corner: usize, cut: &Cut) -> Self {
         let at = mesh.positions[corner];
         let colour = mesh.colors.get(corner).copied().unwrap_or([255; 3]).map(f32::from);
-        Self { at, uv: mesh.uvs.get(corner).copied().unwrap_or_default().map(f32::from), colour, over: cut.over(at) }
+        Self { at, rest: mesh.rest.get(corner).copied().unwrap_or_default(), uv: mesh.uvs.get(corner).copied().unwrap_or_default().map(f32::from), colour, over: cut.over(at) }
     }
 
     fn toward(&self, to: &Self, part: f32) -> Self {
         let mix = |from: f32, to: f32| from + (to - from) * part;
         Self {
             at: [0, 1, 2].map(|axis| mix(self.at[axis], to.at[axis])),
+            rest: [0, 1, 2].map(|axis| mix(self.rest[axis], to.rest[axis])),
             uv: [0, 1].map(|axis| mix(self.uv[axis], to.uv[axis])),
             colour: [0, 1, 2].map(|part| mix(self.colour[part], to.colour[part])),
             over: mix(self.over, to.over),
@@ -208,6 +211,7 @@ fn add(mesh: &mut MeshData, corners: &[Corner], material: u16) {
     let first = mesh.positions.len() as u32;
     for corner in corners {
         mesh.positions.push(corner.at);
+        mesh.rest.push(corner.rest);
         mesh.uvs.push(corner.uv.map(|side| side.round() as u8));
         mesh.colors.push(corner.colour.map(|part| part.round() as u8));
         mesh.material_indices.push(material);
@@ -230,7 +234,7 @@ mod tests {
             material_indices: vec![3; 4],
             colors: vec![[90; 3]; 4],
             lit: true,
-            plain_from: None,
+            ..MeshData::default()
         }
     }
 

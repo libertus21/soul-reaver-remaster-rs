@@ -335,6 +335,11 @@ impl MonsterBrain {
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }
 
+    /// How many gates have wounded him. 0 for others.
+    pub fn gashes(&self) -> i32 {
+        self.melchiah.as_ref().map_or(0, |boss| boss.caught)
+    }
+
     /// What the scripts of his lair see of him, and what they would after a gate
     /// is let go now: 1 the masher can kill him, 2 a gate caught him, 8 it holds
     /// him and he has struggled. Of Kain only that he is beaten, of Dumah that he is

@@ -65,6 +65,9 @@ pub struct Wound {
     pub still: bool,
     pub drops: i32,
     pub blood: Blood,
+    /// The body that it marks, and whether what strikes burns.
+    pub on: Option<LiveId>,
+    pub burns: bool,
 }
 
 /// What a monster loses in every frame.

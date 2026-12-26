@@ -22,6 +22,7 @@ const SPLINTERS: usize = 0x4C;
 const VULNS: usize = 0x38;
 /// In a variant: its spike aim (six `i16`).
 const SPIKES: usize = 0x42;
+const MARK: usize = 0x3F;
 const ATTACK_STRIDE: usize = 0x20;
 const ANIM_STRIDE: usize = 0x10;
 /// Enum entries read from a variant's map; the largest one used is `0x2D`.
@@ -118,6 +119,8 @@ pub struct VariantMoves {
     pub combat: Option<MonsterCombat>,
     pub vulns: Vulns,
     pub spikes: Spikes,
+    /// The colour that a blow takes its skin to.
+    pub mark: [u8; 3],
 }
 
 /// One animation record with the timing and root travel of its first clip.
@@ -309,6 +312,7 @@ impl MonsterMoves {
                         &[sun, fire, water, impale, sound] => Vulns { sun, fire, water, impale, sound },
                         _ => return None,
                     },
+                    mark: data.get(at + MARK..at + MARK + 3)?.try_into().ok()?,
                     spikes: Spikes {
                         min_range: i16_at(data, at + SPIKES)?,
                         max_range: i16_at(data, at + SPIKES + 2)?,

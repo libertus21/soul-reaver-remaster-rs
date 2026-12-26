@@ -29,6 +29,7 @@ use crate::engine::spells::Place;
 use crate::engine::weapons::turned_point;
 use crate::engine::daytime::Daytime;
 use crate::engine::dissolve::{Cut, Dissolving};
+use crate::engine::marks::{Body, Mark, Skin};
 use crate::engine::world::World;
 use crate::level::{self, LevelError, TerrainGroup};
 use crate::engine::world::LevelData;
@@ -129,6 +130,9 @@ pub struct MeshData {
     pub lit: bool,
     /// From this vertex on, the colours are drawn as they are, without the texture.
     pub plain_from: Option<usize>,
+    /// The marks on its skin, and where each vertex is on the model at rest. Both are empty without marks.
+    pub marks: Vec<Mark>,
+    pub rest: Vec<[f32; 3]>,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -414,6 +418,7 @@ pub struct Beside<'a> {
     pub live: &'a LiveArena,
     pub poses: &'a [ActorPose],
     pub shine: HashMap<LiveId, Shine>,
+    pub skins: HashMap<LiveId, Skin>,
 }
 
 /// Static scene assets plus the memoized object-model cache.
@@ -439,6 +444,7 @@ pub struct SceneAssets {
     weight: i32,
     floors: Floors,
     shine: HashMap<LiveId, Shine>,
+    skins: HashMap<LiveId, Skin>,
     debris: Vec<Debris>,
     glow: Option<Glow>,
 }
@@ -488,6 +494,7 @@ impl SceneAssets {
                 weight: 0,
                 floors: Floors::default(),
                 shine: HashMap::new(),
+                skins: HashMap::new(),
             debris: Vec::new(),
                 glow: None,
             },
@@ -562,6 +569,11 @@ impl SceneAssets {
     /// How the scripts have each object of the unit lit, for the next scenes.
     pub fn set_shine(&mut self, shine: HashMap<LiveId, Shine>) {
         self.shine = shine;
+    }
+
+    /// The marks on the skins of the unit, for the next scenes.
+    pub fn set_skins(&mut self, skins: HashMap<LiveId, Skin>) {
+        self.skins = skins;
     }
 
     /// The light of a torch in the unit, for the next scenes.
@@ -832,7 +844,10 @@ impl SceneAssets {
                 if let Some(mesh) = posed.as_mut().filter(|_| !turns) {
                     crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
                 }
-                let shine = from.map_or(&self.shine, |unit| &unit.shine).get(&id).copied().unwrap_or_default();
+                let mut shine = from.map_or(&self.shine, |unit| &unit.shine).get(&id).copied().unwrap_or_default();
+                let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
+                // Its marks are as black as the fire made them.
+                shine.charred &= skin.is_none();
                 let key = (object.name.clone(), rotation, shine.groups, unit);
                 let known = if posed.is_none() { handles.get(&key).copied() } else { None };
                 let handle = known.unwrap_or_else(|| {
@@ -856,6 +871,9 @@ impl SceneAssets {
                         self.light(None, shine, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
                     } else if unit.is_none() || look.is_some() {
                         self.light(Some(id), shine, object.class, placed, &mut data, look);
+                    }
+                    if let Some((skin, rest)) = skin.as_ref().zip(self.object_mesh(&object.name)) {
+                        skin.show(&mut data, &rest.positions);
                     }
                     if let Some(cut) = shine.dissolving.and_then(|body| self.cut(object, posed_by_id.get(&id).copied(), body)) {
                         data = cut.leaves(&data);
@@ -954,6 +972,12 @@ impl SceneAssets {
         Cut::between(end(body.ends[0])?, end(body.ends[1])?, body.time)
     }
 
+    /// The corners of a monster in this pose, in its level.
+    pub fn skin(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Body> {
+        let bones = self.bone_places(object, pose)?;
+        Some(Body { bones, ..self.resolver.as_mut()?.skin(&object.name)? })
+    }
+
     /// The faces of a monster in this pose, in its level.
     pub fn body(&mut self, object: &LiveObject, pose: &ActorPose) -> Option<(Vec<[f32; 3]>, Vec<u32>)> {
         let mut mesh = self.posed_mesh(&object.name, pose.yaw_binary, pose.animation.as_deref())?;
@@ -1013,6 +1037,7 @@ impl SceneAssets {
             weight: 0,
             floors: Floors::default(),
             shine: HashMap::new(),
+            skins: HashMap::new(),
             debris: Vec::new(),
             glow: None,
         }
@@ -1282,6 +1307,8 @@ pub(crate) fn remap_mesh(
         // The colours of a room are the light of the level in it.
         lit: !source.colors.is_empty(),
         plain_from: None,
+        marks: Vec::new(),
+        rest: Vec::new(),
     }
 }
 
