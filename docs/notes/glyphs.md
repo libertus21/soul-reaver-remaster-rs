@@ -57,7 +57,7 @@ in the order shift, force, stone, fire, sound, water, sunlight:
 
 In the bold one an effect of type 8 ([particles](particles.md)) lets the wave go. The
 energy goes then, not before. What he holds is not seen until he is done, and nothing
-hurts him.
+hurts him. Force, sound, stone and sunlight have a hum of their own ([sounds](sounds.md) §5).
 
 ## 4. The wave
 
@@ -209,7 +209,6 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - In a pause the original also shows the energy.
 - The clip of the shift comes after the shift has begun, as there. The `shift` button
   of `--input-script` still shifts without it.
-- The hum while he uses force and sound is missing.
 - A pad through XInput has no light, so the colours do nothing.
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
