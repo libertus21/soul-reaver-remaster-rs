@@ -11,6 +11,7 @@ use crate::engine::melchiah::Melchiah;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
 use crate::engine::monster_hurt::{FALLING, Hurt, SWIMMING};
+use crate::engine::planner::Path;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
 use crate::engine::player_physics::{TIME_MULT_PER_TICK, approach};
 use crate::level::InstanceParam;
@@ -261,6 +262,8 @@ pub struct MonsterBrain {
     home: [i32; 3],
     /// What a scene sent it to do.
     pub(super) duty: Option<Duty>,
+    /// Its way to the one it chases. Without one it goes straight there.
+    pub(super) path: Option<Box<Path>>,
     pub(super) fight: Fight,
     pub(super) hurt: Hurt,
     pub(super) ghost: Ghost,
@@ -295,6 +298,7 @@ impl MonsterBrain {
             alert_until: 0,
             home: [0; 3],
             duty: None,
+            path: None,
             fight: Fight::new(0),
             ghost: Ghost::default(),
             melchiah: None,
@@ -321,6 +325,9 @@ impl MonsterBrain {
         (self.home, self.stays) = (moved(self.home), false);
         if let Some(Duty::Walk(at)) = &mut self.duty {
             *at = moved(*at);
+        }
+        if let Some(path) = &mut self.path {
+            path.travels(shift);
         }
         if let Some(boss) = &mut self.dumah {
             boss.travels(shift, position, marks);

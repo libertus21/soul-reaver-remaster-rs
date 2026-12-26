@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster::{Duty, MonsterBrain};
 use crate::engine::monster_ghost::FLEEING;
+use crate::engine::planner::{Around, Lead, Planner};
 use crate::engine::perception::{self, Prey, SEEN, Sensed};
 use crate::engine::player_health::approx_distance;
 use crate::engine::player_physics::TIME_MULT_PER_TICK;
@@ -409,6 +410,51 @@ impl MonsterBrain {
         }
     }
 
+    /// Where it wants to go now, if it looks for the way there.
+    pub fn seeks(&self, position: [i32; 3], prey: &Prey) -> Option<[i32; 3]> {
+        if self.state() != 1 || self.entry_pending() || self.duty() {
+            return None;
+        }
+        if self.dumah.is_some() {
+            return self.dumah_seeks().then_some(prey.position);
+        }
+        if self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some() {
+            return None;
+        }
+        let homeward = self.setup.behaviour == 7 && flat_distance(position, self.home()) > i64::from(self.setup.distance_b);
+        if homeward { Some(self.home()) } else { self.sensed().map(|_| prey.position) }
+    }
+
+    pub fn has_path(&self) -> bool {
+        self.path.is_some()
+    }
+
+    /// 1/30 s of its path to `target`.
+    pub fn plan(&mut self, planner: &mut Planner, around: &Around, position: [i32; 3], target: [i32; 3]) {
+        self.path.get_or_insert_default().follow(planner, around, position, target);
+    }
+
+    /// It wants one, and its turn comes in the next tick.
+    pub fn waits_for_a_path(&mut self) {
+        self.path.get_or_insert_default();
+    }
+
+    /// It has no use for one any more.
+    pub fn drops_path(&mut self, planner: &mut Planner) {
+        if self.path.take().is_some() {
+            planner.forget();
+        }
+    }
+
+    /// Whether the clip of its gait goes on: it began on this path and has not begun
+    /// again since the last call.
+    fn gait_goes_on(&mut self) -> bool {
+        let Some((path, play)) = self.path.as_mut().zip(self.fight.play) else { return false };
+        let now = (play.serial(), play.time());
+        let was = std::mem::replace(&mut path.played, now);
+        was.0 == now.0 && was.1 <= now.1
+    }
+
     /// State 1: run at the player, or home when too far from it.
     pub(super) fn chase(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, allowed: bool) {
         let leash = i64::from(self.setup.distance_b);
@@ -434,7 +480,26 @@ impl MonsterBrain {
         let near = enemy.is_some_and(|record| record.distance < walk.unwrap_or(0) + limit);
         let gait = if !homeward && near { WALK } else { RUN };
         let anim = self.action(gait);
-        if self.fight.play.map(|play| play.anim) != anim {
+        let goes_on = self.gait_goes_on();
+        let place = match self.path.as_ref().map(|path| path.lead) {
+            None => Some(target),
+            Some(Lead::Goes(place)) => Some(place),
+            // Once it runs it goes on while the next path is looked for.
+            Some(Lead::Looks) => {
+                self.turn_toward(position, target);
+                if self.fight.play.is_none() {
+                    return;
+                }
+                None
+            }
+            Some(Lead::None) => {
+                if enemy.is_some_and(|record| record.distance < self.reach()) {
+                    return self.switch(13);
+                }
+                return;
+            }
+        };
+        if place.is_some() && !goes_on && self.fight.play.map(|play| play.anim) != anim {
             self.play(anim, true);
         }
         let Some(moves) = self.moves() else { return };
@@ -443,7 +508,7 @@ impl MonsterBrain {
         let speed = anim.and_then(|anim| moves.clip(anim)).map_or(0, MonsterClip::ground_speed);
         // Twice the rate when its turning circle would miss the target.
         let tight = rate > 0 && (speed << 12) / rate > distance * 3;
-        self.turn_at(position, target, if tight { rate * 2 } else { rate });
+        self.turn_at(position, place.unwrap_or(target), if tight { rate * 2 } else { rate });
     }
 
     /// State 13: attack, dodge, or step into a better place.

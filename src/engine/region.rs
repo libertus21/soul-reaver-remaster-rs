@@ -17,6 +17,7 @@ use crate::engine::frame::{FLOOR_REACH, FrameError, FrameState};
 use crate::engine::live::LiveId;
 use crate::engine::memory::Memory;
 use crate::engine::play::{self, RunError};
+use crate::engine::planner::Near;
 use crate::engine::scene::SceneAssets;
 use crate::engine::world::{World, WorldError};
 
@@ -242,6 +243,7 @@ impl Region {
         main.tell_floors_beyond(&beside);
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
         self.tell_roamers(main);
+        self.tell_ways(main);
         self.pass_blocks(main);
         self.pass_throws(main);
         self.pass_sent(main);
@@ -282,6 +284,24 @@ impl Region {
         }
         let unit = if name == home { main } else { self.units.get_mut(&name).expect("it was there") };
         unit.set_roamer_ground(ground);
+    }
+
+    /// Every unit with monsters is told the ways through the ones around it: the
+    /// original tries those of every loaded unit. Behind a warp gate is not around.
+    fn tell_ways(&mut self, main: &mut FrameState) {
+        let beside = self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp));
+        let beside = beside.filter_map(|place| Some((place.name.clone(), self.units.get(&place.name)?.ways(place.shift))));
+        let all: Vec<_> = std::iter::once((String::new(), main.ways([0; 3]))).chain(beside).collect();
+        let around = |own: &str, shift: [i32; 3]| {
+            let others = all.iter().filter(|(name, _)| name != own);
+            others.map(|(_, near)| Near { shift: std::array::from_fn(|axis| near.shift[axis] - shift[axis]), ..near.clone() }).collect()
+        };
+        main.set_ways_beyond(around("", [0; 3]));
+        for (name, near) in &all[1..] {
+            if let Some(unit) = self.units.get_mut(name) {
+                unit.set_ways_beyond(around(name, near.shift));
+            }
+        }
     }
 
     /// The blocks that stand in his unit and are of the next one come into it,

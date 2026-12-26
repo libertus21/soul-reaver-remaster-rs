@@ -115,8 +115,8 @@ stamp to `frame`.
 - The terrain of the units around stops and holds him too (`Region::tell_roamers`): in `nightb1` the floor
   before the doorway to `nighta3` belongs to `nighta3`.
 - A saved game keeps him with his own unit, and the line `in <record> <unit>` says where he is.
-- He goes straight at Raziel. The original looks for a way around what is between them; here he can
-  stay behind a corner or below a ledge until Raziel comes into view of a free line.
+- He looks for a way around what is between them (`path-planner.md`). While he looks he stands and
+  turns toward Raziel, which can take some seconds in a room with few places.
 - He stays on his side of a doorway if the unit behind it is not loaded.
 - `.33 = 3` does nothing.
 - Not drawn: the ribbon of light of his circle, the beam of the drain, and how he fades when the

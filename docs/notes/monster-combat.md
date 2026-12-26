@@ -121,7 +121,7 @@ In this order:
 5. The enemy's unit is not allowed, or behaviour 7 and the enemy is farther than
    distance B from the monster's home: state 2.
 6. Otherwise it goes to the enemy, around obstacles with a path of planner
-   nodes. Closer than reach - 200 it enters state 13.
+   nodes (`path-planner.md`). Closer than reach - 200 it enters state 13.
 
 It runs (action 3), or walks (action 2) when one more pass of the walk clip
 reaches the goal. It turns at that gait's rate, or twice as fast when
@@ -260,8 +260,8 @@ one that is near the enemy. It ends within 300 of it.
 - A monster in states 1, 6, 13, 24 or 25 no longer follows the synthetic patrol.
 
 **Differences from the original:**
-- It runs in a straight line. The planner's path around obstacles is not
-  modelled.
+- An 11th monster at once runs in a straight line. Those that swim or climb find
+  only ways over floors (`path-planner.md` §6).
 - The bodies are kept 150 units apart, instead of by their collision spheres.
 - The hit does not test spheres. During the window it lands when he is within
   the attack's distance + 150, 45° of its front and 250 of its height.

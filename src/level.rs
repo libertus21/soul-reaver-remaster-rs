@@ -758,6 +758,21 @@ impl RoomTriangles {
         self.groups.iter().any(|group| group.stops(who) != group.stops(Who::Raziel))
     }
 
+    /// The faces that a monster looking for its way sees. Those only for monsters
+    /// are not among them, and an open group with the light of the sun is
+    /// (`docs/notes/path-planner.md`).
+    pub fn faces_in_the_way(&self) -> impl Iterator<Item = (usize, [u32; 3])> + '_ {
+        const FOR_OTHERS: u16 = TerrainGroup::FOR_BLOCKS | TerrainGroup::FOR_MOVER;
+        let seen = |flags: u16| {
+            let there = flags & TerrainGroup::OPEN == 0 || flags & TerrainGroup::UNLIT != 0;
+            there && matches!(flags & FOR_OTHERS, 0 | FOR_OTHERS) && flags & TerrainGroup::FOR_MONSTERS == 0
+        };
+        let group = move |face: usize| self.groups.get(usize::from(*self.face_groups.get(face)?));
+        self.faces.iter().copied().enumerate().filter(move |&(face, _)| {
+            !self.passable.get(face).is_some_and(|&passable| passable) && group(face).is_none_or(|group| seen(group.flags))
+        })
+    }
+
     pub fn faces_that_stop(&self, who: Who) -> Vec<[u32; 3]> {
         self.faces_for(who).map(|(_, face)| face).collect()
     }
