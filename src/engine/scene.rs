@@ -860,6 +860,9 @@ impl SceneAssets {
                     if let Some(cut) = shine.dissolving.and_then(|body| self.cut(object, posed_by_id.get(&id).copied(), body)) {
                         data = cut.leaves(&data);
                     }
+                    if let Some(pulse) = shine.pulse {
+                        data = pulse.shows(&data);
+                    }
                     meshes.push(data);
                     handle
                 });

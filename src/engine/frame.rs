@@ -48,6 +48,7 @@ use crate::engine::actor::{ActorProfile, ActorRuntime};
 use crate::engine::axis::{HORIZONTAL_A, HORIZONTAL_B, UP};
 use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
+use crate::engine::dissolve::Pulse;
 use crate::engine::collision::{Body, CollisionMesh, GroundProbe, MAX_STEP_UP_UNITS, PLAYER_PROBE_DOWN};
 use crate::engine::player_physics::{
     AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
@@ -5496,6 +5497,7 @@ impl FrameState {
             return;
         };
         self.player_before = self.player_carried.take().or(self.player_position());
+        self.player_shine.pulse = self.player_shine.pulse.and_then(Pulse::later);
         self.stats.direct_player_ticks = self.stats.direct_player_ticks.saturating_add(1);
 
         // The shift request belongs to the player's input; the world morph it
@@ -5523,7 +5525,12 @@ impl FrameState {
             HealthEvent::Dying => self.player_jump = None,
             // Death sets the world realm to spectral (`morph_type = 1`).
             HealthEvent::Died => return self.perish(),
-            HealthEvent::Beat => self.shake_pad(Shock::HEART),
+            HealthEvent::Beat => {
+                self.shake_pad(Shock::HEART);
+                // Its tilt starts anywhere.
+                let turn = (self.tick_index * 479 % 1000) as i32;
+                self.player_shine.pulse = Some(Pulse::new(self.player_health.beat_shows(), turn));
+            }
             HealthEvent::None => {}
         }
 
