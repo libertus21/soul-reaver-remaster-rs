@@ -169,8 +169,11 @@ When the monster is gone `8B` and `A7` have no answer, so the slot fails.
 - `game.8E = n` shows an advice and `game.9C = n` takes that one away, once it is
   all there. See [advice](advice.md).
 - `object.04 = n` ends an object, with 2 or 5 in pieces. See
-  [struck things](struck-things.md).
-- `object.3E = 1` makes an object whose record has the flag `8`, which waits for it.
+  [struck things](struck-things.md). `object.04 = 0` does not end it: it takes off the mark
+  that it is gone for good (CONFIRMED).
+- `object.3E = 1` makes an object that is not there: one whose record has the flag `8`,
+  which waits for it, or one that is gone and has lost that mark (CONFIRMED). `aluka6` makes
+  its broken windows whole with both. It does nothing if the object is there.
 
 The two words `game.9A` and `game.9B` share their bits. The first is worked out
 again every frame. The second only grows (`engine::frame::near`):
@@ -222,7 +225,7 @@ Read and with nothing to do here:
 
 Not done yet:
 
-- Bosses other than `skinbos`, `walboss` and the `kain` of `pillars1`: `object.33`, `38`, `A3`, `A4` of `chrono1` and `nightb3`, and `5E`/`5F` that set `alukabss` on fire.
+- Bosses other than `skinbos`, `walboss` and the `kain` of `pillars1`: `object.33`, `38`, `A3`, `A4` of `chrono1` and `nightb3`.
 - `player.20` with 1, 2 and 4, `player.A5` (`tower11`), `game.96` (a film by its number).
 
 ## Census

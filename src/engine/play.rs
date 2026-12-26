@@ -3896,16 +3896,21 @@ fn turn_monsters(poses: &mut Vec<ActorPose>, unit: &FrameState) {
     }
 }
 
-/// Zephon turns from the waist, and his legs lean.
+/// Zephon and Rahab turn from the waist, and Zephon's legs lean.
 fn bend_monsters(assets: &mut SceneAssets, poses: &mut [ActorPose], unit: &FrameState) {
     for (&id, brain) in unit.monsters() {
-        let Some((bone, about, angle)) = brain.bends() else { continue };
+        let bends = brain.bends();
+        if bends.is_empty() {
+            continue;
+        }
         let Some(slots) = poses.iter_mut().find(|pose| pose.actor == id).and_then(|pose| pose.animation.as_mut()) else { continue };
         let Some(name) = unit.live().get(id).ok().map(|object| object.name.clone()) else { continue };
-        let Some((bones, parent)) = assets.bones_of(&name, slots, bone) else { continue };
-        let mut turn = [0.0; 3];
-        turn[about] = angle as f32;
-        gaze::turn_about(&bones, (parent != bone && parent < bones.len()).then_some(parent), bone, turn, slots);
+        for (bone, about, angle) in bends {
+            let Some((bones, parent)) = assets.bones_of(&name, slots, bone) else { continue };
+            let mut turn = [0.0; 3];
+            turn[about] = angle as f32;
+            gaze::turn_about(&bones, (parent != bone && parent < bones.len()).then_some(parent), bone, turn, slots);
+        }
     }
 }
 

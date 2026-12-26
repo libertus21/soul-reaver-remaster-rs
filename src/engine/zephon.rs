@@ -51,7 +51,7 @@ const HURT: usize = 2;
 const HURT_LAST: usize = 3;
 /// How long he suffers for a leg, in ms.
 const MAIMED_MS: i64 = 1485;
-const TURN: i64 = 0x1000;
+pub(super) const TURN: i64 = 0x1000;
 const HALF: i64 = 0x800;
 /// How wide Raziel is for a blow of theirs.
 const GIRTH: i64 = 100;
@@ -65,7 +65,7 @@ pub fn milliseconds(ms: i64) -> u64 {
     ms.max(0) as u64 * 60 / 1000
 }
 
-fn wrapped(angle: i64) -> i64 {
+pub(super) fn wrapped(angle: i64) -> i64 {
     let angle = angle & (TURN - 1);
     if angle > HALF { angle - TURN } else { angle }
 }
@@ -127,7 +127,7 @@ impl Posed {
         Self { points, pivot: path(bends, [0; 3]) }
     }
 
-    fn along(keys: &[Vec<[i32; 3]>], anim: usize, clip: &MonsterClip, time: i64) -> [i32; 3] {
+    pub(super) fn along(keys: &[Vec<[i32; 3]>], anim: usize, clip: &MonsterClip, time: i64) -> [i32; 3] {
         let Some((keys, last)) = keys.get(anim).and_then(|keys| Some((keys, keys.len().checked_sub(1)?))) else { return [0; 3] };
         let (key, step) = (usize::try_from(time / clip.key_time.max(1)).unwrap_or(0).min(last), clip.key_time.max(1));
         let (from, to) = (keys[key], keys[(key + 1).min(last)]);
@@ -343,7 +343,7 @@ const LAY: usize = 1;
 const MAIM: usize = 2;
 
 /// Whether a sphere at `at` touches Raziel.
-fn strikes(at: [i32; 3], radius: i32, prey: &Prey) -> bool {
+pub(super) fn strikes(at: [i32; 3], radius: i32, prey: &Prey) -> bool {
     let (feet, head) = (prey.position, prey.sight_point);
     let level = at[2].clamp(feet[2].min(head[2]), feet[2].max(head[2]));
     let gap = [at[0] - feet[0], at[1] - feet[1], at[2] - level].map(i64::from);
@@ -459,9 +459,11 @@ impl MonsterBrain {
         self.zephon.as_mut().map(|part| std::mem::take(&mut part.says)).unwrap_or_default()
     }
 
-    /// The bone of its model that bends, the axis it does it about, and how much.
-    pub fn bends(&self) -> Option<(usize, usize, i64)> {
-        self.zephon.as_ref().map(|part| part.bend()).filter(|(.., angle)| *angle != 0)
+    /// The bones of its model that bend, the axis they do it about, and how much:
+    /// what hangs from another comes after it.
+    pub fn bends(&self) -> Vec<(usize, usize, i64)> {
+        let zephon = self.zephon.as_ref().map(|part| part.bend()).filter(|(.., angle)| *angle != 0);
+        zephon.into_iter().chain(self.rahab_bends()).collect()
     }
 
     /// Where its spheres, or its bones, that `which` picks are now.
@@ -478,7 +480,9 @@ impl MonsterBrain {
 
     /// Where the body is that takes blows, when it is one of these.
     pub fn posed_body(&self, position: [i32; 3]) -> Option<Vec<([i32; 3], i32)>> {
-        self.zephon.as_ref()?;
+        if self.zephon.is_none() {
+            return self.rahab_body(position);
+        }
         Some(self.points(position, |point| !point.strikes && point.radius > 0))
     }
 
@@ -592,11 +596,16 @@ impl MonsterBrain {
 
     /// The clip that plays has just come to a frame.
     fn comes_to(&self, frame: i64) -> bool {
-        let Some((part, play)) = self.zephon.as_ref().zip(self.fight.play) else { return false };
+        self.zephon.as_ref().is_some_and(|part| self.passes(part.seen, frame))
+    }
+
+    /// The clip that plays has come to a frame since it was `seen` at a time.
+    pub(super) fn passes(&self, seen: (u64, i64), frame: i64) -> bool {
+        let Some(play) = self.fight.play else { return false };
         let tail = self.setup.moves.as_ref().and_then(|moves| moves.clip(play.anim)).map_or(100, |clip| clip.tail);
         let time = play.time();
         // Another clip, or the same from its start again.
-        let before = if part.seen.0 == play.serial() && part.seen.1 <= time { part.seen.1 } else { -1 };
+        let before = if seen.0 == play.serial() && seen.1 <= time { seen.1 } else { -1 };
         frame == 0 || before < frame * tail && frame * tail <= time
     }
 
@@ -1009,7 +1018,7 @@ impl Sting {
     /// Of the object `bytes`, with its file of clips beside the archive.
     pub fn load(dat: &std::path::Path, bytes: &[u8], model: &ObjectModel, damage: i64) -> Option<Self> {
         let file = dat.with_file_name("OBJECT").join(format!("{}.SRA", model.name.trim_end_matches('_').to_uppercase()));
-        let animation = SraAnimation::load_beside(&file, std::fs::read(&file).ok()?, model.bones.len()).ok()?;
+        let animation = SraAnimation::load_beside(&file, std::fs::read(&file).ok()?, model.bones.len()).ok()?.with_rest(model);
         let clip = MonsterClip::read(&animation, 0, TURN, 0, 0)?;
         Some(Self { clip, posed: Posed::read(bytes, model, &animation, &[Some(0)], usize::MAX, None), damage })
     }

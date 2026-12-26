@@ -430,7 +430,7 @@ mod tests {
         // Without him nothing moves in a unit.
         let mut main = FrameState::new(world);
         let start = [0, 900, 0];
-        main.put_thrown(Thrown::Bolt(Bolt { at: start, missile: Missile::thrown(start, 1024, None, 344), age: 0, kind: None, number: 1, over: None }), [0; 3]);
+        main.put_thrown(Thrown::Bolt(Bolt { at: start, missile: Missile::thrown(start, 1024, None, 344), age: 0, kind: None, foe: None, number: 1, over: None }), [0; 3]);
         let mut region = Region::default();
         region.units.insert("b".into(), unit("b", &[(7, "a", 1, [-50, 0, 0])]));
         region.join(&main);

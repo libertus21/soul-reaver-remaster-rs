@@ -95,7 +95,8 @@ to twice as bright.
 `engine::lighting` reads the lists and computes groups, back colours and vertex
 colours. The scene lights every object with those of its own level, and the
 shader draws those vertices without its own light. The normals come from the
-mesh, joining the faces at each place.
+mesh, joining the faces at each place. Where the two sides of a pane undo each other, each
+has its own.
 
 ## Limits
 

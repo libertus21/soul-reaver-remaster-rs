@@ -18,6 +18,10 @@ const REAVER_RADIUS: i32 = 105;
 const DAMAGE: i64 = 0x1000;
 const PUSH: [i64; 2] = [200, 4];
 
+/// The row of the bolt of Rahab in the table of all, counted as the kinds of the
+/// Soul Reaver are.
+const RAHAB: u8 = 8;
+
 /// Its light: a ring that faces the camera, bright along its rim. The inner
 /// edge comes and goes, and at first it fades in.
 const RIM: f32 = 120.0;
@@ -36,6 +40,8 @@ pub struct Bolt {
     pub age: u32,
     /// The kind of the Soul Reaver that threw it.
     pub kind: Option<u8>,
+    /// What it takes from Raziel, when a monster threw it.
+    pub foe: Option<i64>,
     /// Which of all that he threw.
     pub number: u32,
     /// Ticks since it met something: it ends where it is.
@@ -47,6 +53,11 @@ const ENDS: u32 = 22;
 const REAVER_ENDS: u32 = 40;
 
 impl Bolt {
+    /// One of Rahab, who throws it at a place.
+    pub fn hostile(from: [i32; 3], at: [i32; 3], speed: i64, number: u32) -> Self {
+        Self { at: from, missile: Missile::thrown(from, 0, Some(at), speed), age: 0, kind: Some(RAHAB), foe: Some(DAMAGE), number, over: None }
+    }
+
     /// The sphere that meets things.
     pub fn radius(&self) -> i32 {
         if self.kind.is_some() { REAVER_RADIUS } else { RADIUS }

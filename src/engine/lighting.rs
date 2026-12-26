@@ -240,25 +240,31 @@ impl Floors {
 }
 
 /// The normal of every vertex of a mesh, of length 4096: the faces around it,
-/// with the vertices at one place as one.
+/// with the vertices at one place as one. The two sides of a pane undo each other:
+/// there it is that of its own face.
 pub fn vertex_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[i32; 3]> {
     let key = |point: &[f32; 3]| point.map(f32::to_bits);
     let mut sums: HashMap<[u32; 3], [f32; 3]> = HashMap::new();
+    let mut own = vec![[0.0; 3]; positions.len()];
     for face in indices.chunks_exact(3) {
         let corner = |index: usize| positions.get(face[index] as usize).copied();
         let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else { continue };
         let [u, v] = [[0, 1, 2].map(|axis| b[axis] - a[axis]), [0, 1, 2].map(|axis| c[axis] - a[axis])];
         let normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        for point in [a, b, c] {
+        for (point, &corner) in [a, b, c].into_iter().zip(face) {
+            own[corner as usize] = normal;
             let sum = sums.entry(key(&point)).or_default();
             *sum = [0, 1, 2].map(|axis| sum[axis] + normal[axis]);
         }
     }
     positions
         .iter()
-        .map(|point| {
+        .zip(&own)
+        .map(|(point, own)| {
+            let long = |normal: [f32; 3]| normal.iter().map(|value| value * value).sum::<f32>().sqrt();
             let sum = sums.get(&key(point)).copied().unwrap_or_default();
-            let length = sum.iter().map(|value| value * value).sum::<f32>().sqrt();
+            let sum = if long(sum) > long(*own) / 1000.0 { sum } else { *own };
+            let length = long(sum);
             if length > 0.0 { sum.map(|value| (value / length * ONE as f32) as i32) } else { [0; 3] }
         })
         .collect()
@@ -330,5 +336,9 @@ mod tests {
     fn a_vertex_normal_joins_the_faces_at_its_place() {
         let positions = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         assert_eq!(vertex_normals(&positions, &[0, 1, 2])[0], [0, 0, 4096]);
+        // A pane of glass, with a face on each side.
+        let pane = [positions.as_slice(), &positions].concat();
+        let normals = vertex_normals(&pane, &[0, 1, 2, 3, 5, 4]);
+        assert_eq!((normals[0], normals[3]), ([0, 0, 4096], [0, 0, -4096]));
     }
 }

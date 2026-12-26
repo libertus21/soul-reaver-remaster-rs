@@ -120,7 +120,7 @@ Header fields are dwords, often called "slots" (slot `k` is byte `4k`).
 | `0x154` | | the same: back colours, 4 × 3 bytes | CONFIRMED |
 | `0x160` | | the same: fogs, 4 × (`u16 near, u16 far`) | CONFIRMED |
 | `0xD0` / `0xD4` | `0x34` / `0x35` | start / end of the **link table** (§7) | CONFIRMED |
-| `0xE0` / `0xE4` | `0x38` / `0x39` | count / pointer of the **marks**, 8 bytes each: `i16 x, y, z`, `u16` number. With `0x1000` in the number they are places for the rules of one monster, else where monsters walk (`notes/melchiah.md`) | CONFIRMED |
+| `0xE0` / `0xE4` | `0x38` / `0x39` | count / pointer of the **marks**, 8 bytes each: `i16 x, y, z`, `u16` number. With `0x1000` in the number they are places for the rules of one monster, else where monsters walk (`notes/melchiah.md`); in `aluka6`, the platforms that Rahab goes for (`notes/rahab.md`) | CONFIRMED |
 | `0xE8` / `0xEC` | `0x3A` / `0x3B` | count / pointer of the places with sounds, 36 bytes each (114 units; `notes/sounds.md` §3) | CONFIRMED |
 
 The other header slots are only known as pointers (see

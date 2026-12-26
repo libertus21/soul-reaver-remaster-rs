@@ -92,7 +92,12 @@ impl Cue {
         Self::new(0x172, 0, 90, 15500, at)
     }
 
-    /// One of his legs comes down.
+    /// Something that flew hits Rahab.
+    pub const fn wails(at: [i32; 3]) -> Self {
+        Self::new(0x181, 0, 90, 15500, at)
+    }
+
+    /// One of Zephon's legs comes down.
     pub const fn slams(at: [i32; 3]) -> Self {
         Self::new(0x179, -200, 90, 15500, at)
     }

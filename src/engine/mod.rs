@@ -47,6 +47,7 @@ pub mod force;
 pub mod glyphs;
 pub mod glyph_display;
 pub mod reaver;
+pub mod rahab;
 pub mod reaver_bolt;
 pub mod grip;
 pub mod soul;
