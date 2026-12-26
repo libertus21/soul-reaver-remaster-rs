@@ -68,6 +68,10 @@ pub struct MonsterAct {
     pub place: Option<[i32; 3]>,
     /// A bolt that it throws.
     pub shot: Option<Shot>,
+    /// What it drains from him in a frame, `0x1000` for as much as he loses by himself.
+    pub drains: Option<i64>,
+    /// The ground shakes.
+    pub shakes: bool,
 }
 
 /// A bolt of a monster: where it leaves, what it flies at and how far in a frame
@@ -504,6 +508,11 @@ impl MonsterBrain {
         self.action(action).and_then(|anim| Some(self.moves()?.clip(anim)?.travel())).unwrap_or(0)
     }
 
+    /// How fast an action moves it, per frame.
+    pub(super) fn speed_of(&self, action: usize) -> i64 {
+        self.action(action).and_then(|anim| Some(self.moves()?.clip(anim)?.ground_speed())).unwrap_or(0)
+    }
+
     /// The listed attack whose distance is closest, among those aimed at the
     /// player's height.
     fn choose(&self, moves: &MonsterMoves, listed: &[usize], position: [i32; 3], prey: &Prey, record: Sensed) -> Option<usize> {
@@ -518,7 +527,7 @@ impl MonsterBrain {
     }
 
     /// Without `walls` it strikes whatever is in between.
-    fn evaluate(&self, attack: Option<&MonsterAttack>, position: [i32; 3], prey: &Prey, record: Sensed, walls: Option<&CollisionMesh>) -> Verdict {
+    pub(super) fn evaluate(&self, attack: Option<&MonsterAttack>, position: [i32; 3], prey: &Prey, record: Sensed, walls: Option<&CollisionMesh>) -> Verdict {
         let leash = i64::from(self.setup.distance_b) + 0x280;
         if self.setup.behaviour == 7 && flat_distance(prey.position, self.home()) > leash {
             return Verdict::Wait;

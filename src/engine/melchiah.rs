@@ -330,15 +330,17 @@ impl MonsterBrain {
         self.becomes_kain(armed);
         self.becomes_zephon();
         self.becomes_rahab(marks);
+        self.becomes_dumah(marks);
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }
 
     /// What the scripts of his lair see of him, and what they would after a gate
     /// is let go now: 1 the masher can kill him, 2 a gate caught him, 8 it holds
-    /// him and he has struggled. Of Kain only that he is beaten.
+    /// him and he has struggled. Of Kain only that he is beaten, of Dumah that he is
+    /// free.
     pub fn tells(&self, position: [i32; 3]) -> Option<[i32; 2]> {
-        if let Some(beaten) = self.kain_tells().or_else(|| self.zephon_tells()) {
+        if let Some(beaten) = self.kain_tells().or_else(|| self.zephon_tells()).or_else(|| self.dumah_tells()) {
             return Some([beaten; 2]);
         }
         let boss = self.melchiah.as_ref()?;
@@ -353,6 +355,7 @@ impl MonsterBrain {
         self.kain_told(what);
         self.zephon_told(what);
         self.rahab_told(what);
+        self.dumah_told(what);
         let Some(boss) = &mut self.melchiah else { return };
         match what {
             0 => {

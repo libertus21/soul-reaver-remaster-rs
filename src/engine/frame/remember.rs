@@ -89,7 +89,7 @@ impl FrameState {
             }
             if let (Some(setup), Some(wounds)) = (&mut spawn.monster, thing.wounds) {
                 setup.facing = thing.turned[2].into();
-                setup.lost = wounds.lost;
+                (setup.lost, setup.freed) = (wounds.lost, wounds.freed);
                 if wounds.dead {
                     // No weapon comes out of it: that is for those that a level
                     // places run through.
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn a_dead_body_stays_dead_and_gives_its_soul_once() {
         for souled in [false, true] {
-            let body = Thing { at: [9, 9, 30], wounds: Some(Wounds { lost: 1 << 20, dead: true, souled }), ..Thing::default() };
+            let body = Thing { at: [9, 9, 30], wounds: Some(Wounds { lost: 1 << 20, dead: true, souled, freed: false }), ..Thing::default() };
             let memory = UnitMemory { things: [(3, body)].into(), ..UnitMemory::default() };
             let mut frame = unit(Some(&memory));
             let id = frame.cast().who(3).expect("the body");

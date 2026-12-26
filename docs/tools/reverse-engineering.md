@@ -59,6 +59,7 @@ only).
 | `event_attributes.py <DAT> [unit]` | Counts what the event scripts of all the levels read and do, by kind of object, or prints one unit's scripts as text, with the number, place and turn of the objects that share a name (`event-runtime.md`, `gas-and-steam-rooms.md`). Run it from `tools/py`, without `-I`, because it imports another script. | `level_params.py` |
 | `scripts_by_unit.py <DAT>` | Lists the conditions of the scripts that ask in which other unit Raziel is, and what they do (`event-runtime.md`). Run it from `tools/py`, without `-I`. |
 | `boss_zephon.py <DAT>` | Prints the numbers, clips, attacks and spheres of Zephon and of his legs, the egg and the sting, and where the faces of `cathy55` that sting are (`zephon.md`). Run it from `tools/py`, without `-I`. |
+| `boss_dumah.py <DAT>` | Prints Dumah's numbers, clips and spheres, and the marks of `nightb3` and `nighta4` (`dumah.md`). Run it from `tools/py`, without `-I`. |
 | `boss_rahab.py <DAT>` | Prints Rahab's numbers, clips, shot and spheres, and the marks of `aluka6` that he watches (`rahab.md`). Run it from `tools/py`, without `-I`. |
 | `boss_kain.py <DAT>` | Prints the marks of the Pillars and Kain's numbers, clips, attacks and lights (`kain.md`). Run it from `tools/py`, without `-I`. |
 | `boss_melchiah.py <DAT>` | Prints the marks of his level, the levels with bars he could pass, and his record (`melchiah.md`). Run it from `tools/py`, without `-I`. |
