@@ -91,6 +91,8 @@ pub struct Thing {
     /// Of what moves along a path ([`crate::engine::movers::Mover::note`]).
     pub path: Option<[i64; 8]>,
     pub wounds: Option<Wounds>,
+    /// The other unit where it is, which `at` is a place of.
+    pub unit: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -178,6 +180,9 @@ impl Memory {
                         line("free", &slot);
                     }
                 }
+                if let Some(unit) = &thing.unit {
+                    line(&format!("in {} {unit}", slot[0]), &[]);
+                }
             }
         }
         text
@@ -194,6 +199,11 @@ impl Memory {
             let (word, rest) = line.split_once(' ')?;
             if word == "unit" {
                 unit = Some(memory.units.entry(rest.to_string()).or_default());
+                continue;
+            }
+            if word == "in" {
+                let (slot, name) = rest.split_once(' ')?;
+                unit.as_deref_mut()?.things.get_mut(&slot.parse().ok()?)?.unit = Some(name.to_string());
                 continue;
             }
             let numbers = rest.split(' ').map(|number| number.parse().ok()).collect::<Option<Vec<i64>>>()?;

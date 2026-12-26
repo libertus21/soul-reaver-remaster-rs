@@ -143,7 +143,7 @@ Differences from the original:
 
 - Bone 1 is taken at its rest height, not from the animated pose.
 - The corners of one doorway give the shift, not the average over several.
-- Monsters do not cross: they stop at the threshold.
+- Of the monsters only Dumah crosses ([dumah.md](dumah.md) §2). The others stop at the threshold.
 - An object in the doorway is cut at its edge while the player is on the other
   side.
 

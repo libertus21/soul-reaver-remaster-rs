@@ -145,6 +145,9 @@ In `oracle5` the door opens when a block is pulled off its mark (tried headless)
 
 When the monster is gone `8B` and `A7` have no answer, so the slot fails.
 
+`object.97` is the number of the unit where the object is, and 0 when it is not loaded. Dumah can be in
+another unit than his own ([dumah.md](dumah.md) §2).
+
 ## What scripts ask about Raziel
 
 | Question | Answer | Class |

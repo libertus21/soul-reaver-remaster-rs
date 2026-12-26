@@ -1630,13 +1630,25 @@ impl ActorAnimations {
         self.unresolved.clear();
     }
 
+    /// Take out the animation of an actor that goes to another unit, as it plays.
+    pub fn take(&mut self, id: LiveId) -> Option<ActorAnimation> {
+        let index = self.resolved.iter().position(|actor| actor.id == id)?;
+        Some(self.resolved.swap_remove(index))
+    }
+
+    /// Go on with it here, where the actor has another id.
+    pub fn put(&mut self, id: LiveId, actor: ActorAnimation) {
+        self.resolved.push(ActorAnimation { id, ..actor });
+    }
+
     /// Move the player's animation, as it plays, to the set of another unit,
     /// where he has another id.
     pub fn move_player(&mut self, from: Option<LiveId>, to: &mut Self, id: Option<LiveId>) {
-        let Some((index, id)) = self.resolved.iter().position(|actor| Some(actor.id) == from).zip(id) else {
-            return;
-        };
-        to.resolved.push(ActorAnimation { id, ..self.resolved.swap_remove(index) });
+        if let Some((from, id)) = from.zip(id)
+            && let Some(actor) = self.take(from)
+        {
+            to.put(id, actor);
+        }
     }
 
     /// Go on with the actors of `before` that are still in this set, so their

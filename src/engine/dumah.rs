@@ -138,7 +138,7 @@ pub struct Dumah {
     /// Raziel is in the spectral realm, and whether the change is over.
     spectral: bool,
     settled: bool,
-    /// He is of the same unit.
+    /// He is in the same unit.
     beside: bool,
     /// The place of his ghost or of his body that he has to go to.
     moves: bool,
@@ -206,6 +206,19 @@ impl Dumah {
     fn nearest(&self, from: [i32; 3]) -> Option<u16> {
         let ways = self.marks.iter().filter(|(_, mark)| mark & OTHER_MARK == 0);
         ways.min_by_key(|(at, _)| flat(from, *at)).map(|(_, mark)| *mark)
+    }
+
+    /// Another unit has other marks.
+    pub(super) fn travels(&mut self, shift: [i32; 3], position: [i32; 3], marks: &[([i32; 3], u16)]) {
+        self.middle = [0, 1, 2].map(|axis| self.middle[axis] + shift[axis]);
+        self.expected = [0, 1].map(|axis| self.expected[axis] + shift[axis]);
+        self.marks = marks.to_vec();
+        self.goal = self.nearest(position);
+    }
+
+    /// Bound to his throne, his ghost stays in its unit. Free he goes anywhere.
+    fn may_go(&self) -> bool {
+        self.beside || self.freed
     }
 
     fn lets_go(&mut self) {
@@ -399,7 +412,7 @@ impl MonsterBrain {
     fn returns(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
         let run_turn = self.turn_rates()[1];
         let Some(boss) = &mut self.dumah else { return };
-        if enemy.is_some() && boss.beside && far(position, prey.position) < boss.traits.notices {
+        if enemy.is_some() && boss.may_go() && far(position, prey.position) < boss.traits.notices {
             return self.switch(RUNNING);
         }
         let mut goal = boss.goal.and_then(|goal| Some((goal, boss.mark(goal)?)));
@@ -462,8 +475,7 @@ impl MonsterBrain {
             (boss.walking, boss.stamp) = (false, Some(Stamp::Roars));
             return self.dumah_plays(ROARS, false);
         }
-        if !boss.beside {
-            // The way from one unit into the next is not modelled.
+        if !boss.may_go() {
             boss.walking = false;
             self.rests_now();
             return self.switch(RETURNING);
@@ -613,7 +625,7 @@ impl MonsterBrain {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::engine::collision::CollisionMesh;
     use crate::engine::monster::{Footing, MonsterSetup};
@@ -627,6 +639,14 @@ mod tests {
 
     fn traits() -> Traits {
         Traits { notices: 3100, stamps: [2500, 3900], stamps_again: 240, waits: 30, lands: 2, stamp_holds: 90, blow_holds: 90, patience: 20, circle_turn: 96, squeeze: 0x2000, drains_within: 6400, drains: 0x2EE00, ghost_mark: 9, clips: [7, 8, 9, 10, 4, 1, 2, 3, 11] }
+    }
+
+    /// Him off his throne.
+    pub(crate) fn free_dumah() -> MonsterBrain {
+        let mut brain = dumah();
+        brain.dumah.as_mut().expect("he is").binds = Binds::Not;
+        brain.dumah.as_mut().expect("he is").freed = true;
+        brain
     }
 
     fn dumah() -> MonsterBrain {

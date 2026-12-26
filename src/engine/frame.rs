@@ -242,7 +242,7 @@ const CLIP_UNITS: u64 = 50;
 
 /// The floors of the units around that are this near are looked at: farther than he
 /// comes before they are told again.
-const FLOOR_REACH: i32 = 512;
+pub const FLOOR_REACH: i32 = 512;
 
 /// The stick this far off his facing turns him on the spot first.
 const TURN_ON_THE_SPOT: i64 = 0x200;
@@ -648,11 +648,12 @@ fn step_ahead(at: [i32; 3], angle: i64, distance: i64) -> [i32; 2] {
     [at[HORIZONTAL_A] + part(radians.cos()), at[HORIZONTAL_B] + part(radians.sin())]
 }
 
-fn monster_step(walls: &CollisionMesh, from: [i32; 3], step: [i32; 2], player: [i32; 3], body: Body) -> [i32; 3] {
+fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], step: [i32; 2], player: [i32; 3], body: Body) -> [i32; 3] {
     let mut delta = [0; 3];
     delta[HORIZONTAL_A] = step[0];
     delta[HORIZONTAL_B] = step[1];
-    let mut to = walls.sweep(from, delta, body);
+    let joined = beyond.filter(|beyond| beyond.has_walls()).map(|beyond| walls.joined_near(from, beyond::WALL_REACH, beyond));
+    let mut to = joined.as_ref().unwrap_or(walls).sweep(from, delta, body);
     let gap = |point: [i32; 3]| {
         let part = |axis: usize| i64::from(point[axis]) - i64::from(player[axis]);
         crate::engine::player_health::approx_distance(part(HORIZONTAL_A), part(HORIZONTAL_B))
@@ -662,7 +663,8 @@ fn monster_step(walls: &CollisionMesh, from: [i32; 3], step: [i32; 2], player: [
     }
     if walls.has_ground() {
         let top = to[UP].saturating_add(MONSTER_STEP_HEIGHT);
-        match walls.ground_height(to[HORIZONTAL_A], to[HORIZONTAL_B], top) {
+        let ground = |mesh: &CollisionMesh| mesh.ground_height(to[HORIZONTAL_A], to[HORIZONTAL_B], top);
+        match ground(walls).or_else(|| beyond.and_then(&ground)) {
             Some(ground) if ground >= from[UP].saturating_sub(MONSTER_STEP_HEIGHT) => to[UP] = ground,
             _ => return from,
         }
@@ -809,6 +811,9 @@ pub struct FrameState {
     player_rests: Option<([i32; 3], [f32; 3])>,
     /// The floors of the units around that are near him.
     floor_beyond: CollisionMesh,
+    /// The terrain of the units around this one, by the monster that goes from one
+    /// to another.
+    roamer_ground: CollisionMesh,
     switches_beyond: Vec<beyond::FoundSwitch>,
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
     /// The walls there that are near him, in the coordinates of his unit.
@@ -1036,6 +1041,7 @@ impl FrameState {
             movers: BTreeMap::new(),
             solids: BTreeMap::new(),
             floor_beyond: CollisionMesh::default(),
+            roamer_ground: CollisionMesh::default(),
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
             walls_beyond: CollisionMesh::default(),
@@ -2864,6 +2870,7 @@ impl FrameState {
         if !self.frozen {
             self.strike_monsters();
         }
+        self.passing.clear();
         // Held by a scene, they only do what it asks.
         let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || (brain.duty() || brain.obeys()) && !self.cast.away(id) || brain.is_crushed();
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
@@ -2935,14 +2942,19 @@ impl FrameState {
             if act.step != [0; 2] {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
-                let mut to = monster_step(walls, object.position, act.step, prey.position, body);
+                let mut to = monster_step(walls, brain.is_free().then_some(&self.roamer_ground), object.position, act.step, prey.position, body);
                 if bars.is_some() && !ghost && lair::blocked(&gates, object.position, to, body) {
                     to = object.position;
                 }
                 // It does not walk onto ground that hurts it, unless something
                 // makes it.
                 let led = brain.duty() || brain.state() == crate::engine::monster_hurt::REELING;
-                if led || !ground_exposures(self.world.monster_walls(), sun, to, ON_FEET).any(|what| brain.fears(what) != 0) {
+                let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+                if brain.is_free()
+                    && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, pelvis)
+                {
+                    self.passing.push(passing);
+                } else if led || !ground_exposures(self.world.monster_walls(), sun, to, ON_FEET).any(|what| brain.fears(what) != 0) {
                     object.position = to;
                 }
             }
@@ -3467,7 +3479,7 @@ impl FrameState {
         }
         let end = step_ahead(at, facing + 0x800, means.apart());
         let body = self.player_body;
-        let end = monster_step(&self.world.collision, feet, [end[0] - feet[0], end[1] - feet[1]], at, body);
+        let end = monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], at, body);
         self.player_facing = Some(facing);
         self.player_crouching = false;
         self.climb_plays += 1;
@@ -3629,7 +3641,7 @@ impl FrameState {
     fn tick_missiles(&mut self) {
         self.wrecks.iter_mut().for_each(|wreck| wreck.age += 1);
         self.wrecks.retain(Wreck::lasts);
-        self.passing.clear();
+        self.passing.retain(|passing| passing.monster().is_some());
         if self.frozen {
             return;
         }
@@ -8055,7 +8067,7 @@ pub(crate) mod tests {
         run(&mut frame, 48, 100);
         assert_eq!(block_at(&frame, id), [0, 500 + 2 * SQUARE - 5000, 100]);
         assert_eq!(frame.player_position(), Some([0, 500 + 2 * SQUARE - HOLD_AT - 5000, 100]));
-        let home = super::strays::Home { unit: "one".into(), slot: 4, number: None, shift };
+        let home = super::strays::Home { unit: "one".into(), slot: 4, number: None, shift, seat: None };
         assert_eq!(frame.strays().collect::<Vec<_>>(), [(id, &home)]);
         let kept = frame.strays_things().map(|(home, thing)| (home.slot, thing.at)).collect::<Vec<_>>();
         assert_eq!(kept, [(4, [0, 500 + 2 * SQUARE, 0])], "a saved game has it by its own unit");
@@ -9464,6 +9476,35 @@ pub(crate) mod tests {
         let gait = |clip: usize, blend: u8| crate::player_moves::Gait { clips: [clip; 3], blend, looping: false, motion: motion.clone() };
         let hand = [[0x1000, 0, 0, 0], [0, 0, -0x1000, -200], [0, 0x1000, 0, 300]];
         crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, reach: [[-0x200, 0x200], [-0x300, 0x300]], hand }
+    }
+
+    /// A unit with Dumah as its record 9, free, `at` a place.
+    pub(crate) fn with_dumah(world: World, at: [i32; 3]) -> FrameState {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        let object = frame.live.get(frame.player.expect("player")).expect("live").clone();
+        let mut frame = FrameState::without_player(world);
+        let id = frame.live.spawn(crate::engine::live::LiveObject { name: "roninbss".into(), position: at, slot: None, ..object });
+        frame.monsters.insert(id, crate::engine::dumah::tests::free_dumah());
+        frame.cast.join(Some(9), id, Default::default());
+        frame
+    }
+
+    impl FrameState {
+        /// Send the monster that may go to another unit `to` a place. Whether
+        /// that is through a doorway.
+        pub(crate) fn push_out(&mut self, to: [i32; 3]) -> bool {
+            let (&id, _) = self.monsters.iter().find(|(_, brain)| brain.is_free()).expect("it is here");
+            let from = self.live.get(id).expect("live").position;
+            let out = Self::walks_out(&self.world.doorways, id, from, to, 100);
+            self.passing.extend(out);
+            !self.passing.is_empty()
+        }
+
+        pub(crate) fn end_of(&mut self, id: LiveId) {
+            self.cast.lose_one(id);
+            self.live.despawn(id).expect("live");
+        }
     }
 
     pub(crate) fn throw_at(quads: &[(i32, i32, i32, i32, i32)], set: impl FnOnce(&mut crate::engine::monster::MonsterBrain)) -> (FrameState, LiveId, LiveId) {

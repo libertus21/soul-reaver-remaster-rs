@@ -316,6 +316,9 @@ pub struct EventRuntime {
     ground: Option<i16>,
     /// The placed objects that were there, and whether they still are.
     met: HashMap<u32, bool>,
+    /// The monsters of other units that are in this one now. They are among
+    /// `placed` too.
+    guests: HashSet<u32>,
     /// The monsters that are here: whether each is dead, and whether it dies.
     fates: HashMap<u32, (bool, bool)>,
     /// What Melchiah shows them, now and after a gate is let go.
@@ -602,7 +605,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -620,6 +623,22 @@ impl EventRuntime {
         self.fired.push(id);
     }
 
+    /// Know the monsters of other units that are here by their numbers.
+    fn welcome(&mut self, frame: &FrameState) {
+        let here: HashMap<u32, (usize, String)> = frame
+            .strays()
+            .filter_map(|(who, home)| Some((home.number?, (home.seat?, frame.live().get(who).ok()?.name.clone()))))
+            .collect();
+        for id in self.guests.iter().filter(|id| !here.contains_key(id)) {
+            self.placed.remove(id);
+            self.met.remove(id);
+        }
+        self.guests = here.keys().copied().collect();
+        for (id, (slot, name)) in here {
+            self.placed.insert(id, Placed { slot, rotation: [0; 3], name, campath: None });
+        }
+    }
+
     /// Run the monitors and the armed scenes, in the order of the unit. Returns
     /// the signals newly armed this tick.
     pub fn poll(&mut self, frame: &FrameState) -> Vec<usize> {
@@ -630,6 +649,7 @@ impl EventRuntime {
         let pos = self.view.at.unwrap_or(NOWHERE);
         self.ground = frame.player_ground().or(self.ground.filter(|_| frame.player_position().is_some()));
         self.hint = frame.hint();
+        self.welcome(frame);
         for (id, placed) in &self.placed {
             if frame.cast().who(placed.slot).is_some() {
                 self.met.insert(*id, true);
@@ -1357,7 +1377,9 @@ impl EventRuntime {
                 };
                 if let Some((unit, id)) = self.elsewhere(signal_index, kind, id) {
                     let what = Val::Attr { target: Box::new(Val::Obj(kind, id)), attr: *attr, inline: inline.clone() };
-                    return self.read_abroad(unit, &what, word, player_pos);
+                    let read = self.read_abroad(unit, &what, word, player_pos);
+                    // What is not loaded is in no unit.
+                    return read.or_else(|| (kind == Kind::Instance && *attr == 0x97).then_some(Val::Num(0)));
                 }
                 match (kind, *attr, id) {
                     (Kind::Game, 0x1B, _) => Some(Val::Bits(word)),
@@ -1392,6 +1414,10 @@ impl EventRuntime {
                     (Kind::Instance, 0x13, Id::Player) => Some(Val::Flags(self.view.doing)),
                     (Kind::Instance, 0x2B, Id::Player) => Some(Val::Group(self.ground)),
                     (Kind::Instance, 0x97, Id::Player) => self.view.unit.map(|unit| Val::Num(unit.into())),
+                    (Kind::Instance, 0x97, Id::Desc(_) | Id::Object(_)) => {
+                        let there = self.met.get(&self.object_id(signal_index, id)?) == Some(&true);
+                        Some(Val::Num(self.unit.filter(|_| there).map_or(0, i32::from)))
+                    }
                     (Kind::Instance, 0x9F, Id::Player) => Some(Val::Num(i32::from(self.view.full))),
                     // It was there, and it is no more: dead, broken or eaten.
                     (Kind::Instance, 0x92, Id::Desc(_) | Id::Object(_)) => {
@@ -2095,6 +2121,7 @@ pub(crate) mod tests {
             view: PlayerView::default(),
             ground: None,
             met: HashMap::new(),
+            guests: HashSet::new(),
             fates: HashMap::new(), tells: HashMap::new(),
             weak: HashSet::new(),
             found: Vec::new(),
