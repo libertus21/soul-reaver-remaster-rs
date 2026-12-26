@@ -14,6 +14,8 @@ const RING: u8 = 18;
 /// Their tables, by number, and how long an entry is.
 const BOLTS: (usize, usize) = (3, 0x28);
 const RINGS: (usize, usize) = (4, 0x30);
+const TRAILS: (usize, usize) = (1, 0x14);
+const GLOWS: (usize, usize) = (2, 0x18);
 const FLASHES: (usize, usize) = (5, 0x0C);
 /// The life of a ring that does not end with its size.
 const STAYS: i32 = -99;
@@ -44,6 +46,19 @@ pub fn record(common: &[u8], (table, size): (usize, usize), entry: u8) -> Option
 
 pub fn colour(record: &[u8], at: usize) -> [u8; 3] {
     [record[at], record[at + 1], record[at + 2]]
+}
+
+/// Whether an effect of the tables is on what its object carries, and not on itself.
+pub fn on_carried(common: &[u8], [kind, entry, ..]: [u8; 4]) -> bool {
+    let (table, at) = match kind {
+        5 => ((0, 0x30), 0x1F),
+        6 => (TRAILS, 5),
+        7 => (GLOWS, 5),
+        BOLT => (BOLTS, 1),
+        ASKED_RING | RING => (RINGS, 1),
+        _ => return false,
+    };
+    record(common, table, entry).is_some_and(|record| record[at] != 0)
 }
 
 fn named(asked: u8, record: u8) -> usize {
@@ -79,10 +94,6 @@ pub fn ring(common: &[u8], [kind, entry, bone, follows]: [u8; 4], asked: bool) -
         return None;
     }
     let record = record(common, RINGS, entry)?;
-    // One that goes with another object.
-    if record[1] != 0 {
-        return None;
-    }
     let half = |at| half(record, at).unwrap_or_default();
     let real = |at| half(at) as f32;
     let fixed = |at| word(record, at).unwrap_or_default() as u32 as i32 as f32;
@@ -205,6 +216,8 @@ pub struct Bolt {
     jitter: i32,
     /// The wide light and the narrow one: half of their width and their colour.
     lights: [(f32, [u8; 3]); 2],
+    /// Red and blue change places with the Soul Reaver of fire.
+    fiery: bool,
     pub lasts: Option<i32>,
 }
 
@@ -212,8 +225,8 @@ pub fn bolt(common: &[u8], [kind, entry, from, to]: [u8; 4]) -> Option<Bolt> {
     let record = record(common, BOLTS, entry).filter(|_| kind == BOLT)?;
     let half = |at| half(record, at).unwrap_or_default();
     let real = |at| half(at) as f32;
-    // One that goes with another object, without life or without a line.
-    if record[1] != 0 || half(0x02) == 0 || record[0x17] == 0 {
+    // One without life or without a line.
+    if half(0x02) == 0 || record[0x17] == 0 {
         return None;
     }
     Some(Bolt {
@@ -225,11 +238,20 @@ pub fn bolt(common: &[u8], [kind, entry, from, to]: [u8; 4]) -> Option<Bolt> {
         sway: real(0x1C),
         jitter: half(0x1E),
         lights: [(real(0x18), colour(record, 0x24)), (real(0x1A), colour(record, 0x20))],
+        fiery: record[0] == 1,
         lasts: (half(0x02) > 0).then_some(half(0x02)),
     })
 }
 
 impl Bolt {
+    /// The same when the Soul Reaver is that of fire.
+    pub fn in_fire(mut self) -> Self {
+        if self.fiery {
+            self.lights.iter_mut().for_each(|(_, colour)| colour.swap(0, 2));
+        }
+        self
+    }
+
     /// The same between two places of its own: the first two it is given.
     pub fn joining(self) -> Self {
         Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, ..self }
@@ -238,13 +260,13 @@ impl Bolt {
     /// The band between one that drinks a life and its victim, in a slow wave.
     pub fn drain() -> Self {
         let light = (96.0, [0x60, 0x60, 0xD0]);
-        Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, steps: 24, phase: 0, turns: 0x50, sway: 80.0, jitter: 1, lights: [(0.0, [0; 3]), light], lasts: None }
+        Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, steps: 24, phase: 0, turns: 0x50, sway: 80.0, jitter: 1, lights: [(0.0, [0; 3]), light], fiery: false, lasts: None }
     }
 
     /// One that winds along a bone from where it is, with these lights.
     pub fn winding(bone: usize, length: f32, steps: usize, phase: i32, lights: [(f32, [u8; 3]); 2]) -> Self {
         let ends = [(bone, [0.0; 3]), (bone, [0.0, 0.0, length])];
-        Self { ends, winds: Some(bone), steps, phase, turns: 0, sway: crate::engine::reaver::SWAY, jitter: 0, lights, lasts: None }
+        Self { ends, winds: Some(bone), steps, phase, turns: 0, sway: crate::engine::reaver::SWAY, jitter: 0, lights, fiery: false, lasts: None }
     }
 
     /// Its light after `age` frames, `way` from what `chance` made of it in the
@@ -420,6 +442,21 @@ mod tests {
         let path = winds.path(&bones(), 1, 5).unwrap();
         assert!((path[4][2] - 130.0).abs() < 8.0 && path[2][0].hypot(path[2][1]) > 40.0, "{path:?}");
         assert_eq!(bolt(&common(BOLTS, &[(0x16, 0x04FF)]), [BOLT, 1, 0, 0]), None, "no life");
+    }
+
+    #[test]
+    fn a_bolt_on_what_he_carries_changes_with_its_fire() {
+        let entry = [(0x02, 3), (0x16, 0x04FF), (0x18, 8), (0x24, 2)];
+        let bolt = |first: i16| {
+            let data = common(BOLTS, &[&entry[..], &[(0x00, first)]].concat());
+            let effect = [BOLT, 1, 2, 8];
+            (on_carried(&data, effect), bolt(&data, effect).unwrap().in_fire().lights[0].1)
+        };
+        assert_eq!(bolt(0), (false, [2, 0, 0]));
+        assert_eq!(bolt(0x0100), (true, [2, 0, 0]), "always of its colour");
+        assert_eq!(bolt(0x0101), (true, [0, 0, 2]));
+        assert!(on_carried(&common(GLOWS, &[(0x04, 0x0100)]), [7, 1, 0, 0]));
+        assert!(!on_carried(&common(GLOWS, &[(0x04, 0x0100)]), [1, 1, 0, 0]), "a torch is not of a table");
     }
 
     #[test]

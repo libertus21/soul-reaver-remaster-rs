@@ -71,7 +71,7 @@ emitters, `0x30` bytes each:
 | `+0x04` | i16 | spread about the bone, on each axis |
 | `+0x06`, `+0x07` | i8 | bone, and the other end for 2 |
 | `+0x08` | i16×3 | speed a frame |
-| `+0x0E` | i8 | 1: red and blue change places in the spectral realm |
+| `+0x0E` | i8 | 1: red and blue change places in the spectral realm; 2: with the Soul Reaver of fire (§19) |
 | `+0x0F` | i8 | not 0: the speed is exact; otherwise each axis takes from −1 to 1 of it by chance |
 | `+0x10` | i8×3 | added to the speed every frame |
 | `+0x13` | i8 | 0: the sprite is of `particle`; otherwise of the object itself |
@@ -79,7 +79,7 @@ emitters, `0x30` bytes each:
 | `+0x17`, `+0x1B` | i8 | model and sprite (§3); sprite −1 is none |
 | `+0x1C` | i16 | frames the emitter works, −1 for ever |
 | `+0x1E` | u8 | frames a particle lives |
-| `+0x1F` | i8 | not 0: it hangs from the object that holds this one |
+| `+0x1F` | i8 | not 0: it is on what this object carries (§19) |
 | `+0x24` | i8 | particles a frame; −n is one every n frames on average |
 | `+0x25` | u8 | sway of the height where they start, 0 to 4 |
 | `+0x26` | i16 | taken from the scale every frame |
@@ -135,7 +135,7 @@ Table 2, `0x18` bytes each:
 | `+0x01`, `+0x02` | u8 | bone and second bone, when the effect names none |
 | `+0x03` | i8 | 0 or 1: about one bone; 2: from one bone to the other; more: along that many bones from the first |
 | `+0x04` | u8 | its first colour in table 6 |
-| `+0x05` | i8 | not 0: it hangs from the object that holds this one |
+| `+0x05` | i8 | not 0: it is on what this object carries (§19) |
 | `+0x06` | i8 | how many colours |
 | `+0x08` | u32 | frames that all its colours but one take |
 | `+0x0C`, `+0x0E` | i16 | half of its width and of its height; only the first counts along bones |
@@ -163,7 +163,7 @@ Table 4, `0x30` bytes each:
 
 | Offset | Type | Meaning |
 |---|---|---|
-| `+0x01` | i8 | not 0: it hangs from the object that holds this one |
+| `+0x01` | i8 | not 0: it is on what this object carries (§19) |
 | `+0x02` | i16 | frames it lasts; −1 until its size reaches the end, −99 for ever |
 | `+0x04` | i16×3 | offset from the bone, only when it follows none |
 | `+0x0A` | i16 | bone it follows, −1 none |
@@ -196,8 +196,8 @@ Table 3, `0x28` bytes each:
 
 | Offset | Type | Meaning |
 |---|---|---|
-| `+0x00` | i8 | 1: red and blue may change places (36 to 38 only) |
-| `+0x01` | i8 | not 0: it hangs from the object that holds this one |
+| `+0x00` | i8 | 1: red and blue change places with the Soul Reaver of fire (36 to 38 only, §19) |
+| `+0x01` | i8 | not 0: it is on what this object carries (§19) |
 | `+0x02` | i16 | frames it lasts |
 | `+0x04`, `+0x06` | i16 | phase of its wave, and what each frame adds |
 | `+0x08`, `+0x10` | i16×3 | offsets of its ends, turned as their bones |
@@ -233,7 +233,7 @@ Table 1, 16 entries of `0x14` bytes:
 | `+0x01` | i8 | 1: it works from the start |
 | `+0x02`, `+0x03` | i8 | bones; the second has to be the higher number |
 | `+0x04` | i8 | 1: along all the bones from one to the other. Only 2 and 7 have it, with bones that follow each other, where it is the same |
-| `+0x05` | i8 | not 0: it hangs from the object that holds this one |
+| `+0x05` | i8 | not 0: it is on what this object carries (§19) |
 | `+0x06` | i16 | frames it is made for, −1 for ever |
 | `+0x08` | i16 | frames that each piece stays |
 | `+0x0A` | i16 | how much of its light is gone from the start, of `0x1000` |
@@ -473,6 +473,26 @@ the change, are gone in the second and come back in the last, each to its number
 - **Rings** (§6) have `1 - n / 4096` during a change of realm, and all their light after it.
 - Bolts, flashes, trails and cones do not change.
 
+## 19. What is on the Soul Reaver (CONFIRMED)
+
+An effect with the mark "on what this object carries" takes its bones from the first of the objects linked to the
+one that starts it, which is the last one that was linked. If it carries nothing, there is no effect. Earlier notes had it the wrong way
+round, as the one that holds it.
+
+No ring and no trail has the mark. These do, and by their bones all are for the Soul Reaver (`sreavr`, bones 0 to 8):
+
+| Entries | Started by |
+|---|---|
+| emitters 223 to 225, bolts 36 to 38 | clip 212 of Raziel, the one that finishes a monster with it |
+| emitters 228, 229 and 231, glow 16, bolts 41 and 42 | the clips `PRTHSTR.SRA`, a host of scenes that no level places |
+| emitter 230, bolt 39 | nobody |
+
+In clip 212, by its keys: at 2 streaks come from far to the blade; at 12 sparks fall from its end; at 13 and 16 three bolts go
+along it, for 5, 20 and 20 frames; at 28 a cloud comes out along it.
+
+Bolts 36 to 38 and emitters 223 to 225 are blue. With the Soul Reaver of fire (kind 6) red and blue change places in both of their colours.
+`tools/py/carried_effects.py` lists all this.
+
 ## In the engine
 
 `engine::fading` has the numbers of §18, also that of a glow. `Burner::haze` takes them to the particles, and `FrameState::haze` says which one an object has now. `elsewhere` hides
@@ -513,6 +533,9 @@ burst of a weapon through the body, or the blood that runs then (`MonsterBrain::
 `engine::spells` reads the rings, the bolts and the flashes. `SceneAssets::bone_places`
 gives them how the bones are turned, and `scene.flash` is the light over the whole picture.
 
+What is on the Soul Reaver (§19) belongs to an id that no object has, as the bolts in the air do, and `Flames::blade_places` has its bones.
+It is drawn while he has the blade out.
+
 The events of the clips come with the poses (`ActorPose::events`), and the orders
 of the scripts as `CastOrder::Effect`. `Burning::started` keeps what they started,
 also while its unit is out of sight.
@@ -528,12 +551,14 @@ the wound put in by hand. A fight was not watched on screen.
 The change of realm was watched in a window in `chapel4`, whose vampires go while its wraiths come, and by the numbers
 in `train5` and in the fights with Dumah and Zephon.
 
+A human was finished with the Soul Reaver in a window in `cathy28`, once with the natural one and once with that of fire.
+A temporary probe put the human before him and pressed the button.
+
 ## Limits
 
 - Types 8, 10 to 12 and 19 to 21 are missing. 17
   only works for weapons.
-- Rings and bolts that hang from the object that holds this one are missing: bolts 36
-  to 39, 41 and 42. Three of Raziel's are among them.
+- The effects of `PRTHSTR.SRA` on the Soul Reaver were not seen, because no level places it.
 - A free emitter spreads its particles over the way its bone went since the last frame.
   Here they start around where the bone is now.
 - The flash of a wound jumps to the nearest point of that skin when it is more than 50 away.

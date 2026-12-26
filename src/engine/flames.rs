@@ -91,6 +91,8 @@ pub struct Emitter {
     colours: [[u8; 3]; 2],
     /// Red and blue change places in the spectral realm.
     swaps: bool,
+    /// They do with the Soul Reaver of fire.
+    fiery: bool,
     life: i32,
     /// How many frames it works, if it ever ends.
     lasts: Option<i32>,
@@ -135,8 +137,8 @@ fn entry(data: &[u8], common: &[u8], [_, index, bone, lasts]: [u8; 4], asked: bo
     let record = common.get(at..at + RECORD)?;
     let signed = |at: usize| i32::from(record[at] as i8);
     let half = |at: usize| half(record, at).unwrap_or_default();
-    // One that waits to be asked, hangs from another object or has no sprite.
-    if record[0x02] == 0 && !asked || record[0x1F] != 0 || record[0x1B] == 0xFF {
+    // One that waits to be asked or has no sprite.
+    if record[0x02] == 0 && !asked || record[0x1B] == 0xFF {
         return None;
     }
     let source = match record[0x03] {
@@ -162,6 +164,7 @@ fn entry(data: &[u8], common: &[u8], [_, index, bone, lasts]: [u8; 4], asked: bo
         gain: [0x10, 0x11, 0x12].map(signed),
         colours: [0x14, 0x18].map(|at| [record[at], record[at + 1], record[at + 2]]),
         swaps: record[0x0E] == 1,
+        fiery: record[0x0E] == 2,
         life: i32::from(record[0x1E]).max(1),
         lasts: (lasts > 0).then_some(lasts),
         count: signed(0x24),
@@ -186,6 +189,7 @@ fn torch(data: &[u8], common: &[u8], bone: u8) -> Option<[Emitter; 3]> {
             gain: [0, 0, 1],
             colours: [[0xF0, 0x40, 0], [0; 3]],
             swaps: true,
+            fiery: false,
             life: 0x10,
             lasts: None,
             count,
@@ -225,6 +229,7 @@ fn burst(look: Look, bone: usize) -> Emitter {
         gain: [0, 0, 1],
         colours: [FIRELIGHT, [0; 3]],
         swaps: false,
+        fiery: false,
         life: 4,
         lasts: None,
         count: 4,
@@ -262,6 +267,18 @@ enum Work {
 }
 
 impl Work {
+    /// The same when the Soul Reaver is that of fire.
+    fn in_fire(self) -> Self {
+        match self {
+            Work::Throws(mut emitter) if emitter.fiery => {
+                emitter.colours.iter_mut().for_each(|colour| colour.swap(0, 2));
+                Work::Throws(emitter)
+            }
+            Work::Bolts(bolt) => Work::Bolts(bolt.in_fire()),
+            work => work,
+        }
+    }
+
     /// Whether it still works after this many frames.
     fn works(&self, age: i32) -> bool {
         let lasts = match self {
@@ -279,10 +296,11 @@ impl Work {
     }
 }
 
-/// What an object does from the start, out of its list of effects.
+/// What an object does from the start, out of its list of effects. It carries
+/// nothing yet.
 fn works(data: &[u8], common: &[u8]) -> Vec<Work> {
     let count = half(data, EFFECTS).unwrap_or_default().max(0) as usize;
-    (0..count).filter_map(|index| listed(data, index)).flat_map(|effect| works_of(data, common, effect, false)).collect()
+    (0..count).filter_map(|index| listed(data, index)).filter(|effect| !spells::on_carried(common, *effect)).flat_map(|effect| works_of(data, common, effect, false)).collect()
 }
 
 /// Effect `index` of an object's list.
@@ -488,6 +506,25 @@ impl Flames {
         shots.map(|(shots, bolt)| (shot_id(bolt), shots.places(bolt))).collect()
     }
 
+    /// The bones of what no unit has as an object: the bolts in the air, and the
+    /// Soul Reaver while something of a unit works on it.
+    fn loose_places(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose]) -> HashMap<LiveId, Vec<Place>> {
+        let mut places = self.shot_places(unit);
+        if self.units.get(name).is_some_and(|burning| burning.started.iter().any(|(id, ..)| *id == BLADE)) {
+            places.extend(self.blade_places(assets, unit, poses).map(|blade| (BLADE, blade)));
+        }
+        places
+    }
+
+    /// The bones of the Soul Reaver on his arm.
+    fn blade_places(&mut self, assets: &mut SceneAssets, unit: &FrameState, poses: &[ActorPose]) -> Option<Vec<Place>> {
+        let (_, player) = unit.blade().zip(unit.player())?;
+        let object = unit.live().get(player).ok().filter(|object| object.visible)?;
+        let hand = *assets.bone_places(object, poses.iter().find(|pose| pose.actor == player))?.get(reaver::BONE)?;
+        let bones = &self.arm(assets)?.blade.bones;
+        Some(bones.iter().map(|bone| Place { at: hand.point(bone.map(|side| side as f32)).map(|side| side.round() as i32), ..hand }).collect())
+    }
+
     /// Start what the clips of the bolts throw.
     fn start_shots(&mut self, assets: &SceneAssets, name: &str, unit: &FrameState) {
         let Some(shots) = &self.shots else { return };
@@ -501,7 +538,7 @@ impl Flames {
             }
         }
         for (id, effect) in begun {
-            self.start(assets, name, reaver_bolt::OBJECT, id, |_| Some(effect));
+            self.start(assets, name, unit, reaver_bolt::OBJECT, id, |_| Some(effect));
         }
     }
 
@@ -511,7 +548,7 @@ impl Flames {
             for event in pose.events.iter().filter(|event| event.kind == CLIP_EFFECT) {
                 if let (Some(&effect), Ok(object)) = (event.data.first_chunk::<4>(), unit.live().get(pose.actor)) {
                     self.shaken.push((effect, object.position));
-                    self.start(assets, name, &object.name, pose.actor, |_| Some(effect));
+                    self.start(assets, name, unit, &object.name, pose.actor, |_| Some(effect));
                 }
             }
         }
@@ -543,9 +580,9 @@ impl Flames {
         let (mut lights, mut flash) = (Vec::new(), [0.0; 3]);
         // The even tick of a frame is halfway through it.
         let (frame, way) = (tick / 2, if tick % 2 == 0 { 0.5 } else { 1.0 });
-        let mut shots = self.shot_places(unit);
+        let mut loose = self.loose_places(assets, name, unit, poses);
         let objects = unit.live().iter().filter(|(_, object)| object.visible).map(|(id, object)| (id, Some(object)));
-        for (id, object) in objects.chain(shots.keys().map(|id| (*id, None)).collect::<Vec<_>>()) {
+        for (id, object) in objects.chain(loose.keys().map(|id| (*id, None)).collect::<Vec<_>>()) {
             let works = object.filter(|_| !unit.is_spent(id)).map_or_else(|| [].into(), |object| self.known(assets, &object.name).0);
             let Some(burning) = self.units.get_mut(name) else { return };
             let age = burning.sources.get(&id).map_or(0, |(_, age)| *age);
@@ -555,7 +592,7 @@ impl Flames {
                 continue;
             }
             let pose = poses.iter().find(|pose| pose.actor == id);
-            let Some(places) = object.map_or_else(|| shots.remove(&id), |object| assets.bone_places(object, pose)) else { continue };
+            let Some(places) = object.map_or_else(|| loose.remove(&id), |object| assets.bone_places(object, pose)) else { continue };
             for (_, work, _) in &mut started {
                 if let Work::Rings(ring) = work {
                     ring.start(&places);
@@ -626,12 +663,12 @@ impl Flames {
     }
 
     fn burn(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose], frame: u64) {
-        let shots = self.shot_places(unit);
+        let loose = self.loose_places(assets, name, unit, poses);
         let burning = self.units.entry(name.to_string()).or_default();
-        burning.started.retain(|(id, ..)| unit.live().get(*id).is_ok() || shots.contains_key(id));
+        burning.started.retain(|(id, ..)| unit.live().get(*id).is_ok() || loose.contains_key(id));
         let asked: HashSet<LiveId> = burning.started.iter().map(|(id, ..)| *id).collect();
-        let shots = shots.into_iter().map(|(id, places)| Burner { id, works: [].into(), bones: places.iter().map(|place| place.at).collect(), haze: 0 });
-        let mut burners: Vec<_> = shots.collect();
+        let loose = loose.into_iter().map(|(id, places)| Burner { id, works: [].into(), bones: places.iter().map(|place| place.at).collect(), haze: 0 });
+        let mut burners: Vec<_> = loose.collect();
         for (id, object) in unit.live().iter() {
             if !object.visible {
                 continue;
@@ -846,17 +883,25 @@ impl Flames {
     /// Start effect `number` of an object's own list.
     pub fn start_listed(&mut self, assets: &SceneAssets, name: &str, unit: &FrameState, id: LiveId, number: u8) {
         if let Ok(object) = unit.live().get(id) {
-            self.start(assets, name, &object.name, id, |data| listed(data, usize::from(number)));
+            self.start(assets, name, unit, &object.name, id, |data| listed(data, usize::from(number)));
         }
     }
 
-    fn start(&mut self, assets: &SceneAssets, name: &str, model: &str, id: LiveId, effect: impl Fn(&[u8]) -> Option<[u8; 4]>) {
+    fn start(&mut self, assets: &SceneAssets, name: &str, unit: &FrameState, model: &str, id: LiveId, effect: impl Fn(&[u8]) -> Option<[u8; 4]>) {
         let (_, Some(data)) = self.known(assets, model) else { return };
         let Some(Some(common)) = &self.common else { return };
         let Some(effect) = effect(&data) else { return };
-        let works = works_of(&data, common, effect, true);
+        // Only Raziel starts effects on what he carries, and all are for the Soul Reaver.
+        let kind = unit.blade();
+        let id = match (spells::on_carried(common, effect), kind) {
+            (false, _) => id,
+            (true, Some(_)) if unit.player() == Some(id) => BLADE,
+            _ => return,
+        };
+        let fire = kind == Some(reaver::FIRE);
+        let works = works_of(&data, common, effect, true).into_iter().map(|work| if fire { work.in_fire() } else { work });
         let started = &mut self.units.entry(name.to_string()).or_default().started;
-        started.extend(works.into_iter().map(|work| (id, work, 0)));
+        started.extend(works.map(|work| (id, work, 0)));
     }
 
     /// What a flake of snow looks like, at no place.
@@ -1062,6 +1107,9 @@ fn bones_of(assets: &mut SceneAssets, unit: &FrameState, poses: &[ActorPose], id
     let object = unit.live().get(id).ok().filter(|object| object.visible)?;
     assets.bones_in_world(object, poses.iter().find(|pose| pose.actor == id))
 }
+
+/// The Soul Reaver, for what works on its bones. No object of a unit has this id.
+const BLADE: LiveId = LiveId { index: u32::MAX - 1, generation: 0 };
 
 fn shot_id(bolt: &crate::engine::force::Bolt) -> LiveId {
     LiveId { index: u32::MAX, generation: bolt.number }
@@ -1269,6 +1317,20 @@ mod tests {
         let (first, colours) = (flames.units["a"].particles[0], [[0xF0, 0x40, 0], [0; 3]]);
         let ends = [first.at, [0, 1, 2].map(|axis| first.at[axis] + first.speed[axis])].map(|[x, y, z]| [x + 5, y, z].map(|side| side as f32));
         assert_eq!((beams.len(), beams[0].shape), (flames.units["a"].particles.len(), Shape::Line { ends, colours }));
+    }
+
+    #[test]
+    fn what_is_on_the_soul_reaver_waits_for_it_and_burns_in_its_colour() {
+        let mut common = common();
+        let table = word(&common, word(&common, DATA).unwrap()).unwrap();
+        let mut carried = FIRE;
+        (carried[0x0E], carried[0x1F]) = (2, 1);
+        put(&mut common, table + RECORD, &carried);
+        let effect = [TABLE, 1, 0, 0];
+        assert!(emitters(&model(&[effect], 1), &common).is_empty(), "not on the object itself");
+        assert!(spells::on_carried(&common, effect));
+        let thrown = |fire: bool| throws(works_of(&model(&[], 1), &common, effect, true).into_iter().map(|work| if fire { work.in_fire() } else { work }).collect()).remove(0).colours[0];
+        assert_eq!((thrown(false), thrown(true)), ([0xF0, 0x40, 0], [0, 0x40, 0xF0]));
     }
 
     #[test]
