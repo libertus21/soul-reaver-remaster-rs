@@ -173,6 +173,8 @@ pub enum Shape {
     /// What a line between two points swept from one place to the next, bright
     /// along its middle and black at both points.
     Sheet { sweeps: [[[f32; 3]; 2]; 2], colours: [[u8; 3]; 2] },
+    /// Four corners, each with its colour: two and the two beside them.
+    Patch { ends: [[f32; 3]; 4], colours: [[u8; 3]; 4] },
     /// A line two units wide, with a colour at each end.
     Line { ends: [[f32; 3]; 2], colours: [[u8; 3]; 2] },
 }
@@ -214,6 +216,7 @@ impl Shape {
             Shape::Halo { at, radii, colour } => Shape::Halo { at: moved(at), radii, colour },
             Shape::Ribbon { ends, ways, halves, colours, fog } => Shape::Ribbon { ends: ends.map(moved), ways, halves, colours, fog },
             Shape::Sheet { sweeps, colours } => Shape::Sheet { sweeps: sweeps.map(|ends| ends.map(moved)), colours },
+            Shape::Patch { ends, colours } => Shape::Patch { ends: ends.map(moved), colours },
             Shape::Line { ends, colours } => Shape::Line { ends: ends.map(moved), colours },
         }
     }
@@ -270,6 +273,7 @@ impl Shape {
                 let band = |side: usize| [(0, side), (1, side), (0, side + 1), (0, side + 1), (1, side), (1, side + 1)];
                 [band(0), band(1)].into_iter().flatten().map(|(time, side)| corner(time, side)).collect()
             }
+            Shape::Patch { ends, colours } => [0, 1, 2, 2, 1, 3].map(|corner| Corner { at: ends[corner], colour: colours[corner], fog: true, twice: false }).to_vec(),
             Shape::Line { ends, colours } => {
                 let way = [0, 1, 2].map(|axis| ends[1][axis] - ends[0][axis]);
                 let [x, y] = [dot(way, right), dot(way, up)];

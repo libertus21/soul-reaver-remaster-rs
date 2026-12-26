@@ -63,6 +63,9 @@ pub struct Traits {
     pub circle_turn: i64,
     /// What it takes, in the units of an attack.
     pub squeeze: i64,
+    /// The bones of the light behind him on his circle, and the one he looks from.
+    pub light: [usize; 2],
+    pub looks_from: usize,
     /// He drains one that is this near, and how much in a frame.
     pub drains_within: i64,
     pub drains: i64,
@@ -92,6 +95,8 @@ impl Traits {
             patience: own(3)?,
             circle_turn: own(4)?,
             squeeze: own(14)? << 8,
+            light: [usize::try_from(own(11)?).ok()?, usize::try_from(own(12)?).ok()?],
+            looks_from: usize::from(*data.get(record + 0x19)?),
             drains_within: own(5)?,
             drains: own(15)? << 8,
             ghost_mark: own(13)? as u16,
@@ -460,6 +465,22 @@ impl MonsterBrain {
         }
     }
 
+    /// The light behind him while he runs around his victim, and the middle once he
+    /// has gone around it.
+    pub fn circle(&self) -> Option<([usize; 2], Option<[i32; 3]>)> {
+        let boss = self.dumah.as_ref()?;
+        match boss.binds {
+            Binds::Runs => Some((boss.traits.light, None)),
+            Binds::Squeezes => Some((boss.traits.light, Some(boss.middle))),
+            _ => None,
+        }
+    }
+
+    /// The bone to which the life goes that he drinks now.
+    pub fn drinks_with(&self) -> Option<usize> {
+        self.dumah.as_ref().filter(|boss| boss.binds == Binds::Drinks).map(|boss| boss.traits.looks_from)
+    }
+
     /// Whether he goes after his victim now, neither roaring nor stamping.
     pub(super) fn dumah_seeks(&self) -> bool {
         self.dumah.as_ref().is_some_and(|boss| boss.may_go() && boss.stamp.is_none())
@@ -653,7 +674,7 @@ pub(crate) mod tests {
     const MARKS: [([i32; 3], u16); 3] = [([0, 0, 0], 1), ([0, -3000, 0], 2), ([-500, 0, 0], 0x1009)];
 
     fn traits() -> Traits {
-        Traits { notices: 3100, stamps: [2500, 3900], stamps_again: 240, waits: 30, lands: 2, stamp_holds: 90, blow_holds: 90, patience: 20, circle_turn: 96, squeeze: 0x2000, drains_within: 6400, drains: 0x2EE00, ghost_mark: 9, clips: [7, 8, 9, 10, 4, 1, 2, 3, 11] }
+        Traits { notices: 3100, stamps: [2500, 3900], stamps_again: 240, waits: 30, lands: 2, stamp_holds: 90, blow_holds: 90, patience: 20, circle_turn: 96, squeeze: 0x2000, light: [1, 3], looks_from: 36, drains_within: 6400, drains: 0x2EE00, ghost_mark: 9, clips: [7, 8, 9, 10, 4, 1, 2, 3, 11] }
     }
 
     /// Him off his throne.
@@ -762,6 +783,7 @@ pub(crate) mod tests {
         assert!(then > first + 60);
         let drinks = acts.iter().position(|(_, act)| act.drains.is_some()).expect("he drinks");
         assert!(drinks > then);
+        assert_eq!((brain.drinks_with(), brain.circle()), (Some(36), None));
         assert!(acts[drinks..].iter().all(|(_, act)| act.drains == Some(0x2EE00)), "as long as he sees it");
         assert_eq!(brain.facing(), perception::facing_toward(position, victim) & 0xfff);
     }

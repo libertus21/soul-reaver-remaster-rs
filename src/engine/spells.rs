@@ -235,6 +235,12 @@ impl Bolt {
         Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, ..self }
     }
 
+    /// The band between one that drinks a life and its victim, in a slow wave.
+    pub fn drain() -> Self {
+        let light = (96.0, [0x60, 0x60, 0xD0]);
+        Self { ends: [(0, [0.0; 3]), (1, [0.0; 3])], winds: None, steps: 24, phase: 0, turns: 0x50, sway: 80.0, jitter: 1, lights: [(0.0, [0; 3]), light], lasts: None }
+    }
+
     /// One that winds along a bone from where it is, with these lights.
     pub fn winding(bone: usize, length: f32, steps: usize, phase: i32, lights: [(f32, [u8; 3]); 2]) -> Self {
         let ends = [(bone, [0.0; 3]), (bone, [0.0, 0.0, length])];

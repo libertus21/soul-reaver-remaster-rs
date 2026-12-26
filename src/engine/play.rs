@@ -5403,6 +5403,12 @@ impl ApplicationHandler for PlayApp {
                 let live = self.frame.live();
                 let mut scene = self.assets.build_region(live, camera, &poses, &self.rooms, &beside);
                 let (here, tick) = (&self.frame.world().level.name.to_ascii_lowercase(), self.frame.ticks());
+                let victim = self.frame.player().and_then(|id| {
+                    let object = live.get(id).ok().filter(|object| object.visible)?;
+                    self.assets.bones_in_world(object, poses.iter().find(|pose| pose.actor == id))
+                });
+                let victim = victim.unwrap_or_default();
+                self.flames.see_victim(victim.clone());
                 self.flames.follow(&mut self.assets, here, &self.frame, &poses, tick);
                 scene.sprites.extend(self.flames.sprites(here, tick, [0; 3], None));
                 scene.beams.extend(self.flames.beams(here, tick, [0; 3], None));
@@ -5415,6 +5421,7 @@ impl ApplicationHandler for PlayApp {
                     if let Some(frame) = self.region.unit(unit.name) {
                         // The lights are not told apart: they show where a visitor does.
                         let part = unit.visitors.values().next().copied().unwrap_or(unit.part);
+                        self.flames.see_victim(victim.iter().map(|at| [0, 1, 2].map(|axis| at[axis] - unit.shift[axis])).collect());
                         self.flames.follow(&mut self.assets, unit.name, frame, unit.poses, tick);
                         scene.sprites.extend(self.flames.sprites(unit.name, tick, unit.shift, part));
                         scene.beams.extend(self.flames.beams(unit.name, tick, unit.shift, part));

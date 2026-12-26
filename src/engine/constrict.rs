@@ -67,6 +67,11 @@ pub struct Circling {
 }
 
 impl Circling {
+    /// Whether he has gone once around something.
+    pub fn once(&self) -> bool {
+        self.laps.values().any(|laps| *laps != 0)
+    }
+
     /// One more place. What he has gone around twice, and the way of the second
     /// lap as [`Lap::way_around`] has it; then all begins again.
     pub fn step(&mut self, at: [i32; 3], things: impl Iterator<Item = (LiveId, [i32; 3])>) -> Vec<(LiveId, i32)> {

@@ -95,6 +95,7 @@ pub mod title_view;
 pub mod follow_camera;
 pub mod flames;
 pub mod weather;
+pub mod whirl;
 pub mod glows;
 pub mod trails;
 pub mod spells;
