@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::engine::dissolve::spark;
-use crate::engine::blood::{Bleeding, Blood, Wound, GUSH_DROPS};
+use crate::engine::blood::{self, Bleeding, Blood, Flow, Wound, GUSH_DROPS};
 use crate::engine::frame::FrameState;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::live::LiveId;
@@ -230,6 +230,21 @@ fn burst(look: Look, bone: usize) -> Emitter {
         wave: 0,
         scale: ONE,
         shrink: 0,
+    }
+}
+
+/// The blood that runs out of a body with something through it.
+fn running_blood(look: Look, bone: usize) -> Emitter {
+    Emitter {
+        size: 0xE,
+        spread: 0x14,
+        speed: [0x100; 3],
+        gain: [0, 0, -2],
+        colours: [blood::THROUGH, [0; 3]],
+        life: 10,
+        lasts: Some(blood::RUNS),
+        count: 10,
+        ..burst(look, bone)
     }
 }
 
@@ -696,16 +711,27 @@ impl Flames {
         let mut skins = std::mem::take(&mut burning.skins);
         let mut fresh = Vec::new();
         let Some(Some(common)) = self.common.clone() else { return };
-        let mut spilt = Vec::new();
+        let (mut spilt, mut running) = (Vec::new(), Vec::new());
         for wound in wounds {
             let Some(at) = bones(wound.by).and_then(|bones| bones.get(wound.bone).copied()) else { continue };
             let was = was.get(&wound.by).and_then(|bones| bones.get(wound.bone)).filter(|_| !wound.still && (1..STALE).contains(&passed));
             let way = was.map_or([0; 3], |was| [0, 1, 2].map(|axis| (at[axis] - was[axis]) / passed as i32));
+            let drops = match wound.flow {
+                Flow::Drops(drops) => drops,
+                Flow::Burst => {
+                    self.burst_out(&common, at, way, &mut spilt);
+                    continue;
+                }
+                Flow::Runs => {
+                    running.extend(look(&common, 0, 1).map(|look| (wound.by, Work::Throws(running_blood(look, wound.bone)), 0)));
+                    continue;
+                }
+            };
             fresh.extend(wound.on.map(|on| (on, at, wound.burns)));
             if wound.blood.flashes() {
                 spilt.extend(look(&common, 0, 0).map(|look| mote(look, at, [0; 3], 0x60, 8, [0xFF; 3])));
             }
-            self.spill(&common, at, way, wound.drops, wound.blood, &mut spilt);
+            self.spill(&common, at, way, drops, wound.blood, &mut spilt);
         }
         let (mut alight, mut kindled) = (HashSet::new(), Vec::new());
         for (id, bleeding) in unit.bleeding() {
@@ -782,6 +808,7 @@ impl Flames {
                 }
             }
             burning.started.extend(kindled);
+            burning.started.extend(running);
             burning.alight = alight;
         }
     }
@@ -793,6 +820,15 @@ impl Flames {
         for part in (1..=drops).rev() {
             let speed = way.map(|way| way * part / 0x80 - 4 + (self.roll() & 7) as i32);
             spilt.push(Particle { gain, ..mote(look, at, speed, size, 0x10, colour) });
+        }
+    }
+
+    /// A weapon comes out of the body: each drop goes a larger part of `way`.
+    fn burst_out(&mut self, common: &[u8], at: [i32; 3], way: [i32; 3], spilt: &mut Vec<Particle>) {
+        let Some(look) = look(common, 0, 1) else { return };
+        for part in 1..=blood::BURST_DROPS {
+            let speed = way.map(|way| way * part / 0x40 - 7 + (self.roll() & 0xF) as i32);
+            spilt.push(Particle { gain: [0, 0, -2], fades: 0xBB, ..mote(look, at, speed, 0x10, blood::BURST_LIVES, blood::THROUGH) });
         }
     }
 
@@ -1163,6 +1199,23 @@ mod tests {
         spilt.clear();
         flames.spill(&common(), [0; 3], [0; 3], 0x20, Blood::Dry, &mut spilt);
         assert!(spilt.is_empty());
+    }
+
+    #[test]
+    fn what_goes_through_draws_a_burst_and_then_it_runs() {
+        let mut flames = Flames::default();
+        let mut spilt = Vec::new();
+        flames.burst_out(&common(), [0; 3], [640, 0, 0], &mut spilt);
+        assert_eq!((spilt.len(), spilt[0].life, spilt[0].colours[0]), (63, 22, [0xFF, 0, 0x18]));
+        assert!((3..=18).contains(&spilt[0].speed[0]) && (623..=638).contains(&spilt[62].speed[0]));
+        assert!(spilt.iter().all(|drop| (-7..=8).contains(&drop.speed[2])));
+        let look = look(&common(), 0, 1).expect("a drop");
+        let (_, body) = burner(vec![running_blood(look, 1)], [1000, 0, 500]);
+        flames.advance("a", 0, 0, std::slice::from_ref(&body));
+        flames.advance("a", 1, 0, std::slice::from_ref(&body));
+        let drops = &flames.units["a"].particles;
+        assert!(drops.len() >= 10 && drops.iter().all(|drop| (drop.was[0] - 1000).abs() <= 30), "{}", drops.len());
+        assert!(!Work::Throws(running_blood(look, 1)).works(0x50));
     }
 
     #[test]

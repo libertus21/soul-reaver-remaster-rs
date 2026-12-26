@@ -139,7 +139,7 @@ placed 520 from it.
 
 **The vampire.** State 7 stops it and plays action `0x0D`. When the weapon
 goes in it plays `0x16`, and at its end it is dead (state 23) and its soul
-comes out. If the weapon never goes in, it is let go 1000 ms after the clip.
+comes out. Its blood is in `particles.md` §11. If the weapon never goes in, it is let go 1000 ms after the clip.
 
 **The body.** A dead monster with a weapon in it stays. Pulling the weapon out
 plays action `0x17`, its soul goes back and it fights again.

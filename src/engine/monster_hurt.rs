@@ -1,7 +1,7 @@
 //! What a hit does to a monster (`docs/notes/monster-combat.md` section 8):
 //! states 8, 9, 16 and 23 of [`MonsterBrain`].
 
-use crate::engine::blood::{Bleeding, Blood, Wound};
+use crate::engine::blood::{Bleeding, Blood, Flow, Wound};
 use crate::engine::dissolve::Dissolving;
 use crate::engine::glyphs;
 use crate::engine::live::LiveId;
@@ -148,6 +148,9 @@ pub struct Hurt {
     free_at: u64,
     /// Its blood flows until its clock passes this.
     gushes_until: u64,
+    /// The frame that the clip of a weapon going in had, and the blood that it draws now.
+    entering: Option<(u64, i64)>,
+    flow: Option<Flow>,
     /// What of the world is killing it, and when it falls over.
     cause: Option<Exposure>,
     falls_at: u64,
@@ -559,7 +562,38 @@ impl MonsterBrain {
     /// A wound that no other body made, as monster `id`.
     pub fn own_wound(&self, id: LiveId, drops: i32) -> Option<Wound> {
         let bone = self.setup.moves.as_ref()?.bleeds[1];
-        Some(Wound { by: id, bone, still: true, drops, blood: self.blood(), on: None, burns: false })
+        Some(Wound { by: id, bone, still: true, flow: Flow::Drops(drops), blood: self.blood(), on: None, burns: false })
+    }
+
+    /// A weapon goes in, or has.
+    pub fn run_through(&self) -> bool {
+        matches!(self.state(), SPEARED | SKEWERED)
+    }
+
+    /// The blood that a weapon or a marker in it draws in this tick, as monster `id`.
+    pub fn take_flow(&mut self, id: LiveId) -> Option<Wound> {
+        let flow = self.hurt.flow.take()?;
+        let bone = self.setup.moves.as_ref()?.pierced.0;
+        Some(Wound { by: id, bone, still: false, flow, blood: Blood::Red, on: None, burns: false })
+    }
+
+    /// While the weapon goes in, two frames of the clip draw blood.
+    fn bleed_through(&mut self) {
+        let shown = self.shown().filter(|shown| match self.state() {
+            SPEARED => true,
+            SKEWERED => Some(shown.anim) == self.action(RUN_THROUGH),
+            _ => false,
+        });
+        let clip = shown.zip(self.setup.moves.as_ref()).and_then(|(shown, moves)| Some((shown, moves.clip(shown.anim)?, moves.pierced.1)));
+        let now = self.fight.play.as_ref().zip(clip).map(|(play, (shown, clip, frames))| (shown.serial, clip.frame_at(play.time()), frames));
+        let was = std::mem::replace(&mut self.hurt.entering, now.map(|(serial, frame, _)| (serial, frame)));
+        let Some((serial, frame, [bursts, runs])) = now else { return };
+        let was = was.filter(|(before, _)| *before == serial).map_or(frame, |(_, frame)| frame);
+        if was < bursts && bursts <= frame {
+            self.hurt.flow = Some(Flow::Burst);
+        } else if was < runs && runs <= frame {
+            self.hurt.flow = Some(Flow::Runs);
+        }
     }
 
     /// The health it has lost, all that it had, and the colour that a mark takes its
@@ -806,6 +840,7 @@ impl MonsterBrain {
             }
             IMPALED => {
                 self.fight.play = None;
+                self.hurt.flow = Some(Flow::Runs);
                 if !self.play_action(self.hurt.spike_clip, false) {
                     self.stand();
                 }
@@ -839,6 +874,7 @@ impl MonsterBrain {
 
     /// One tick of the hurt states.
     pub(super) fn tick_hurt(&mut self) {
+        self.bleed_through();
         let shown = self.shown().map(|shown| shown.anim);
         let playing = self.fight.play.is_some_and(|play| !play.ended);
         match self.state() {
@@ -1186,6 +1222,28 @@ pub(crate) mod tests {
             brain.pull_out();
             assert!(run(&mut brain, &mut position, 40).contains(&2), "it wakes");
         }
+    }
+
+    #[test]
+    fn a_weapon_that_goes_in_draws_a_burst_and_then_blood_runs() {
+        let id = LiveId { index: 3, generation: 1 };
+        let mut flows = |frames, starts: fn(&mut MonsterBrain)| {
+            let (mut brain, mut position) = (drownable(0x42), [0; 3]);
+            let moves = std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+            moves.pierced = (2, frames);
+            run(&mut brain, &mut position, 1);
+            starts(&mut brain);
+            let mut flows = Vec::new();
+            for _ in 0..60 {
+                run(&mut brain, &mut position, 1);
+                flows.extend(brain.take_flow(id).map(|wound| (wound.bone, wound.flow)));
+            }
+            flows
+        };
+        assert_eq!(flows([1, 3], MonsterBrain::spear), [(2, Flow::Burst), (2, Flow::Runs)]);
+        assert_eq!(flows([1, 3], |brain| brain.skewer(0)), [(2, Flow::Burst), (2, Flow::Runs)]);
+        assert_eq!(flows([90, 99], MonsterBrain::spear), [], "its clip has no such frames");
+        assert_eq!(flows([1, 3], |brain| brain.impale(true)), [(2, Flow::Runs)], "a marker");
     }
 
     #[test]

@@ -159,6 +159,11 @@ impl MonsterClip {
         Some(Self { speed, blend, start, key_time, tail, root })
     }
 
+    /// The frame that a time is in, as the clip counts them: its tail is one.
+    pub fn frame_at(&self, time: i64) -> i64 {
+        time / self.tail.max(1)
+    }
+
     pub fn duration(&self) -> i64 {
         self.keys() as i64 * self.key_time - self.key_time + self.tail
     }
@@ -215,6 +220,9 @@ pub struct MonsterMoves {
     /// `+0x18` and `+0x22`: the bone a dead body bleeds from, and the one that
     /// wounds without a striking body are at.
     pub bleeds: [usize; 2],
+    /// `+0x25`: the bone that blood comes out of while a weapon goes through it, and
+    /// `+0x26` and `+0x27`: the frames of that clip at which it bursts out and at which it runs.
+    pub pierced: (usize, [i64; 2]),
     /// Where it burns.
     pub burns: BurningBones,
     /// How its body breaks when the Soul Reaver finishes it.
@@ -368,7 +376,8 @@ impl MonsterMoves {
         let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         let rahab = crate::engine::rahab::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         let dumah = crate::engine::dumah::Traits::read(data, record);
-        Some(Self { melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
+        let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
+        Some(Self { melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
@@ -378,7 +387,15 @@ impl MonsterMoves {
     /// The `--monster-moves` report of one model.
     pub fn lines(&self, name: &str) -> Vec<String> {
         let mut lines = vec![format!("moves {name} attacks={} clips={}", self.attacks.len(), self.clips.iter().flatten().count())];
+        let (bone, [bursts, runs]) = self.pierced;
+        lines.push(format!("  pierced bone={bone} bursts={bursts} runs={runs}"));
         for (index, variant) in self.variants.iter().enumerate() {
+            // The clips of a weapon going in, once it is in, and of a thrown one.
+            let ways = [0x0D, 0x16, 0x19].map(|number| {
+                let anim = variant.enums.get(number).and_then(|&anim| usize::try_from(anim).ok());
+                anim.and_then(|anim| Some((anim, self.clip(anim)?))).map_or("-".to_string(), |(anim, clip)| format!("{anim}:{}", clip.frame_at(clip.duration())))
+            });
+            lines.push(format!("  variant {index} pierced clips={}", ways.join(",")));
             let gait = |number: usize| {
                 let anim = variant.enums.get(number).and_then(|&anim| usize::try_from(anim).ok());
                 anim.and_then(|anim| self.clip(anim)).map_or(0, MonsterClip::ground_speed)

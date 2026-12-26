@@ -306,6 +306,17 @@ Two more things happen by themselves, only to the monsters of the first row:
 - A vampire of variant 2 has a blue spark (`28 28 FF`, sprite 2, size 24, 16 frames) come
   out of one of its bones, any of them, in every frame while it is not dead.
 
+**A weapon through the body** draws more, always in `FF 00 18`, with sprite 1, falling 2 more each frame. It comes from the
+bone `+0x25` of the monster's data (2 for all that can be run through), at two frames of its clip: that of
+action `0x0D` while Raziel pushes the weapon in, or the one of state 3 for a thrown staff. A frame is `+1` of the clip, 100
+for these: 1/30 s.
+
+| When | What |
+|---|---|
+| frame `+0x26`, 11 | a burst of 63 drops of size 16 that live 22 frames. Drop `i`, from 1, leaves with `i / 64` of how far the bone went in the last frame, and from -7 to 8 on each axis |
+| frame `+0x27`, 20 | it runs for 80 frames: 10 drops each of size 14 that live 10, within 10 of the bone, with a speed up to 16 on each axis |
+| a marker impales it | the same as at frame 20, at once |
+
 A monster that burns, or that the water killed, throws flames or steam of its own:
 `vampire-deaths.md` §3b.
 
@@ -426,7 +437,8 @@ of the attack in progress, and each new attack starts its own.
 
 `engine::blood` has the colours and the amounts. The simulation lists each wound with the
 body and the bone that struck (`FrameState::take_wounds`), and `Flames::bleed` finds where
-that bone is and how it moves from the poses that are shown.
+that bone is and how it moves from the poses that are shown. `Flow` says how it comes out: the drops of a blow, the
+burst of a weapon through the body, or the blood that runs then (`MonsterBrain::take_flow`).
 
 `engine::spells` reads the rings, the bolts and the flashes. `SceneAssets::bone_places`
 gives them how the bones are turned, and `scene.flash` is the light over the whole picture.
