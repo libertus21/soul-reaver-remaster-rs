@@ -684,6 +684,14 @@ impl Flames {
         started.extend(works.into_iter().map(|work| (id, work, 0)));
     }
 
+    /// What a flake of snow looks like, at no place.
+    pub fn flake(&mut self, assets: &SceneAssets) -> Option<Sprite> {
+        let (_, data) = self.known(assets, COMMON);
+        let look = look(&data?, 0, 1)?;
+        let light = if look.faint { 0xFF / 4 } else { 0xFF };
+        Some(Sprite { at: [0.0; 3], half: 0.0, page: look.page, uv: look.uv, colour: [light; 3], part: None })
+    }
+
     /// What an object does from the start, and its data.
     fn known(&mut self, assets: &SceneAssets, name: &str) -> (Arc<[Work]>, Option<Arc<[u8]>>) {
         if let Some(known) = self.known.get(name) {

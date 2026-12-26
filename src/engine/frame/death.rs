@@ -5,6 +5,7 @@ use super::{FrameState, UP};
 use crate::engine::doorway::Doorway;
 use crate::engine::realm::Realm;
 use crate::engine::scenes::PlayerOrder;
+use crate::engine::weather::Air;
 
 /// Where he wakes: at the place where a game begins.
 const HOME: &str = "under1";
@@ -35,6 +36,7 @@ impl FrameState {
         self.player_hold = None;
         self.realm = Realm::settled_spectral();
         self.apply_realm_geometry();
+        self.abroad.stage.air = Air::default();
         self.fade.set(FADE, -(AWAY as i32 / 2));
         self.passing_away = Some(Passing::Away(AWAY));
     }

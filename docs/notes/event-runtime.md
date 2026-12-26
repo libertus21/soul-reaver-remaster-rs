@@ -205,6 +205,8 @@ invisible wall goes.
 | `player.6E` | he dies at once: `cliff1`, when he is below its last marker ([health](player-health.md)) | CONFIRMED |
 | `block.36 = n` | the block goes a square by path 6, over an edge too: 0 to +y, 1 to +x, 2 to -y, 3 to -x. `tomb1` | CONFIRMED |
 | `monster.40 = 1`, `0` | doubles the health it has, or halves it again. The `morlock` of `boss2` | CONFIRMED |
+| `game.58 = percent`, `game.59 = percent` | how much snow and rain falls ([weather](weather.md)) | CONFIRMED |
+| `unit.70`, `unit.71` | how far and how near the fog of a unit is ([weather](weather.md)) | CONFIRMED |
 
 Read and with nothing to do here:
 
@@ -217,8 +219,6 @@ Read and with nothing to do here:
 
 Not done yet:
 
-- Weather: `game.58 = percent` and `game.59 = percent` (INFERRED: how much snow and rain
-  falls; dying sets both to 0), and `unit.70`, `unit.71`, the distances of the fog.
 - Bosses: `object.33`, `38`, `A3`, `A4`, and `5E`/`5F` that set `alukabss` on fire.
 - `player.20` with 1, 2 and 4, `player.A5` (`tower11`), `game.96` (a film by its number).
 

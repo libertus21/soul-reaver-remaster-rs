@@ -150,6 +150,11 @@ impl EventRuntime {
             value => self.resolve(&value, signal_index, word, player_pos),
         };
         let Some(value) = value else { return };
+        if let (Val::Attr { target, attr: attr @ (super::FOG_FAR | super::FOG_NEAR), .. }, Val::Num(distance)) = (what, &value)
+            && matches!(**target, Val::Obj(Kind::Ins1, _))
+        {
+            return self.abroad.stage.air.set_fog(unit, *attr == super::FOG_NEAR, *distance);
+        }
         let variable = event_variable(what);
         if let (Some((Some(event), index)), None, Val::Num(value)) = (variable, self.abroad.unit(unit), &value) {
             let vars = self.abroad.far.entry((unit, event)).or_default();
