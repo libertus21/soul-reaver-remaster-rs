@@ -18,6 +18,7 @@ use crate::engine::reaver_bolt::{self, Shots};
 use crate::engine::spells::{self, Bolt, Flash, Place, Ring};
 use crate::engine::rumble::Shock;
 use crate::engine::trails::{self, Cone, Sweep, Trail};
+use crate::engine::whirl::{drain, Whirl};
 use crate::engine::scene::{ActorPose, SceneAssets, Sprite};
 use crate::object;
 
@@ -388,6 +389,10 @@ struct Burning {
     strikers: HashMap<LiveId, Vec<[i32; 3]>>,
     /// The bodies that burned in the last frame.
     alight: HashSet<LiveId>,
+    /// The light behind who runs in circles, and how many frames each monster has
+    /// drunk Raziel's life.
+    whirl: Whirl,
+    drunk: HashMap<LiveId, i32>,
     /// The bolts in the air, and what each was doing.
     shots: HashMap<LiveId, reaver_bolt::Stage>,
     /// The light of the glows, the rings and the bolts, and of the flashes, now.
@@ -422,6 +427,8 @@ pub struct Flames {
     /// The Soul Reaver, once it is asked for.
     reaver: Option<Option<Arm>>,
     shots: Option<Shots>,
+    /// Where Raziel's bones are, in the unit that is followed next.
+    victim: Vec<[i32; 3]>,
     /// The effects that clips started, and where: some shake the pad.
     shaken: Vec<([u8; 4], [i32; 3])>,
 }
@@ -434,6 +441,12 @@ impl Flames {
             let away = [0, 1, 2].map(|axis| (at[axis] - eye[axis]) as f32);
             Shock::of(effect, away.iter().map(|side| side * side).sum::<f32>().sqrt() as i32)
         })
+    }
+
+    /// Tell where Raziel's bones are, whatever unit he is in, for the next unit that
+    /// is followed.
+    pub fn see_victim(&mut self, bones: Vec<[i32; 3]>) {
+        self.victim = bones;
     }
 
     /// Read how the bolts look, with the clips in `folder`.
@@ -545,6 +558,13 @@ impl Flames {
         }
         lights.extend(self.lights_of_kain(assets, unit, poses, frame, way));
         if let Some(burning) = self.units.get_mut(name) {
+            lights.extend(burning.whirl.shapes(way));
+            for (id, bone) in unit.drinkers() {
+                let ends = bones_of(assets, unit, poses, id).and_then(|bones| bones.get(bone).copied()).zip(self.victim.get(drain::TO).copied());
+                let Some((from, to)) = ends else { continue };
+                let age = burning.drunk.get(&id).copied().unwrap_or_default();
+                lights.extend(Bolt::drain().shapes(&[Place::level(from), Place::level(to)], age, way, [0; 2]));
+            }
             (burning.lights, burning.flash) = (lights, flash);
         }
     }
@@ -598,7 +618,31 @@ impl Flames {
         }
         let passed = frame.saturating_sub(self.units.get(name).map_or(0, |burning| burning.frame));
         self.advance(name, frame, unit.realm().vertex_weight(), &burners);
+        self.drink(assets, name, unit, poses);
         self.bleed(assets, name, unit, poses, passed);
+    }
+
+    /// One frame of the light behind who runs in circles, and of what flies to who
+    /// drinks Raziel's life.
+    fn drink(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose]) {
+        let circle = unit.circle().map(|circle| {
+            let bones = bones_of(assets, unit, poses, circle.by);
+            (circle, bones.and_then(|bones| Some([*bones.get(circle.bones[0])?, *bones.get(circle.bones[1])?])))
+        });
+        let mut sparks = Vec::new();
+        for (id, bone) in unit.drinkers() {
+            let Some(to) = bones_of(assets, unit, poses, id).and_then(|bones| bones.get(bone).copied()) else { continue };
+            let chance = self.roll();
+            let look = self.common.iter().flatten().find_map(|common| look(common, 0, 0));
+            let spark = drain::spark(&self.victim, to, chance).zip(look);
+            sparks.push((id, spark.map(|((at, speed), look)| mote(look, at, speed, drain::SIZE, drain::LIVES, drain::COLOUR))));
+        }
+        let Some(burning) = self.units.get_mut(name) else { return };
+        burning.whirl.step(circle);
+        for (id, spark) in sparks {
+            *burning.drunk.entry(id).or_default() += 1;
+            burning.particles.extend(spark);
+        }
     }
 
     /// Wounds of a unit, to show from the next frame on.
@@ -900,6 +944,12 @@ impl Flames {
             part,
         })
     }
+}
+
+/// Where the bones of an object in sight are.
+fn bones_of(assets: &mut SceneAssets, unit: &FrameState, poses: &[ActorPose], id: LiveId) -> Option<Vec<[i32; 3]>> {
+    let object = unit.live().get(id).ok().filter(|object| object.visible)?;
+    assets.bones_in_world(object, poses.iter().find(|pose| pose.actor == id))
 }
 
 fn shot_id(bolt: &crate::engine::force::Bolt) -> LiveId {

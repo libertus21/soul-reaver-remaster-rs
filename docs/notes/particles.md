@@ -309,7 +309,41 @@ Two more things happen by themselves, only to the monsters of the first row:
 A monster that burns, or that the water killed, throws flames or steam of its own:
 `vampire-deaths.md` §3b.
 
+## 12. The light of a circle (CONFIRMED)
+
+One that runs in circles leaves a band of light: Raziel between his bones 1 and 18 from the
+first lap around something (`constrict.md`), and Dumah between his 1 and 3 while he runs around
+his victim (`dumah.md`). There is one band at a time.
+
+- Every frame adds what the line between the bones swept, in two halves. The colour is
+  `40 40 E8`, whole along the middle and half of it at both bones.
+- A piece loses 76/4096 of its light in a frame and is gone after 40. The rim goes out first.
+- If the circle is broken off, what there is just fades.
+
+**Closed**, on Raziel's second lap or when Dumah has gone round, every piece begins again. Its
+older side stands in the middle of the circle, three times as tall. Its newer side is a quarter as
+tall and 896 from the middle, in the direction where the piece was. It comes nearer by 40
+and turns back by 64/4096 of a turn in a frame, so all of it winds into the middle in 23 frames.
+The colour goes from `80 80 80` back to its own, and the light goes by 102/4096 in a frame. Here
+the rim is black.
+
+## 13. The light of the drain (CONFIRMED)
+
+While a monster drinks somebody's life:
+
+- a band as those of §7 goes from the bone it looks from (`+0x19` of its data) to Raziel's bone
+  14: 24 steps, half as wide as 96, colour `60 60 D0`, a wave of 80 that moves on by 80/4096 of a
+  turn in a frame, and no jitter;
+- every frame a spark (sprite 0, `60 60 FF`, size 24, 20 frames) leaves one of Raziel's bones,
+  from the 14th on, for the same bone of the monster, and goes 1/48 of the way in a frame.
+
+Dumah does so, and the monsters that hold somebody. Those holds are not modelled yet. A victim that is
+not Raziel gives only sparks, from any bone.
+
 ## In the engine
+
+`engine::whirl` has the light of a circle and the numbers of the sparks. `FrameState::circle` and
+`FrameState::drinkers` say who makes them.
 
 `engine::flames` reads the effects and moves the particles, `scene::Sprite` is
 one in the picture, and the renderer draws them after everything else: hidden by

@@ -17,7 +17,7 @@ from monster_variants import containers
 KIND = 0x10202
 NAMES = ("notices within", "stamps from", "stamps up to", "patience on the circle", "turn on the circle",
          "drains within", "reach of the errand", "stamp frame", "stamp holds", "between stamps",
-         "blow holds", "effect", "effect", "mark of his ghost", "squeeze", "drain", "wait before a stamp")
+         "blow holds", "bone of his light", "bone of his light", "mark of his ghost", "squeeze", "drain", "wait before a stamp")
 LEVELS = ("nightb3", "nighta4")
 
 

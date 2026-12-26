@@ -22,7 +22,7 @@ The monster record points at them:
 | 7, 8 | 6, 90 | frame of the clip at which the stamp lands, and frames that it holds Raziel |
 | 9 | 240 | counts between two stamps |
 | 10 | 90 | frames that a blow holds Raziel |
-| 11, 12 | 1, 3 | of the effects of his circle |
+| 11, 12 | 1, 3 | the bones of the light behind him on his circle |
 | 13 | 9 | the mark of his ghost, with `0x1000` more |
 | 14 | 32 | damage when he squeezes, times 256 |
 | 15 | 750 | what he drains a frame, times 256 |
@@ -119,7 +119,8 @@ stamp to `frame`.
   turns toward Raziel, which can take some seconds in a room with few places.
 - He stays on his side of a doorway if the unit behind it is not loaded.
 - `.33 = 3` does nothing.
-- Not drawn: the ribbon of light of his circle, the beam of the drain, and how he fades when the
+- The light of his circle and of the drain are in `particles.md` §12 and §13.
+- Not drawn: how he fades when the
   realm changes.
 - The original does not hold Raziel in some states in the air. Which ones is UNKNOWN; here
   he is held in all.

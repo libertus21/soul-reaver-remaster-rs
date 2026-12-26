@@ -52,10 +52,12 @@ Headless, with `--abilities 20` and an input script that runs in circles: the di
 of `huba10`, `mrlock2` and `oracle5` turn both ways. Without the ability `huba10`'s
 does not.
 
+Window, `huba10`: the light follows him on the second lap and winds into the dial.
+
 ## Limits
 
-- The particles of the first lap, and the camera and the sound of the second, are
-  not done.
+- The light behind him and its end on the second lap are in `particles.md` §12. The
+  camera and the sound of the second lap are not done.
 - A lap that crosses into the next level starts over; the original moves his places
   with him.
 - The whole puzzles of these levels were not solved from start to end.

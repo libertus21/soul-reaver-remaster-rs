@@ -271,6 +271,7 @@ use crate::engine::force::{self, Bolt};
 use crate::engine::glyphs;
 use crate::engine::reaver::{self, Reaver};
 use crate::engine::weapons::Means;
+use crate::engine::whirl::{self, Circle};
 use crate::engine::touch::{Struck, Touch};
 use crate::engine::hint::Hint;
 use crate::engine::daytime::{Daytime, Phase};
@@ -899,6 +900,8 @@ pub struct FrameState {
     pub(super) took_energy: Option<u64>,
     /// His run in circles, and what he has just gone around twice.
     circling: crate::engine::constrict::Circling,
+    /// The light behind him after a lap, and the middle once there are two.
+    lap_light: Option<Option<[i32; 3]>>,
     circled: Vec<(LiveId, i32)>,
     /// The unit's event scripts.
     event_runtime: Option<EventRuntime>,
@@ -1100,6 +1103,7 @@ impl FrameState {
             energy: Energy::default(),
             took_energy: None,
             circling: Default::default(),
+            lap_light: None,
             circled: Vec::new(),
             player_use: None,
             beyond: Vec::new(),
@@ -2608,6 +2612,7 @@ impl FrameState {
             && self.puppet.is_none();
         let Some(at) = self.player_position().filter(|_| runs) else {
             self.circling = Circling::default();
+            self.lap_light = self.lap_light.filter(Option::is_some);
             return;
         };
         if !self.ticks.is_multiple_of(2) {
@@ -2615,12 +2620,30 @@ impl FrameState {
         }
         let things: Vec<_> = self.cast.circled().filter_map(|id| Some((id, self.live.get(id).ok()?.position))).collect();
         self.circled = self.circling.step(at, things.iter().copied());
+        if self.circling.once() {
+            self.lap_light = Some(None);
+        } else if self.lap_light == Some(None) {
+            self.lap_light = None;
+        }
         for (id, _) in self.circled.clone() {
             if let Some((_, place)) = things.iter().find(|(thing, _)| *thing == id) {
+                self.lap_light = Some(Some(*place));
                 let blow = Blow { from: at, damage: constrict::BLOW, push_distance: 0, push_frames: 0, fire: false };
                 self.struck(id, *place, blow);
             }
         }
+    }
+
+    /// Who runs around something with a light behind.
+    pub fn circle(&self) -> Option<Circle> {
+        let own = self.player.zip(self.lap_light).map(|(by, closed)| Circle { by, bones: whirl::OF_RAZIEL, closed });
+        let mut others = self.monsters.iter().filter_map(|(id, brain)| brain.circle().map(|(bones, closed)| Circle { by: *id, bones, closed }));
+        others.next().or(own)
+    }
+
+    /// The monsters that drink his life now, and with which bone.
+    pub fn drinkers(&self) -> impl Iterator<Item = (LiveId, usize)> + '_ {
+        self.monsters.iter().filter_map(|(id, brain)| Some((*id, brain.drinks_with()?)))
     }
 
     /// Abilities to try things with. Powers of glyphs come with energy.
@@ -8102,6 +8125,7 @@ pub(crate) mod tests {
     fn he_runs_around_a_dial_with_the_ability() {
         use crate::engine::cast::Manner;
         let around = |abilities: u32| {
+            let mut lights = Vec::new();
             let mut frame = with_block_on(0, &[(0, -5000, 5000, -5000, 5000)]).0;
             let dial = frame.live.spawn(frame.live.get(frame.player.expect("player")).expect("live").clone());
             frame.cast.enter(5, dial, 0, Manner { circled: true, ..Manner::default() });
@@ -8116,11 +8140,14 @@ pub(crate) mod tests {
                 frame.ticks = tick;
                 frame.tick_circling();
                 ways.push(frame.gone_around(dial));
+                lights.push(frame.circle().map(|circle| circle.closed));
             }
-            ways.into_iter().filter(|way| *way != 0).collect::<Vec<_>>()
+            lights.dedup();
+            (ways.into_iter().filter(|way| *way != 0).collect::<Vec<_>>(), lights)
         };
-        assert_eq!(around(crate::engine::constrict::CONSTRICT), [1, 1], "each time for one tick");
-        assert_eq!(around(0), [0; 0]);
+        let (behind, closed) = (Some(None), Some(Some([0; 3])));
+        assert_eq!(around(crate::engine::constrict::CONSTRICT), (vec![1, 1], vec![None, behind, closed, behind, closed]), "each time for one tick");
+        assert_eq!(around(0), (vec![], vec![None]));
     }
 
     #[test]
