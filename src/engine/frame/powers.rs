@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{FrameState, Paced, PlayerClip};
 use crate::engine::axis::UP;
 use crate::engine::glows::Shape;
-use crate::engine::glyphs::{self, Ring, Rite, Wave};
+use crate::engine::glyphs::{self, Ring, Rite, Touched, Wave};
 use crate::engine::input::InputButton;
 use crate::engine::monster_hurt::Spell;
 use crate::engine::perception;
@@ -129,6 +129,11 @@ impl FrameState {
         self.wave.as_ref()?.shape()
     }
 
+    /// Whom the wave lit up since the last call.
+    pub fn take_touched(&mut self) -> Vec<Touched> {
+        std::mem::take(&mut self.touched)
+    }
+
     /// The wave goes on, and does its work on what it comes to.
     pub(super) fn tick_wave(&mut self) {
         let Some(mut wave) = self.wave.take_if(|_| !self.frozen) else { return };
@@ -138,8 +143,14 @@ impl FrameState {
         let reached: Vec<_> = there.into_iter().filter(|&(id, at)| wave.reaches(id, at)).collect();
         for (id, at) in reached {
             let Some(brain) = self.monsters.get_mut(&id) else { continue };
-            match brain.enchant(wave.slot, at, wave.at) {
-                Spell::Nothing => {}
+            let spell = brain.enchant(wave.slot, at, wave.at);
+            let lit = glyphs::light_on(wave.slot).zip(brain.light_bones()).filter(|_| matches!(spell, Spell::Burns | Spell::Writhes));
+            // Without a window nobody takes them.
+            if let Some((colour, along)) = lit.filter(|_| self.touched.len() < super::MAX_SOUND_ORDERS) {
+                self.touched.push(Touched { id, along, colour });
+            }
+            match spell {
+                Spell::Nothing | Spell::Writhes => {}
                 Spell::Burns => {
                     let wound = brain.own_wound(id, super::WORLD_DROPS);
                     self.wound(wound);
@@ -228,6 +239,19 @@ mod tests {
         assert_eq!(after(FIRE, 8).2, DYING);
         assert!(![DYING, STUNNED].contains(&after(SUNLIGHT, 8).2), "the sun does nothing to a human");
         assert!(![DYING, STUNNED].contains(&after(WATER, 8).2));
+    }
+
+    #[test]
+    fn water_and_sunlight_leave_a_light_on_what_they_hurt() {
+        let light = |slot, flags| {
+            let (mut frame, id, _) = after(slot, flags);
+            let touched = frame.take_touched();
+            assert!(touched.iter().all(|touched| touched.id == id) && frame.take_touched().is_empty());
+            touched.iter().map(|touched| touched.colour).collect::<Vec<_>>()
+        };
+        assert_eq!((light(WATER, 0x42), light(SUNLIGHT, 0x42)), (vec![[0, 0, 0xFF]], vec![[0xFF; 3]]));
+        assert!([FORCE, STONE, SOUND, FIRE].iter().all(|&slot| light(slot, 0x42).is_empty()), "fire has that of any fire");
+        assert!(light(WATER, 8).is_empty() && light(SUNLIGHT, 8).is_empty(), "a human feels neither");
     }
 
     #[test]

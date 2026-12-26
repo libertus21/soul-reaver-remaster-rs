@@ -111,6 +111,8 @@ pub enum Spell {
     Nothing,
     /// It bleeds light: it dies burning.
     Burns,
+    /// It writhes and gets up again.
+    Writhes,
     /// It flies off.
     Thrown,
 }
@@ -429,7 +431,10 @@ impl MonsterBrain {
                 self.daze(DEAFENED, false);
             }
             // It only writhes, as a vampire in water, and gets up again.
-            glyphs::WATER if self.fears(Exposure::Water) != 0 && !self.mortal() => self.daze(AGONY, true),
+            glyphs::WATER if self.fears(Exposure::Water) != 0 && !self.mortal() => {
+                self.daze(AGONY, true);
+                return Spell::Writhes;
+            }
             glyphs::FIRE if self.fears(Exposure::Fire) != 0 => {
                 self.killed_by(Exposure::Fire);
                 return Spell::Burns;
@@ -444,6 +449,11 @@ impl MonsterBrain {
             _ => {}
         }
         Spell::Nothing
+    }
+
+    /// The bones that the light of its burning body goes along.
+    pub fn light_bones(&self) -> Option<[[usize; 2]; 5]> {
+        self.setup.moves.as_ref().map(|moves| moves.burns.glows)
     }
 
     fn daze(&mut self, clip: usize, looping: bool) {

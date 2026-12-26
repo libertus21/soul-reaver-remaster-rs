@@ -108,6 +108,12 @@ impl Glow {
         }
     }
 
+    /// The light that a wave leaves along two bones: 70 frames, of which 10 to come
+    /// and 20 to go.
+    pub fn touching(ends: [usize; 2], half: i32, colour: [u8; 3]) -> Self {
+        Self { colours: vec![colour], lasts: Some(70), fades: [10 * FRAME, 20 * FRAME], ..Self::along(ends, half) }
+    }
+
     /// The glow that a creature of the spectral realm has about one bone.
     pub fn about(bone: usize, half: [i32; 2]) -> Self {
         Self { bone, count: 1, half, ..Self::along([0; 2], 0) }
@@ -351,6 +357,13 @@ mod tests {
         let fixed = |effect| glow(&[], effect, false).map(|glow| (glow.bone, glow.count, glow.half, glow.colours[0])).unwrap();
         assert_eq!((fixed([TALL, 6, 4, 0]), fixed([ROUND, 6, 3, 0])), ((6, 1, [50, 100], [228, 147, 0]), (6, 3, [65; 2], UNNAMED)));
         assert_eq!(glow(&common(1, 1), [5, 1, 0, 0], true), None);
+    }
+
+    #[test]
+    fn the_light_of_a_wave_comes_stays_and_goes() {
+        let glow = Glow::touching([2, 0], 0x80, [0, 0, 200]);
+        assert_eq!((glow.bone, glow.skip, glow.lasts), (0, 2, Some(70)));
+        assert_eq!([0, 5, 10, 50, 60, 70].map(|frame| glow.strength(frame * FRAME)), [0, 2048, ONE, ONE, 2048, 0]);
     }
 
     #[test]
