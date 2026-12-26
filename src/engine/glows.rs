@@ -127,8 +127,10 @@ impl Glow {
     }
 
     /// What it looks like after `time` milliseconds, with the bones of its object.
-    pub fn shapes(&self, bones: &[[i32; 3]], time: i32) -> Vec<Shape> {
-        let colour = self.colour(time).map(|part| (i32::from(part) * self.strength(time) / ONE) as u8);
+    /// `light` is how much of it there is, of 4096, when its object is transparent.
+    pub fn shapes(&self, bones: &[[i32; 3]], time: i32, light: Option<i32>) -> Vec<Shape> {
+        let light = light.unwrap_or_else(|| self.strength(time));
+        let colour = self.colour(time).map(|part| (i32::from(part) * light / ONE) as u8);
         let place = |bone: usize| bones.get(bone).map(|at| at.map(|side| side as f32));
         if self.count == 1 {
             let turn = -std::f32::consts::PI * time as f32 / 1000.0;
@@ -217,6 +219,14 @@ fn oval(middle: [f32; 3], colour: [u8; 3], fog: bool, rim: impl Fn(f32) -> [f32;
 }
 
 impl Shape {
+    /// The same ring with this much of its light, of 4096.
+    pub fn dimmed(self, light: i32) -> Self {
+        match self {
+            Shape::Ring { at, turn, radii, heights, colour } => Shape::Ring { at, turn, radii, heights, colour: colour.map(|part| (i32::from(part) * light / ONE) as u8) },
+            other => other,
+        }
+    }
+
     pub fn moved(self, shift: [i32; 3]) -> Self {
         let moved = |at: [f32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis] as f32);
         match self {
@@ -317,7 +327,7 @@ mod tests {
     fn the_light_of_a_fire_stays_until_it_is_put_out_and_then_fades() {
         let mut fire = Glow::along([9, 4], 160);
         let bones = [[0; 3]; 10];
-        let colour = |fire: &Glow, frame: i32| match fire.shapes(&bones, frame * FRAME)[..] {
+        let colour = |fire: &Glow, frame: i32| match fire.shapes(&bones, frame * FRAME, None)[..] {
             [Shape::Long { half: 160.0, colour, .. }] => colour,
             ref other => panic!("{other:?}"),
         };
@@ -350,10 +360,10 @@ mod tests {
         // From the last colour to the first, and on.
         assert_eq!([0, 165, 330, 495, 990].map(|time| one.colour(time)), [[0, 0, 40], [100, 0, 20], [200, 0, 0], [100, 50, 0], [0, 0, 40]]);
         let bones = [[10, 20, 30]; 8];
-        let shapes = one.shapes(&bones, 100);
+        let shapes = one.shapes(&bones, 100, None);
         assert!(matches!(shapes[..], [Shape::Oval { at: [10.0, 20.0, 30.0], half: [100.0, 50.0], .. }]));
-        assert!(one.shapes(&bones[..7], 100).is_empty());
-        assert_eq!(glow(&common(5, 1), [GLOW, 1, 2, 4], false).unwrap().shapes(&bones, 100).len(), 3);
+        assert!(one.shapes(&bones[..7], 100, None).is_empty());
+        assert_eq!(glow(&common(5, 1), [GLOW, 1, 2, 4], false).unwrap().shapes(&bones, 100, None).len(), 3);
     }
 
     #[test]

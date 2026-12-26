@@ -82,6 +82,16 @@ pub fn unseen(realm: &Realm) -> bool {
     i32::from(realm.morph_time()) >= THIRD
 }
 
+/// How much light the glow of a body as transparent as this has, of 4096. `None` is
+/// as much as it has by itself. While the realm is settled the original takes the
+/// transparency itself for it, so the glow of a body that is going grows.
+pub fn glow(haze: i32, realm: &Realm) -> Option<i32> {
+    match realm.settled() {
+        None => Some(ALL - haze),
+        Some(_) => (haze != 0).then_some(haze),
+    }
+}
+
 /// How a leg of Zephon shows itself in the spectral realm.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Peek {
@@ -150,6 +160,14 @@ mod tests {
         assert_eq!([false, true].map(|spectral| one_realm(0, spectral, &back)), [ALL * 3 / 4, ALL / 4]);
         assert_eq!(one_realm(0x800, false, &Realm::default()), 0x800);
         assert_eq!(one_realm(0x800, false, &changing(Realm::default(), 50)), 0xC00);
+    }
+
+    #[test]
+    fn a_glow_goes_with_the_realm_and_against_its_body() {
+        let settled = Realm::default();
+        assert_eq!([0, 0x400, ALL].map(|haze| glow(haze, &settled)), [None, Some(0x400), Some(ALL)]);
+        let realm = changing(settled, 50);
+        assert_eq!([0, 0x400, ALL].map(|haze| glow(haze, &realm)), [Some(ALL), Some(0xC00), Some(0)]);
     }
 
     #[test]

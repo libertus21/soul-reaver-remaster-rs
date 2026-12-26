@@ -463,9 +463,19 @@ the change, are gone in the second and come back in the last, each to its number
 
 `tools/py/realm_objects.py` lists them all.
 
+**What a transparent body gives off.** With `n` the number of its body in that moment:
+
+- **Particles** (§2) are born `n / 4096` on their way from the first colour to the last, and both colours have
+  only `1 - n / 4096` of their light. They keep that while they live. Those of Raziel do not change.
+- **Glows** (§5, §17) have `1 - n / 4096` of their light during a change of realm. Once it is over, a glow has all of its own if `n` is 0,
+  and else `n / 4096`: it grows as its body goes. That looks like a mistake of the original, and it is kept.
+  In both cases the time that a glow takes to come and to go does not count.
+- **Rings** (§6) have `1 - n / 4096` during a change of realm, and all their light after it.
+- Bolts, flashes, trails and cones do not change.
+
 ## In the engine
 
-`engine::fading` has the numbers of §18, and `FrameState::haze` says which one an object has now. `elsewhere` hides
+`engine::fading` has the numbers of §18, also that of a glow. `Burner::haze` takes them to the particles, and `FrameState::haze` says which one an object has now. `elsewhere` hides
 those of the other realm, and the fog that counts for a birth is seen from Raziel, as for all that is far.
 
 `MonsterBrain::haunt` keeps the colour and the transparency of a ghost, `MonsterBrain::aura` is its glow and
@@ -530,8 +540,6 @@ in `train5` and in the fights with Dumah and Zephon.
   Here it stays at what struck.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
-- Particles and glows of a transparent body should be weaker too. Here they are not, so the flame of a soul is there
-  from the start of a change of realm.
 - Melchiah and Zephon do nothing while Raziel is in the spectral realm. In the original Melchiah may.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
 - `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
