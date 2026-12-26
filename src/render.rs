@@ -172,6 +172,9 @@ pub(crate) struct GpuCore<'window> {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     pub(crate) config: wgpu::SurfaceConfiguration,
+    /// The format for a surface that takes the values as they are shown, when
+    /// it encodes them and allows no other view (OpenGL).
+    pub(crate) unencoded: Option<wgpu::TextureFormat>,
 }
 
 pub(crate) async fn open_core(window: Arc<Window>, label: &str) -> Result<GpuCore<'_>, String> {
@@ -214,8 +217,9 @@ pub(crate) async fn open_core(window: Arc<Window>, label: &str) -> Result<GpuCor
     if shown != config.format && flags.contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS) {
         config.view_formats.push(shown);
     }
+    let unencoded = (shown != config.format && config.view_formats.is_empty() && surface.get_capabilities(&adapter).formats.contains(&shown)).then_some(shown);
     surface.configure(&device, &config);
-    Ok(GpuCore { surface, device, queue, config })
+    Ok(GpuCore { surface, device, queue, config, unencoded })
 }
 
 impl<'window> State<'window> {
@@ -233,7 +237,7 @@ impl<'window> State<'window> {
         );
 
         let core = open_core(window.clone(), "dds viewer").await?;
-        let GpuCore { surface, device, queue, config } = core;
+        let GpuCore { surface, device, queue, config, .. } = core;
 
         let bind_group_layout = make_bind_group_layout(&device);
         let bind_group = upload_texture(&device, &queue, &bind_group_layout, width, height, pixels);
@@ -1320,7 +1324,7 @@ impl<'window> MeshState<'window> {
             ibytes.extend_from_slice(&i.to_le_bytes());
         }
         let core = open_core(window.clone(), "srm mesh").await?;
-        let GpuCore { surface, device, queue, config } = core;
+        let GpuCore { surface, device, queue, config, .. } = core;
         let depth_view = Self::make_depth(&device, config.width, config.height);
         // Pad every upload to COPY_BUFFER_ALIGNMENT (4 bytes); zero
         // padding is inert and the GPU never reads past the real size.
@@ -1936,7 +1940,7 @@ pub(crate) enum Faces {
     Mixed { light: f64, cover: f64 },
 }
 
-/// `shown` when the surface would encode the values but the target does not.
+/// `shown` when the target takes the values as they are shown.
 pub(crate) fn build_face_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -2075,7 +2079,7 @@ impl<'window> TexturedMeshState<'window> {
         up: SceneUp,
     ) -> Result<Self, String> {
         let core = open_core(window.clone(), "srm textured").await?;
-        let GpuCore { surface, device, queue, config } = core;
+        let GpuCore { surface, device, queue, config, .. } = core;
 
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("srm textured mvp"),
