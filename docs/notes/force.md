@@ -42,8 +42,13 @@ Its sphere (radius 107) is what meets things, and the first thing ends it.
   `bonus1`, `cathy8`, `cathy52`, `soundg3` and `tower2`. They often ask for the
   window and for the invisible wall in front of it, whichever is hit.
 
-The engine takes the nearest face that the sphere touches and goes towards. That a
+The original moves the bolt a whole frame, 344, meets the objects there and only then
+the level (CONFIRMED). So a window just behind an invisible wall takes it, as those of
+`aluka6` do. The engine looks as far ahead as the end of that frame when the level stops
+the bolt. Else it takes the nearest face that the sphere touches and goes towards. That a
 face along its way does not count is INFERRED.
+
+Monsters throw bolts too: [Rahab](rahab.md). Theirs hurt Raziel and leave no mark.
 
 ## Its light
 

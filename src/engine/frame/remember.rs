@@ -71,6 +71,7 @@ impl FrameState {
             events.recall(memory);
         }
         self.cast.lose(&memory.gone);
+        self.spawn_queue.iter().for_each(|spawn| super::keep_record(&mut self.records, spawn));
         self.spawn_queue.retain(|spawn| spawn.role.is_none_or(|(slot, ..)| !memory.gone.contains(&slot)));
         for spawn in &mut self.spawn_queue {
             let Some((slot, flags, manner)) = &mut spawn.role else { continue };

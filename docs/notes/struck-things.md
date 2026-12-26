@@ -29,7 +29,8 @@ The [force bolt](force.md) leaves marks of its own.
 
 | `n` | What happens |
 |---|---|
-| 0, 6 | it is gone (6 also throws something, not read) |
+| 0 | nothing to the object; if it is gone, `object.3E = 1` can bring it back |
+| 6 | it is gone, and throws something, not read |
 | 1 | the same, but in pieces with the bit `0x8000` in its header |
 | 2, 5 | it goes to pieces and is gone |
 | 3, 4 | it is gone |
@@ -41,7 +42,7 @@ in the object's tuning (`+0x1C`): its second word points at the same 20 bytes. I
 the tuning is that of a physical object, or there is none, the original takes fixed
 numbers: speed 11 to 18, up 100, each face up to 4 more or less, 32 frames, fall -8.
 
-A thing that ended does not come back, and `object.92` is true of it.
+A thing that ended does not come back unless a script does both, and `object.92` is true of it.
 
 `tools/py/hit_shapes.py` prints the shapes, the spheres and the way an object
 breaks.

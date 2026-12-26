@@ -86,7 +86,7 @@ mod tests {
         let shots = Shots { bones: vec![[0; 3], [0, 0, 10]], rows: vec![Default::default(), Default::default(), Default::default(), Default::default(), [vec![[1; 4]], Vec::new()]] };
         // It flies along +x and up as much.
         let missile = Missile::thrown([0; 3], 0, Some([1000, 0, 1000]), 344);
-        let mut bolt = Bolt { at: [5, 0, 0], missile, age: 40, kind: Some(2), number: 1, over: None };
+        let mut bolt = Bolt { at: [5, 0, 0], missile, age: 40, kind: Some(2), foe: None, number: 1, over: None };
         assert_eq!((stage(&bolt), shots.effects(Some(2), false).len()), ((false, 2), 1));
         let flying = shots.places(&bolt);
         assert_eq!((flying[0].at, flying[1].at), ([5, 0, 0], [-2, 0, 7]), "its head is up");

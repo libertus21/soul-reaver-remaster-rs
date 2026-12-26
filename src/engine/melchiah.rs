@@ -329,6 +329,7 @@ impl MonsterBrain {
     pub fn lair(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
         self.becomes_kain(armed);
         self.becomes_zephon();
+        self.becomes_rahab(marks);
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }
@@ -351,6 +352,7 @@ impl MonsterBrain {
     pub fn told(&mut self, what: i32, position: [i32; 3]) {
         self.kain_told(what);
         self.zephon_told(what);
+        self.rahab_told(what);
         let Some(boss) = &mut self.melchiah else { return };
         match what {
             0 => {

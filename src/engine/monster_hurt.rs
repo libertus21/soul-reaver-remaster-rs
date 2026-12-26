@@ -257,6 +257,11 @@ impl MonsterBrain {
         self.hurt.kept = true;
     }
 
+    /// It dies in flames, and stays black.
+    pub(super) fn burn_to_death(&mut self) {
+        self.killed_by(Exposure::Fire);
+    }
+
     /// Lose the health of a blow and nothing else. Returns what is left.
     pub(super) fn wounds(&mut self, blow: Blow) -> i64 {
         self.lose(blow.damage);
@@ -625,6 +630,9 @@ impl MonsterBrain {
     /// Returns whether it counted: a monster without health data takes none.
     pub fn take_blow(&mut self, position: [i32; 3], blow: Blow) -> bool {
         if let Some(counts) = self.kain_struck() {
+            return counts;
+        }
+        if let Some(counts) = self.rahab_struck() {
             return counts;
         }
         if self.zephon.is_some() {

@@ -163,7 +163,8 @@ impl MonsterAttributes {
         let file = dat.with_file_name("OBJECT").join(format!("{}.SRA", model.name.to_uppercase()));
         let clips = std::fs::read(&file)
             .ok()
-            .and_then(|sra| crate::sra::SraAnimation::load_beside(&file, sra, model.bones.len()).ok());
+            .and_then(|sra| crate::sra::SraAnimation::load_beside(&file, sra, model.bones.len()).ok())
+            .map(|animation| animation.with_rest(model));
         self.moves = MonsterMoves::parse(bytes, clips.as_ref()).map(std::sync::Arc::new);
         self
     }

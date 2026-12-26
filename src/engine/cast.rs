@@ -43,8 +43,12 @@ pub enum CastOrder {
     Strengthen(bool),
     /// Something that only one kind of monster understands.
     Tell(i32),
-    /// Be gone: 2 and 5 in pieces, 1 as its header says, 0 and 6 at once.
+    /// Be gone: 2 and 5 in pieces, 1 as its header says, 6 at once.
     End(u8),
+    /// It may come back: that it is gone is forgotten.
+    Forgive,
+    /// Appear, if it is not there and may.
+    Appear,
 }
 
 /// A clip an object plays by order.
@@ -151,6 +155,10 @@ impl Cast {
 
     pub fn lose(&mut self, slots: &BTreeSet<usize>) {
         self.lost.extend(slots);
+    }
+
+    pub fn forgive(&mut self, slot: usize) {
+        self.lost.remove(&slot);
     }
 
     pub fn lost(&self) -> &BTreeSet<usize> {

@@ -1054,7 +1054,7 @@ impl EventRuntime {
         match (attr, value) {
             (0x0A | 0x0B, _) => orders.extend([CastOrder::Draw(on == (attr == 0x0B)), CastOrder::Solid(on == (attr == 0x0B))]),
             // Make one that waited for a script.
-            (0x3E, _) if on => orders.extend([CastOrder::Draw(true), CastOrder::Solid(true)]),
+            (0x3E, _) if on => orders.extend([CastOrder::Appear, CastOrder::Draw(true), CastOrder::Solid(true)]),
             (0x34, _) => orders.push(CastOrder::Draw(!on)),
             (0x35, _) => orders.push(CastOrder::Solid(!on)),
             (0x4C, Val::Vec3(place)) => {
@@ -1079,6 +1079,10 @@ impl EventRuntime {
             (0x5B, &Val::Num(group)) if group >= 0 => orders.push(CastOrder::Light(group as u8)),
             (0x5C, &Val::Num(group)) if group >= 0 => orders.push(CastOrder::SpectralLight(group as u8)),
             (0x67, _) => orders.push(CastOrder::Floor(on)),
+            (0x04, Val::Num(0)) => {
+                self.met.remove(&id);
+                orders.push(CastOrder::Forgive);
+            }
             (0x04, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 7).map(CastOrder::End)),
             (0x37, &Val::Num(number)) => orders.extend(u8::try_from(number).ok().map(CastOrder::Effect)),
             (0x36, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 4).map(CastOrder::Shove)),
@@ -2208,7 +2212,7 @@ pub(crate) mod tests {
         for way in [5, 0, 7, 259] {
             events.order_cast(5, 0x04, &Val::Num(way));
         }
-        assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::End(0))]);
+        assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::Forgive)]);
         for (attr, value) in [(0x36, 1), (0x36, 4), (0x40, 1), (0x40, 0)] {
             events.order_cast(5, attr, &Val::Num(value));
         }

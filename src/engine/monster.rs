@@ -4,6 +4,7 @@
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::kain::Kain;
+use crate::engine::rahab::Rahab;
 use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::monster_fight::{Fight, MonsterAct};
@@ -262,6 +263,7 @@ pub struct MonsterBrain {
     pub(super) melchiah: Option<Box<Melchiah>>,
     pub(super) kain: Option<Box<Kain>>,
     pub(super) zephon: Option<Box<Zephon>>,
+    pub(super) rahab: Option<Box<Rahab>>,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -293,6 +295,7 @@ impl MonsterBrain {
             melchiah: None,
             kain: None,
             zephon: None,
+            rahab: None,
         }
     }
 
@@ -439,7 +442,7 @@ impl MonsterBrain {
         let eye = perception::body_point(position, self.setup.eye, self.facing);
         let senses = &self.setup.variant.senses;
         let Some((distance, local, bits)) =
-            perception::sense(senses, position, eye, self.facing, prey, walls)
+            perception::sense(senses, position, eye, self.facing + self.looks_aside(), prey, walls)
         else {
             return;
         };
@@ -493,7 +496,7 @@ impl MonsterBrain {
             return act;
         }
         let known = if self.is_enemy() { self.sensed } else { None };
-        if self.zephon_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
+        if self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {

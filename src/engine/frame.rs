@@ -562,6 +562,13 @@ pub struct DeferredSpawn {
     pub soul: Option<Soul>,
 }
 
+/// Keep what makes the object of a record, for a script that makes it again.
+fn keep_record(records: &mut BTreeMap<usize, DeferredSpawn>, spawn: &DeferredSpawn) {
+    if let (Some((slot, ..)), None) = (spawn.role, &spawn.monster) {
+        records.entry(slot).or_insert_with(|| spawn.clone());
+    }
+}
+
 impl DeferredSpawn {
     /// Something of that name and nothing more.
     fn plain(name: &str, position: [i32; 3], rotation: [i16; 3]) -> Self {
@@ -886,6 +893,9 @@ pub struct FrameState {
     /// The scripts of the units around the player's.
     abroad: Abroad,
     spawn_queue: Vec<DeferredSpawn>,
+    /// How each record makes its object, but for monsters: a script can make one
+    /// again.
+    records: BTreeMap<usize, DeferredSpawn>,
     despawn_queue: Vec<LiveId>,
     scene: Vec<RenderItem>,
     ticks: u64,
@@ -1081,6 +1091,7 @@ impl FrameState {
             event_runtime: None,
             abroad: Abroad::default(),
             spawn_queue: Vec::new(),
+            records: BTreeMap::new(),
             despawn_queue: Vec::new(),
             scene: Vec::new(),
             ticks: 0,
@@ -1423,6 +1434,7 @@ impl FrameState {
             events.signal(UNIT_ENTERED);
         }
         std::mem::swap(&mut self.spawn_queue, &mut next.spawn_queue);
+        std::mem::swap(&mut self.records, &mut next.records);
         std::mem::swap(&mut self.despawn_queue, &mut next.despawn_queue);
         let was = std::mem::replace(&mut next.realm, self.realm);
         if let Some(mut player) = player {
@@ -1627,6 +1639,7 @@ impl FrameState {
         self.set_event_runtime(None);
         self.abroad = Abroad::default();
         self.spawn_queue.clear();
+        self.records.clear();
         self.despawn_queue.clear();
         self.events = EventQueue::new();
         self.scene.clear();
@@ -2665,9 +2678,27 @@ impl FrameState {
         self.event_runtime.as_mut().map_or(Err(Vec::new()), |events| events.start_scene(scene))
     }
 
+    /// An order for the object of a record that is not there.
+    fn direct_absent(&mut self, slot: usize, order: CastOrder) {
+        let waits = self.spawn_queue.iter_mut().rev().find_map(|spawn| spawn.role.as_mut().filter(|role| role.0 == slot));
+        match (order, waits) {
+            (CastOrder::Appear, None) if !self.cast.lost().contains(&slot) => self.spawn_queue.extend(self.records.get(&slot).cloned()),
+            // One that is still to appear.
+            (CastOrder::Draw(shown), Some((_, flags, _))) => *flags = if shown { *flags & !crate::engine::cast::HIDDEN } else { *flags | crate::engine::cast::HIDDEN },
+            _ => {}
+        }
+    }
+
     /// Do what a script asks of the object of a record.
     fn direct(&mut self, slot: usize, order: CastOrder) {
-        let Some(id) = self.cast.who(slot) else { return };
+        if order == CastOrder::Forgive {
+            self.cast.forgive(slot);
+            return;
+        }
+        let Some(id) = self.cast.who(slot) else {
+            self.direct_absent(slot, order);
+            return;
+        };
         match order {
             CastOrder::Place(place) => {
                 if let Ok(object) = self.live.get_mut(id) {
@@ -2840,6 +2871,12 @@ impl FrameState {
         let mut wounds = Vec::new();
         let mut drops = Vec::new();
         let mut broken = Vec::new();
+        let (mut shots, mut cries) = (Vec::new(), Vec::new());
+        for (id, brain) in &mut self.monsters {
+            if !self.cast.free(*id) {
+                brain.held_by_scene();
+            }
+        }
         // The water reaches material monsters while the world is not morphing.
         let water = self.world.level.water.filter(|_| !spectral && self.realm.morph_time() == crate::engine::realm::MORPH_DONE);
         let sun = self.sun();
@@ -2869,6 +2906,7 @@ impl FrameState {
                 continue;
             };
             brain.suck(mouth);
+            brain.sees_water(self.world.level.water);
             let act = if brain.duty() {
                 MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
             } else {
@@ -2907,7 +2945,7 @@ impl FrameState {
             // `MON_CheckEnvironment`: its bone 1 at or under the surface is in
             // the water (`vampire-deaths.md`).
             let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
-            let dry = brain.setup.model_flags & AQUATIC != 0;
+            let dry = brain.setup.model_flags & AQUATIC != 0 || brain.is_rahab();
             let wet = !dry && water.is_some_and(|water| object.position[UP] + pelvis <= water);
             // Out of the water the ground under it counts, if nobody holds it.
             let depth = if brain.flying() { FLYING_OVER } else { ON_FEET };
@@ -2918,6 +2956,10 @@ impl FrameState {
                 if brain.exposed(what) {
                     wounds.extend(brain.own_wound(*id, WORLD_DROPS));
                 }
+            }
+            shots.extend(act.shot);
+            if brain.takes_cry() {
+                cries.push(object.position);
             }
             if let Some(damage) = act.damage {
                 let bone = brain.striking_bone();
@@ -2961,6 +3003,13 @@ impl FrameState {
         } else {
             self.hold_him(holds);
         }
+        for shot in shots {
+            // It flies at the middle of him.
+            let at = [shot.at[0], shot.at[1], shot.at[2] + self.player_moves.pelvis];
+            self.bolts_thrown += 1;
+            self.bolts.push(Bolt::hostile(shot.from, at, shot.speed, self.bolts_thrown));
+        }
+        self.cue(cries.into_iter().map(Cue::wails));
         for (id, splinters) in broken {
             self.break_up(id, splinters);
         }
@@ -3532,7 +3581,7 @@ impl FrameState {
                 None => Missile::thrown(start, facing, self.throw_target(), moves.speed),
             };
             self.bolts_thrown += 1;
-            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, number: self.bolts_thrown, over: None });
+            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, foe: None, number: self.bolts_thrown, over: None });
             return;
         }
         let Some(held) = self.player_held.take() else { return };
@@ -3634,6 +3683,18 @@ impl FrameState {
         for part in 1..=PARTS {
             let next = [0, 1, 2].map(|axis| start[axis] + travel[axis] * part / PARTS);
             if let Some(struck) = self.bolt_meets((next, bolt.radius()), travel) {
+                if bolt.foe.is_some() {
+                    return false;
+                }
+                // It moves a whole frame, of two ticks, and then meets objects before
+                // the level: a window behind an invisible wall takes it.
+                let ahead = PARTS * (1 + i32::from(self.tick_index.is_multiple_of(2)));
+                let object = || {
+                    let places = (part..=ahead).map(|part| [0, 1, 2].map(|axis| start[axis] + travel[axis] * part / PARTS));
+                    let mut met = places.filter_map(|place| self.object_met((place, bolt.radius()), travel));
+                    met.next().map(|(id, _)| Struck::Object(id))
+                };
+                let struck = struck.filter(|struck| matches!(struck, Struck::Object(_))).or_else(object).or(struck);
                 // The one of the Soul Reaver is also a blow of it.
                 if let (Some(_), Some(Struck::Object(_))) = (bolt.kind, struck) {
                     self.struck.extend(struck.map(|struck| (struck, crate::engine::event_runtime::STRUCK)));
@@ -3644,8 +3705,16 @@ impl FrameState {
                 return false;
             }
             bolt.at = next;
+            if let Some(damage) = bolt.foe {
+                if self.guest.or_else(|| self.prey()).is_some_and(|prey| crate::engine::zephon::strikes(next, bolt.radius(), &prey)) {
+                    self.shot_hits_him(damage);
+                    return false;
+                }
+                continue;
+            }
             if let Some((monster, at, _)) = self.touched(&[(next, bolt.radius())]) {
                 let spectral = self.monsters.get(&monster).is_some_and(|brain| brain.setup.spectral);
+                self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
                 self.player_hits += u64::from(self.struck(monster, at, bolt.blow(start, spectral)));
                 return false;
             }
@@ -3653,9 +3722,19 @@ impl FrameState {
         true
     }
 
-    /// The nearest thing that stops a bolt going along `way`: an object, or a
-    /// part of the level with its terrain group.
-    fn bolt_meets(&self, sphere: ([i32; 3], i32), way: [i32; 3]) -> Option<Option<Struck>> {
+    /// The bolt of a monster hits him, in this unit or in the next.
+    fn shot_hits_him(&mut self, damage: i64) {
+        if self.player_rite.is_some() {
+            // Nothing hurts him while he uses a power of a glyph.
+        } else if self.player.is_none() {
+            self.guest_damage += damage;
+        } else {
+            self.hit_player(damage);
+        }
+    }
+
+    /// The nearest object that stops a bolt going along `way`, and how far it is.
+    fn object_met(&self, sphere: ([i32; 3], i32), way: [i32; 3]) -> Option<(LiveId, f64)> {
         let still = self.touches.iter().filter(|(id, touch)| !touch.shape.is_empty() && !self.solids.contains_key(id));
         let still = still.filter(|(id, _)| self.switches.get(id).is_none_or(|switch| !switch.passable()));
         let still = still.filter_map(|(id, touch)| {
@@ -3663,7 +3742,13 @@ impl FrameState {
             Some((*id, crate::engine::movers::solid(&touch.shape, object.position, object.rotation).sphere_meets(sphere, way)?))
         });
         let moving = self.solids.iter().filter_map(|(id, solid)| Some((*id, solid.sphere_meets(sphere, way)?)));
-        let object = still.chain(moving).filter(|(id, _)| !self.cast.away(*id) && !self.monsters.contains_key(id)).min_by(|one, other| one.1.total_cmp(&other.1));
+        still.chain(moving).filter(|(id, _)| !self.cast.away(*id) && !self.monsters.contains_key(id)).min_by(|one, other| one.1.total_cmp(&other.1))
+    }
+
+    /// The nearest thing that stops a bolt going along `way`: an object, or a
+    /// part of the level with its terrain group.
+    fn bolt_meets(&self, sphere: ([i32; 3], i32), way: [i32; 3]) -> Option<Option<Struck>> {
+        let object = self.object_met(sphere, way);
         let level = self.world.collision.sphere_meets(sphere, way);
         match (object, level) {
             (Some((id, far)), level) if level.is_none_or(|level| far <= level) => Some(Some(Struck::Object(id))),
@@ -3781,6 +3866,7 @@ impl FrameState {
                 if self.egg_hits(id, monster) {
                     return;
                 }
+                self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
                 self.missile_hits(id, &weapon, monster, start);
                 met = true;
                 break;
@@ -6132,7 +6218,7 @@ impl FrameState {
                 Err(_) => continue,
             };
             // A monster that fights moves by its own clips.
-            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg()) || !self.cast.wanders(id) {
+            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg() || brain.is_rahab()) || !self.cast.wanders(id) {
                 continue;
             }
             let patrol = match self.patrols.get_mut(&id) {
@@ -6225,6 +6311,7 @@ impl FrameState {
 
         let mut placed = Vec::new();
         for mut spawn in std::mem::take(&mut self.spawn_queue) {
+            keep_record(&mut self.records, &spawn);
             if let Some(anchor) = spawn.anchor.as_mut() {
                 spawn.position = anchor.spawn_position(&self.realm);
             }
@@ -9425,6 +9512,67 @@ pub(crate) mod tests {
         assert_eq!(bolt(5000, crate::engine::force::FORCE), (square, true, true));
         assert_eq!(bolt(5000, 0), (0, false, false), "without the ability he throws nothing");
         assert_eq!(bolt(1900, crate::engine::force::FORCE), (0, true, true), "no floor to go to");
+    }
+
+    #[test]
+    fn the_bolt_of_a_monster_only_hurts_him() {
+        use crate::engine::force::Bolt;
+        // A block is between them, or not.
+        for (from, hurts) in [([0, 3000, 150], false), ([0, -2000, 150], true)] {
+            let (mut frame, block) = with_block(1500, 5000);
+            let (health, at) = (frame.player_health.value(), frame.player_position().expect("player"));
+            frame.bolts.push(Bolt::hostile(from, [at[0], at[1], at[2] + 150], 100, 1));
+            run(&mut frame, 1, 150);
+            assert_eq!(health - frame.player_health.value() >= 20000, hurts, "a unit of it");
+            assert!(frame.bolts().is_empty() && frame.marks().is_empty(), "no script is told");
+            assert_eq!(block_at(&frame, block)[1], 1500, "it does not push");
+        }
+    }
+
+    #[test]
+    fn a_bolt_meets_a_window_just_behind_the_level() {
+        use crate::engine::force::Bolt;
+        for (depth, marked) in [(2, true), (2000, false)] {
+            for wait in 0..2 {
+                let (mut frame, _) = with_block(-4000, 5000);
+                let window = frame.live.spawn(frame.live.get(frame.player.expect("player")).expect("live").clone());
+                frame.live.get_mut(window).expect("window").position = [0, 3000, 0];
+                let corners = [[-900, -900, -depth], [900, -900, -depth], [0, 900, -depth]];
+                let shape = vec![corners, [corners[0], corners[2], corners[1]]].into();
+                frame.touches.insert(window, super::Touch { shape, ..Default::default() });
+                let bolt = Bolt { foe: None, kind: None, ..Bolt::hostile([0, 2000, 900], [0, 3000, 0], 344, 1) };
+                run(&mut frame, 1, wait);
+                frame.bolts.push(bolt);
+                run(&mut frame, 1 + wait, 30);
+                let mark = (super::Struck::Object(window), crate::engine::event_runtime::FORCED);
+                assert_eq!(frame.marks().contains(&mark), marked, "{depth} behind, after {wait}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_brings_back_what_broke() {
+        use crate::engine::cast::{CastOrder, HIDDEN, Manner};
+        let (mut frame, _) = with_block(1500, 5000);
+        frame.queue_spawn("glass", [0, 0, 900]);
+        frame.cast_spawn(5, 0, Manner::default());
+        run(&mut frame, 1, 1);
+        let first = frame.cast.who(5).expect("glass");
+        frame.direct(5, CastOrder::Forgive);
+        run(&mut frame, 2, 1);
+        assert_eq!(frame.cast.who(5), Some(first), "it does nothing to one that is whole");
+        frame.direct(5, CastOrder::End(5));
+        run(&mut frame, 3, 1);
+        frame.direct(5, CastOrder::Appear);
+        run(&mut frame, 4, 1);
+        assert_eq!(frame.cast.who(5), None, "broken is broken");
+        for order in [CastOrder::Forgive, CastOrder::Appear, CastOrder::Appear, CastOrder::Draw(false)] {
+            frame.direct(5, order);
+        }
+        assert_eq!(frame.spawn_queue.iter().filter_map(|spawn| spawn.role).map(|role| (role.0, role.1)).collect::<Vec<_>>(), [(5, HIDDEN)]);
+        run(&mut frame, 5, 1);
+        let again = frame.cast.who(5).expect("a new one");
+        assert!(frame.cast.undrawn(again) && !frame.cast.lost().contains(&5));
     }
 
     #[test]

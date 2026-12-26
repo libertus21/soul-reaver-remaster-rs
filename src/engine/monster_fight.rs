@@ -66,6 +66,17 @@ pub struct MonsterAct {
     pub holds: Option<u64>,
     /// Where it is at once.
     pub place: Option<[i32; 3]>,
+    /// A bolt that it throws.
+    pub shot: Option<Shot>,
+}
+
+/// A bolt of a monster: where it leaves, what it flies at and how far in a frame
+/// of 1/30 s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shot {
+    pub from: [i32; 3],
+    pub at: [i32; 3],
+    pub speed: i64,
 }
 
 /// The clip a monster is playing.
