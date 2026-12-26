@@ -2219,7 +2219,8 @@ impl FrameState {
         let monster = self.monsters.get(&id);
         let charred = monster.is_some_and(MonsterBrain::charred);
         let stone = monster.map_or(0, MonsterBrain::stone);
-        Shine { charred, stone, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
+        let dissolving = monster.and_then(MonsterBrain::dissolving);
+        Shine { charred, stone, dissolving, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
     /// Take the player out of a script's hands.

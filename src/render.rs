@@ -1700,7 +1700,9 @@ fn shade(in: VOut) -> vec4<f32> {
 
     var lit = (d * (0.20 + 0.80 * ndl) + vec3<f32>(spec)) * in.color.rgb;
     // What carries the level's light: 128 of 255 is the texture as it is.
-    if (in.color.a < 0.5) {
+    if (in.color.a > 0.25 && in.color.a < 0.75) {
+        lit = in.color.rgb;
+    } else if (in.color.a < 0.5) {
         lit = d * in.color.rgb * (255.0 / 128.0);
     } else if (shown > 0.5) {
         lit = clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0));

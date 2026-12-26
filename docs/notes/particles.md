@@ -340,7 +340,24 @@ While a monster drinks somebody's life:
 Dumah does so, and the monsters that hold somebody. Those holds are not modelled yet. A victim that is
 not Raziel gives only sparks, from any bone.
 
+## 14. A body that burns away (CONFIRMED)
+
+A dead body lies where it is while its soul is out. Once Raziel has eaten the soul, or if there was none, a
+plane goes through it in 4096 ms and nothing is left behind it. The body is then gone.
+
+- The plane goes from the monster's bone `+0x19` to its bone `+0x21`, at a right angle to the way
+  between them. It starts an eighth of that way before the first and ends as much after the second.
+- What is less than 4 units ahead of it is drawn in plain `FF 80 00`, without texture or light.
+- Every face that the plane goes through throws a spark in each frame, five times of eight: from where
+  the plane leaves the side of the face, up to 2 away. It has sprite 1, size 10, the same colour, and goes black
+  in 7 frames. It leaves with -15 to 16 across and 0 to 15 up a frame, and falls by 1.
+
+The remaster cuts the body in its shader. The same shader can draw a ring of light 2 wide along a plane
+without cutting; Raziel has one, which is not done.
+
 ## In the engine
+
+`engine::dissolve` cuts the body and throws the sparks; `MonsterBrain::dissolving` says when.
 
 `engine::whirl` has the light of a circle and the numbers of the sparks. `FrameState::circle` and
 `FrameState::drinkers` say who makes them.

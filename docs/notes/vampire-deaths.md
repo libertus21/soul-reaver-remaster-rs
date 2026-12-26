@@ -184,7 +184,7 @@ within three radii of its widest body sphere of a free marker:
 - it plays clip `0x20` on a level marker (tilt within `0x2AA`), else `0x1F`,
   once;
 - when the clip ends it is dead and its soul comes out;
-- without a soul, the body fades for 4096 ms and the marker is freed.
+- without a soul, or once it is eaten, the body burns away for 4096 ms (`particles.md` §14) and the marker is freed.
 
 ## 7. In the engine
 
@@ -216,14 +216,14 @@ within three radii of its widest body sphere of a free marker:
 - Tests (spikes):
   - `a_throw_toward_a_spike_is_aimed_to_fall_on_it`;
   - `a_spike_too_near_far_or_aside_is_not_aimed_at`;
-  - `on_a_spike_it_dies_when_its_clip_ends_and_its_body_goes`.
+  - `on_a_spike_it_dies_when_its_clip_ends_and_its_body_goes`, once its soul is eaten.
 - Headless `chapel4`, with a temporary probe that stunned a `morlock` 1500 from
   a wall marker and threw it at it:
   - the throw was aimed (147 across, 87 up);
   - it hit the wall by the marker and hung there with its bone 3 at the
     marker's point;
-  - clip `0x20` played, its soul came out, and its body went after about
-    4 s.
+  - clip `0x20` played and its soul came out. (Its body then went after about 4 s; now it waits
+    for the soul to be eaten.)
 - Headless `fill1`, with a temporary probe that put a `morlock` 400 under the
   water:
   - it writhed 3 s, fell over, lay dead after about 6.6 s, and its soul came
@@ -237,8 +237,7 @@ within three radii of its widest body sphere of a free marker:
   when it lands on the bottom.
 - A monster that walks and brushes a wall in the sun is not burnt: only the ground,
   and what a thrown body hits.
-- The marks that the fire leaves on the skin while it burns are missing. In a unit seen
-  through a doorway the dead body is not black.
+- The marks that the fire leaves on the skin while it burns are missing.
 - Not reproduced:
   - a soul that is never born, which fades the body;
   - the marker's tilt on the body (it only turns).

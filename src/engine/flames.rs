@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::engine::dissolve::spark;
 use crate::engine::blood::{Bleeding, Blood, Wound, GUSH_DROPS};
 use crate::engine::frame::FrameState;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
@@ -620,6 +621,7 @@ impl Flames {
         self.advance(name, frame, unit.realm().vertex_weight(), &burners);
         self.drink(assets, name, unit, poses);
         self.bleed(assets, name, unit, poses, passed);
+        self.dissolve(assets, name, unit, poses);
     }
 
     /// One frame of the light behind who runs in circles, and of what flies to who
@@ -642,6 +644,26 @@ impl Flames {
         for (id, spark) in sparks {
             *burning.drunk.entry(id).or_default() += 1;
             burning.particles.extend(spark);
+        }
+    }
+
+    /// The sparks of the bodies that burn away.
+    fn dissolve(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose]) {
+        let Some(look) = self.common.iter().flatten().find_map(|common| look(common, 0, 1)) else { return };
+        let mut sparks = Vec::new();
+        for pose in poses {
+            let Some(body) = unit.shine(pose.actor).dissolving else { continue };
+            let Some(object) = unit.live().get(pose.actor).ok().filter(|object| object.visible) else { continue };
+            let Some((cut, (positions, indices))) = assets.cut(object, Some(pose), body).zip(assets.body(object, pose)) else { continue };
+            let place = pose.position.unwrap_or(object.position);
+            for point in cut.crossings(&positions, &indices) {
+                let Some((off, speed)) = spark::thrown(self.roll() << 15 | self.roll()) else { continue };
+                let at = [0, 1, 2].map(|axis| place[axis] + point[axis].round() as i32 + off[axis]);
+                sparks.push(Particle { gain: spark::FALLS, ..mote(look, at, speed, spark::SIZE, spark::LIVES, spark::COLOUR) });
+            }
+        }
+        if let Some(burning) = self.units.get_mut(name) {
+            burning.particles.extend(sparks);
         }
     }
 

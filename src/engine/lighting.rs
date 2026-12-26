@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::engine::dissolve::Dissolving;
 use crate::engine::torchlight::under;
 use crate::engine::live::LiveId;
 
@@ -146,6 +147,8 @@ pub struct Shine {
     pub charred: bool,
     /// How much of it is stone, up to `0x1000`.
     pub stone: u16,
+    /// Dead, it burns away.
+    pub dissolving: Option<Dissolving>,
 }
 
 /// What is left of each colour of a charred body, of 255.
@@ -166,7 +169,7 @@ pub fn char(colour: [u8; 3]) -> [u8; 3] {
 
 impl Default for Shine {
     fn default() -> Self {
-        Self { groups: [0; 2], floor: true, charred: false, stone: 0 }
+        Self { groups: [0; 2], floor: true, charred: false, stone: 0, dissolving: None }
     }
 }
 
