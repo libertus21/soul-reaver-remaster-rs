@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::engine::dissolve::spark;
 use crate::engine::blood::{self, Bleeding, Blood, Flow, Wound, GUSH_DROPS};
+use crate::engine::fading;
 use crate::engine::frame::FrameState;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::live::LiveId;
@@ -424,6 +425,8 @@ struct Burner {
     id: LiveId,
     works: Arc<[Work]>,
     bones: Vec<[i32; 3]>,
+    /// How transparent it is, 4096 for all.
+    haze: i32,
 }
 
 /// What draws the Soul Reaver.
@@ -559,14 +562,17 @@ impl Flames {
                 }
             }
             let bones: Vec<_> = places.iter().map(|place| place.at).collect();
+            let haze = unit.haze(id).into();
+            // A ring only pales while the realm changes.
+            let pale = if unit.realm().settled().is_some() { ONE } else { ONE - haze };
             let own = works.iter().filter(|work| shines(work, age)).map(|work| (work, age));
             for (work, age) in own.chain(started.iter().map(|(_, work, age)| (work, *age))) {
                 let frames = (age as f32 - 1.0 + way).max(0.0);
                 match work {
                     Work::Throws(_) | Work::Trails(_) => {}
                     Work::Cones(cone) => lights.extend(cone.shapes(&bones)),
-                    Work::Glows(glow) => lights.extend(glow.shapes(&bones, (frames * glows::FRAME as f32) as i32)),
-                    Work::Rings(ring) => lights.extend(ring.shape(&places, frames, frame)),
+                    Work::Glows(glow) => lights.extend(glow.shapes(&bones, (frames * glows::FRAME as f32) as i32, fading::glow(haze, unit.realm()))),
+                    Work::Rings(ring) => lights.extend(ring.shape(&places, frames, frame).map(|ring| ring.dimmed(pale))),
                     Work::Bolts(bolt) => {
                         // Each bolt has its own chance in every frame.
                         let chance = |frame: u64| (frame as u32).wrapping_mul(0x9E37_79B1).wrapping_add(lights.len() as u32 * 0x2_4C7B) >> 8;
@@ -582,7 +588,8 @@ impl Flames {
         }
         for (id, brain) in unit.monsters() {
             let Some((glow, time)) = brain.aura().filter(|_| !unit.is_spent(*id)) else { continue };
-            lights.extend(bones_of(assets, unit, poses, *id).map(|bones| glow.shapes(&bones, time)).into_iter().flatten());
+            let light = fading::glow(unit.haze(*id).into(), unit.realm());
+            lights.extend(bones_of(assets, unit, poses, *id).map(|bones| glow.shapes(&bones, time, light)).into_iter().flatten());
         }
         lights.extend(self.lights_of_kain(assets, unit, poses, frame, way));
         if let Some(burning) = self.units.get_mut(name) {
@@ -623,7 +630,7 @@ impl Flames {
         let burning = self.units.entry(name.to_string()).or_default();
         burning.started.retain(|(id, ..)| unit.live().get(*id).is_ok() || shots.contains_key(id));
         let asked: HashSet<LiveId> = burning.started.iter().map(|(id, ..)| *id).collect();
-        let shots = shots.into_iter().map(|(id, places)| Burner { id, works: [].into(), bones: places.iter().map(|place| place.at).collect() });
+        let shots = shots.into_iter().map(|(id, places)| Burner { id, works: [].into(), bones: places.iter().map(|place| place.at).collect(), haze: 0 });
         let mut burners: Vec<_> = shots.collect();
         for (id, object) in unit.live().iter() {
             if !object.visible {
@@ -642,7 +649,7 @@ impl Flames {
             {
                 bones.extend(arm.blade.bones.iter().map(|bone| hand.point(bone.map(|side| side as f32)).map(|side| side.round() as i32)));
             }
-            burners.push(Burner { id, works, bones });
+            burners.push(Burner { id, works, bones, haze: unit.haze(id).into() });
         }
         let passed = frame.saturating_sub(self.units.get(name).map_or(0, |burning| burning.frame));
         self.advance(name, frame, unit.realm().vertex_weight(), &burners);
@@ -760,7 +767,7 @@ impl Flames {
                         kindled.extend(glows.map(|(bones, half)| (id, Work::Glows(Glow::along(bones, half)), 0)));
                     }
                     let Some(look) = look(&common, 0, 0) else { continue };
-                    let burner = Burner { id, works: [].into(), bones };
+                    let burner = Burner { id, works: [].into(), bones, haze: 0 };
                     for bone in fire.flames {
                         self.emit(&Work::Throws(burst(look, bone)), &burner, 0, 0, &mut spilt);
                     }
@@ -956,6 +963,8 @@ impl Flames {
             if emitter.swaps {
                 from = [blend(from[0], from[2], spectral), from[1], blend(from[2], from[0], spectral)];
             }
+            // Of a transparent body it starts that far gone, and with less light too.
+            let dim = |colour: [u8; 3]| colour.map(|part| blend(part, 0, burner.haze));
             particles.push(Particle {
                 at,
                 was: at,
@@ -971,9 +980,9 @@ impl Flames {
                 size: emitter.size,
                 scale: if emitter.shrink == 0 { ONE } else { emitter.scale },
                 shrink: emitter.shrink,
-                colours: [from, to],
-                fade: 0,
-                fades: ONE / emitter.life,
+                colours: [dim(from), dim(to)],
+                fade: burner.haze,
+                fades: (ONE - burner.haze) / emitter.life,
                 life: emitter.life,
             });
         }
@@ -1144,7 +1153,7 @@ mod tests {
 
     fn burner(emitters: Vec<Emitter>, at: [i32; 3]) -> (LiveId, Burner) {
         let id = LiveId { index: 0, generation: 1 };
-        (id, Burner { id, works: emitters.into_iter().map(Work::Throws).collect(), bones: vec![[0; 3], at] })
+        (id, Burner { id, works: emitters.into_iter().map(Work::Throws).collect(), bones: vec![[0; 3], at], haze: 0 })
     }
 
     #[test]
@@ -1183,6 +1192,20 @@ mod tests {
         // In the spectral realm it burns blue.
         flames.advance("a", 300, ONE, std::slice::from_ref(&fire));
         assert!(flames.sprites("a", 600, [0; 3], None).all(|sprite| sprite.colour[0] == 0 && sprite.colour[2] > 0));
+    }
+
+    #[test]
+    fn a_transparent_body_burns_with_less_light() {
+        let light = |haze: i32| {
+            let mut flames = Flames::default();
+            let (_, mut fire) = burner(emitters(&model(&[[TABLE, 1, 0, 0]], 1), &common()), [1000, 0, 500]);
+            fire.haze = haze;
+            flames.advance("a", 100, 0, std::slice::from_ref(&fire));
+            flames.sprites("a", 200, [0; 3], None).map(|sprite| u32::from(sprite.colour[0])).max().expect("a flame")
+        };
+        let [whole, half, none] = [0, ONE / 2, ONE].map(light);
+        // Its colour is halved, and it is halfway to its last one.
+        assert!(whole > 0 && none == 0 && half < whole / 2, "{whole} {half} {none}");
     }
 
     #[test]
