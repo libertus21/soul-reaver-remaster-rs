@@ -4,6 +4,7 @@
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::kain::Kain;
+use crate::engine::dumah::Dumah;
 use crate::engine::rahab::Rahab;
 use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
@@ -52,6 +53,8 @@ pub struct MonsterSetup {
     pub death: u8,
     /// The health it has lost before, in 1/4096 units.
     pub lost: i64,
+    /// Dumah: nothing binds him any more, by a saved game.
+    pub freed: bool,
     /// The realm flag: the variant's spectral byte, toggled by command 3.
     pub spectral: bool,
     /// Model flag `0x10000`.
@@ -128,6 +131,7 @@ impl MonsterSetup {
             soul,
             placed_soul,
             lost: 0,
+            freed: false,
             death,
             spectral: variant.spectral,
             boss: attributes.flags & 0x10000 != 0,
@@ -264,6 +268,7 @@ pub struct MonsterBrain {
     pub(super) kain: Option<Box<Kain>>,
     pub(super) zephon: Option<Box<Zephon>>,
     pub(super) rahab: Option<Box<Rahab>>,
+    pub(super) dumah: Option<Box<Dumah>>,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -296,6 +301,7 @@ impl MonsterBrain {
             kain: None,
             zephon: None,
             rahab: None,
+            dumah: None,
         }
     }
 
@@ -496,7 +502,7 @@ impl MonsterBrain {
             return act;
         }
         let known = if self.is_enemy() { self.sensed } else { None };
-        if self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
+        if self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {

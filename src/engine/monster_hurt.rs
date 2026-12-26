@@ -193,7 +193,7 @@ impl MonsterBrain {
 
     /// What a saved game keeps of it.
     pub fn note(&self) -> Wounds {
-        Wounds { lost: self.hurt.lost, dead: self.defeated() && !self.weak(), souled: self.hurt.souled }
+        Wounds { lost: self.hurt.lost, dead: self.defeated() && !self.weak(), souled: self.hurt.souled, freed: self.is_free() }
     }
 
     /// Dead, and its body will go.
@@ -635,6 +635,9 @@ impl MonsterBrain {
         if let Some(counts) = self.rahab_struck() {
             return counts;
         }
+        if let Some(counts) = self.dumah_struck(position, blow) {
+            return counts;
+        }
         if self.zephon.is_some() {
             self.notice(position, blow.from);
             return self.zephon_struck(blow).unwrap_or(false);
@@ -666,6 +669,14 @@ impl MonsterBrain {
         self.fight.was_hit();
         self.switch(state);
         true
+    }
+
+    /// Reel from a blow that does not hurt.
+    pub(super) fn flinch(&mut self, position: [i32; 3], blow: Blow) {
+        self.hurt.blow = Some(blow);
+        self.notice(position, blow.from);
+        self.fight.was_hit();
+        self.switch(REELING);
     }
 
     fn notice(&mut self, position: [i32; 3], from: [i32; 3]) {

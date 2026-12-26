@@ -74,6 +74,8 @@ pub struct Wounds {
     pub lost: i64,
     pub dead: bool,
     pub souled: bool,
+    /// Dumah: nothing binds him any more.
+    pub freed: bool,
 }
 
 /// How an object of a record is, by the number of the record.
@@ -172,6 +174,9 @@ impl Memory {
                 }
                 if let Some(wounds) = &thing.wounds {
                     line("monster", &[slot[0], wounds.lost, wounds.dead.into(), wounds.souled.into()]);
+                    if wounds.freed {
+                        line("free", &slot);
+                    }
                 }
             }
         }
@@ -250,8 +255,9 @@ impl UnitMemory {
             "path" => things.get_mut(&slot)?.path = Some(all(rest)?),
             "monster" => {
                 let [lost, dead, souled] = all(rest)?;
-                things.get_mut(&slot)?.wounds = Some(Wounds { lost, dead: dead != 0, souled: souled != 0 });
+                things.get_mut(&slot)?.wounds = Some(Wounds { lost, dead: dead != 0, souled: souled != 0, freed: false });
             }
+            "free" if rest.is_empty() => things.get_mut(&slot)?.wounds.as_mut()?.freed = true,
             _ => return None,
         }
         Some(())
@@ -271,7 +277,7 @@ mod tests {
 
     fn memory() -> Memory {
         let thing = Thing { at: [-5, 6, 7], turned: [0, -1, 2048], undrawn: true, ..Thing::default() };
-        let wounds = Some(Wounds { lost: 8192, dead: true, souled: false });
+        let wounds = Some(Wounds { lost: 8192, dead: true, souled: false, freed: true });
         let things = [
             (3, Thing { switch: Some([5, 2]), ..thing.clone() }),
             (4, Thing { path: Some([1, 2, 3, 4, 5, 6, 7, -1]), ..thing.clone() }),

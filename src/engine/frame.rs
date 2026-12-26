@@ -935,6 +935,7 @@ pub struct FrameState {
     gate_awake: bool,
     guest_damage: i64,
     guest_holds: u64,
+    guest_drains: i64,
     /// What Zephon makes in his fight.
     brood: brood::Brood,
     newcomers: u64,
@@ -1114,6 +1115,7 @@ impl FrameState {
             gate_awake: false,
             guest_damage: 0,
             guest_holds: 0,
+            guest_drains: 0,
             brood: brood::Brood::default(),
             newcomers: 0,
             visitor_sight: 0,
@@ -1524,6 +1526,7 @@ impl FrameState {
             main.script_place = main.script_place.or(used);
         }
         main.hold_him(std::mem::take(&mut self.guest_holds));
+        main.drain_him(std::mem::take(&mut self.guest_drains));
         let damage = std::mem::take(&mut self.guest_damage);
         if damage > 0 {
             main.hit_player(damage);
@@ -2885,7 +2888,7 @@ impl FrameState {
         let awake: Vec<LiveId> = self
             .monsters
             .iter()
-            .filter(|(id, brain)| brain.setup.spectral == spectral && acts(**id, brain))
+            .filter(|(id, brain)| brain.is_in(spectral) && acts(**id, brain))
             .map(|(id, _)| *id)
             .collect();
         for id in &awake {
@@ -2900,13 +2903,14 @@ impl FrameState {
         self.gather_brood();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
-        let mut holds = 0;
+        let (mut holds, mut drains, mut shakes) = (0, 0, false);
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
             };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
+            brain.sees_realm(spectral, self.realm.morph_time() == crate::engine::realm::MORPH_DONE, self.guest.is_none());
             let act = if brain.duty() {
                 MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
             } else {
@@ -2916,7 +2920,7 @@ impl FrameState {
             if let Some(place) = act.place {
                 object.position = place;
                 // The place is where Raziel is.
-                let unit = self.guest_view.and_then(|view| view.unit);
+                let unit = self.guest_view.and_then(|view| view.unit).filter(|_| !brain.is_dumah());
                 for (id, unit) in [Some(*id), sword].into_iter().flatten().zip(std::iter::repeat(unit)) {
                     unit.into_iter().for_each(|unit| self.cast.obey(id, CastOrder::Visit(unit)));
                 }
@@ -2958,6 +2962,8 @@ impl FrameState {
                 }
             }
             shots.extend(act.shot);
+            drains += act.drains.unwrap_or(0);
+            shakes |= act.shakes;
             if brain.takes_cry() {
                 cries.push(object.position);
             }
@@ -3002,6 +3008,11 @@ impl FrameState {
             self.guest_holds = self.guest_holds.max(holds);
         } else {
             self.hold_him(holds);
+        }
+        self.drain_him(drains);
+        if shakes {
+            let (frames, percent) = crate::engine::glyphs::STONE_SHAKE;
+            self.obey_scene(PlayerOrder::Shake(frames, percent));
         }
         for shot in shots {
             // It flies at the middle of him.
@@ -4079,7 +4090,7 @@ impl FrameState {
     /// Whether a monster shares the player's plane.
     fn awake(&self, brain: &MonsterBrain) -> bool {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
-        brain.setup.spectral == spectral
+        brain.is_in(spectral)
     }
 
     /// The hands of Raziel's attack against the bodies of the monsters: the
@@ -6218,7 +6229,7 @@ impl FrameState {
                 Err(_) => continue,
             };
             // A monster that fights moves by its own clips.
-            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg() || brain.is_rahab()) || !self.cast.wanders(id) {
+            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg() || brain.is_rahab() || brain.is_dumah()) || !self.cast.wanders(id) {
                 continue;
             }
             let patrol = match self.patrols.get_mut(&id) {

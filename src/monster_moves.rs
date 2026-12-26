@@ -224,6 +224,8 @@ pub struct MonsterMoves {
     pub zephon: Option<std::sync::Arc<crate::engine::zephon::Traits>>,
     /// What only the model of Rahab has.
     pub rahab: Option<std::sync::Arc<crate::engine::rahab::Traits>>,
+    /// What only the model of Dumah has.
+    pub dumah: Option<crate::engine::dumah::Traits>,
 }
 
 /// The bones of a burning body: `+0x1B`..`+0x1F` throw the flames, and a glow
@@ -356,7 +358,8 @@ impl MonsterMoves {
         }
         let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         let rahab = crate::engine::rahab::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
-        Some(Self { melchiah, kain, zephon, rahab, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
+        let dumah = crate::engine::dumah::Traits::read(data, record);
+        Some(Self { melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

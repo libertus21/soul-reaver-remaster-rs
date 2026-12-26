@@ -32,6 +32,17 @@ impl FrameState {
         self.player_held_for = self.player_held_for.max(ticks);
     }
 
+    /// A monster drains his health: `0x1000` is as much as he loses by himself.
+    pub(super) fn drain_him(&mut self, amount: i64) {
+        if amount == 0 || self.player_rite.is_some() {
+        } else if self.player.is_some() {
+            self.player_health.environment(self.realm.player_plane(), amount);
+            self.reaver_goes();
+        } else {
+            self.guest_drains += amount;
+        }
+    }
+
     /// Kain and his sword, while he is between two places.
     pub(super) fn veiled(&self) -> [Option<LiveId>; 2] {
         let him = self.monsters.iter().find(|(_, brain)| brain.vanished()).map(|(id, _)| *id);
