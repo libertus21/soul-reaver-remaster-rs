@@ -31,7 +31,8 @@ Time is in milliseconds. Speeds are per 1/30 s frame, as in the original.
   its frame counter `& 31` is 16 or more.
 - **Idle** (state 2): across, it brakes by at most 3 a frame.
   - After 3000 ms plus a random part of 3000 ms it wanders (state 5).
-- **Fading**: 6500 ms after its creation it fades out over 100 ms.
+- **Fading**: 6500 ms after its creation it fades out in 100 frames of 1/30 s. The
+  6500 ms begin again while Raziel sucks.
   - Then it gets the instance flag that puts it in the **spectral realm**.
     `MORPH_SetupInstanceFlags` makes it active only while the world is
     spectral.
@@ -115,7 +116,6 @@ of a bar.
   - wandering (state 5) and fleeing (state 19);
   - a soul flying back to its body (pulling the weapon out returns it at
     once);
-  - the fade's transparency;
   - the effects and the controller rumble.
 - Sucking humans alive (their state 27) is not reproduced.
 - He stands while he sucks. Started from the walk, the original keeps his

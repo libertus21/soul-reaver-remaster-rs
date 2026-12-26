@@ -164,4 +164,5 @@ the egg and the sting with a unit that places `walboss`.
 - The egg falls and rolls as any thrown weapon does here.
 - The pieces of the shell start from its rest pose, not from the open one, and make the
   sound of a broken weapon if it has one.
+- In the spectral realm he is not seen, and his legs only now and then (`particles.md` §18).
 - The legs do not bleed, and there is no light of the blow.

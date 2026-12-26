@@ -120,7 +120,6 @@ stamp to `frame`.
 - He stays on his side of a doorway if the unit behind it is not loaded.
 - `.33 = 3` does nothing.
 - The light of his circle and of the drain are in `particles.md` §12 and §13.
-- Not drawn: how he fades when the
-  realm changes.
+- When the realm changes he fades out, goes to his other place unseen and fades in (`particles.md` §18).
 - The original does not hold Raziel in some states in the air. Which ones is UNKNOWN; here
   he is held in all.

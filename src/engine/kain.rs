@@ -2,6 +2,7 @@
 //! what the function table of his kind does instead of the common states of
 //! [`MonsterBrain`].
 
+use crate::engine::fading::ALL;
 use crate::engine::glows::Shape;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::MonsterAct;
@@ -404,6 +405,7 @@ impl MonsterBrain {
         if state != FIRING {
             boss.rays = None;
         }
+        self.fading.set(0);
         match state {
             VANISHING => {
                 boss.leap = Leap::Leaves;
@@ -443,6 +445,7 @@ impl MonsterBrain {
         match boss.leap {
             Leap::Leaves => {
                 (boss.leap, boss.until) = (Leap::FadesOut, clock + frames(boss.traits.fades_out + 1));
+                self.fading.to(ALL, boss.traits.fades_out.into());
             }
             _ if clock < boss.until => {}
             Leap::FadesOut if boss.leaves => (boss.left, boss.leap) = (true, Leap::Gone),
@@ -450,6 +453,7 @@ impl MonsterBrain {
             Leap::Gone => {
                 boss.goal = boss.place_far_from(prey.position).unwrap_or(position);
                 (boss.leap, boss.until) = (Leap::FadesIn, clock + frames(boss.traits.fades_in + 1));
+                self.fading.to(0, boss.traits.fades_in.into());
                 let goal = boss.goal;
                 act.place = Some(goal);
                 self.face(perception::facing_toward(goal, prey.position));
@@ -581,6 +585,7 @@ mod tests {
     fn until(brain: &mut MonsterBrain, at: &mut [i32; 3], prey: &Prey, done: impl Fn(&MonsterBrain) -> bool) -> (Vec<i64>, u64, u64) {
         let (mut damage, mut holds) = (Vec::new(), 0);
         for tick in 1..2000 {
+            brain.fades_on(&crate::engine::realm::Realm::default(), tick % 2 == 0);
             let act = brain.think(*at, prey, None, &CollisionMesh::default());
             *at = act.place.unwrap_or(*at);
             damage.extend(act.damage);
@@ -609,10 +614,13 @@ mod tests {
         }
         assert_eq!((brain.state(), brain.vanished()), (STANDING, false), "nobody is in the level");
         brain.sees_marks(|| MARKS.to_vec());
+        until(&mut brain, &mut at, &victim, |brain| brain.faint() == ALL / 2);
         until(&mut brain, &mut at, &victim, MonsterBrain::vanished);
+        assert_eq!(brain.faint(), ALL);
         until(&mut brain, &mut at, &victim, |brain| !brain.vanished());
         assert_eq!((at, brain.facing()), ([0, -6000, 0], 0x800), "he looks at him from there");
         until(&mut brain, &mut at, &victim, state(CHARGING));
+        assert_eq!(brain.faint(), 0);
         assert_eq!(brain.charge(), Some((usize::from(brain.setup.moves.as_ref().unwrap().attacks[0].bone), 0x1000)));
         // From the way in, the middle is far enough.
         let mut far = Kain::new(&traits());

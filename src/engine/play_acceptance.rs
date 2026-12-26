@@ -396,8 +396,9 @@ fn the_capsule_fixture_is_unchanged_by_the_motion_stage() {
 }
 
 // Static digest of the monster fixture, pinned while the locomotion stage is
-// off. Re-pin only with a deliberate acceptance-contract change.
-const GOLDEN_STATIC_MONSTER_DIGEST: u64 = 0xfb18_159c_57f1_386b;
+// off. Re-pin only with a deliberate acceptance-contract change. The last one:
+// the monster is of the material realm and the unit is spectral, so it is hidden.
+const GOLDEN_STATIC_MONSTER_DIGEST: u64 = 0x073d_c8c0_cde1_7ed4;
 
 #[test]
 fn disabling_synthetic_motion_restores_the_static_monster_digest() {
