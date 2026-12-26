@@ -91,6 +91,6 @@ the colour `1F 1F BF`; its radii go from 128 and 1024 to 0 and 64.
   at half speed.
 - The hand is taken where the clip of the shot has it.
 - The three near lights end at three heights of his body, not at bones.
-- He does not fade: he is drawn until he is gone. His sounds are missing.
+- His sounds are missing.
 - The ways of `chrono1` (`monster.33 = 1`, `5`, `6`, `7`, other targets of `.A3`) are
   not done. There he is a common monster.

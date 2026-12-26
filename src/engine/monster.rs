@@ -3,6 +3,7 @@
 //! initialiser's order (`docs/notes/monster-params.md` §2 and §7).
 
 use crate::engine::collision::CollisionMesh;
+use crate::engine::fading::{Fading, Peek};
 use crate::engine::kain::Kain;
 use crate::engine::dumah::Dumah;
 use crate::engine::rahab::Rahab;
@@ -267,6 +268,9 @@ pub struct MonsterBrain {
     pub(super) fight: Fight,
     pub(super) hurt: Hurt,
     pub(super) ghost: Ghost,
+    /// How transparent it is by itself.
+    pub(super) fading: Fading,
+    pub(super) peek: Peek,
     pub(super) melchiah: Option<Box<Melchiah>>,
     pub(super) kain: Option<Box<Kain>>,
     pub(super) zephon: Option<Box<Zephon>>,
@@ -301,6 +305,8 @@ impl MonsterBrain {
             path: None,
             fight: Fight::new(0),
             ghost: Ghost::default(),
+            fading: Fading::default(),
+            peek: Peek::default(),
             melchiah: None,
             kain: None,
             zephon: None,

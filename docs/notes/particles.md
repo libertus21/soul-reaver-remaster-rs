@@ -354,7 +354,8 @@ not Raziel gives only sparks, from any bone.
 ## 14. A body that burns away (CONFIRMED)
 
 A dead body lies where it is while its soul is out. Once Raziel has eaten the soul, or if there was none, a
-plane goes through it in 4096 ms and nothing is left behind it. The body is then gone.
+plane goes through it in 4096 ms and nothing is left behind it. The body is then gone. That of a human does
+not burn: in the same 4096 ms it only turns transparent (§18).
 
 - The plane goes from the monster's bone `+0x19` to its bone `+0x21`, at a right angle to the way
   between them. It starts an eighth of that way before the first and ends as much after the second.
@@ -434,7 +435,38 @@ A body that is not solid is drawn after the solid ones, over what is behind it, 
 own colour. It still writes its depth, so it hides the particles behind it and its own far side where that is
 drawn later.
 
+## 18. Who comes and goes bit by bit (CONFIRMED)
+
+It is the number of §17. A step is the way divided by the frames, in whole numbers and at least 1.
+
+- **Born in sight.** A monster nearer to the camera than where the fog of the unit begins starts at 4096 and is
+  solid 20 frames later. Those of both realms do not.
+- **A soul** goes to 4096 in 100 frames, 6500 ms after its birth (`souls.md` §2). Then it is one of the spectral realm.
+- **A dead human**: the milliseconds since it is dead, up to 4096.
+- **Kain** goes in 30 frames, is gone for 30 and comes back in 30, and his sword with him. A blow makes him solid.
+
+**The change of realm.** 38 models have the class flag `0x2000000`: the monsters, their eggs, souls, birds, the portals of
+the spectral realm, dust, some pipes. They are of one realm. The header flag 8, the variant of a monster or the life of
+a soul tell which. During the change those of both are drawn. With `w` the part of the time that has passed, those of the new realm show
+`(4096 - number) * w` and those of the old one the rest. It is even, unlike the change of the rooms. At its end those of the
+old realm are not drawn any more.
+
+23 models have the header flag `0x80000` and are in both. Of these the bosses fade out in the first third of
+the change, are gone in the second and come back in the last, each to its number in that realm:
+
+| | material | spectral |
+|---|---|---|
+| Dumah | 0 | 0; while he is gone he goes from his body to his ghost, or back |
+| Melchiah | that of his ghost | the same |
+| the body of Zephon | 0 | 4096 |
+| a leg of Zephon | 0 | 4096, but it shows itself: after 1980 ms it comes in 990, stays 1980 and goes in 990. 9900 ms later it begins again |
+
+`tools/py/realm_objects.py` lists them all.
+
 ## In the engine
+
+`engine::fading` has the numbers of §18, and `FrameState::haze` says which one an object has now. `elsewhere` hides
+those of the other realm, and the fog that counts for a birth is seen from Raziel, as for all that is far.
 
 `MonsterBrain::haunt` keeps the colour and the transparency of a ghost, `MonsterBrain::aura` is its glow and
 `faint` how transparent it or Melchiah is. `Shine` takes that to the mesh, `merge_scene` puts the solid faces of such a
@@ -483,6 +515,9 @@ table on Raziel in `nightb3`, with rings and bolts. The flashes were only tested
 their numbers. Blood of every colour was rendered on three of Raziel's attacks, with
 the wound put in by hand. A fight was not watched on screen.
 
+The change of realm was watched in a window in `chapel4`, whose vampires go while its wraiths come, and by the numbers
+in `train5` and in the fights with Dumah and Zephon.
+
 ## Limits
 
 - Types 8, 10 to 12 and 19 to 21 are missing. 17
@@ -495,9 +530,9 @@ the wound put in by hand. A fight was not watched on screen.
   Here it stays at what struck.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
-- A monster born in sight comes out of nothing in 20 frames, a soul goes in 100, and the bodies of the spectral realm
-  come and go with the change of realm. Here they appear and go at once. Particles and glows of a transparent body
-  should change with it too.
+- Particles and glows of a transparent body should be weaker too. Here they are not, so the flame of a soul is there
+  from the start of a change of realm.
+- Melchiah and Zephon do nothing while Raziel is in the spectral realm. In the original Melchiah may.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
 - `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
   were not followed.

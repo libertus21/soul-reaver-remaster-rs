@@ -1,12 +1,14 @@
 //! Dumah on his throne (`docs/notes/dumah.md`): what the function table of his
 //! kind does instead of the common states of [`MonsterBrain`].
 
+use crate::engine::fading;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::{MonsterAct, Verdict, RUN, WALK};
 use crate::engine::monster_hurt::{Blow, DEAD, DYING, REELING};
 use crate::engine::perception::{self, Prey, Sensed, SEEN};
 use crate::engine::planner::Lead;
 use crate::engine::player_health::approx_distance;
+use crate::engine::realm::{Plane, Realm};
 use crate::engine::zephon::{far, milliseconds, span, wrapped, TURN};
 
 /// The model flags of his kind.
@@ -260,12 +262,15 @@ impl MonsterBrain {
         self.dumah.is_some() || self.setup.spectral == spectral
     }
 
-    /// Which realm Raziel is in, whether the change to it is over, and whether he
-    /// is in the same unit.
-    pub fn sees_realm(&mut self, spectral: bool, settled: bool, beside: bool) {
+    /// Which realm Raziel is in, and whether he is in the same unit. In a change of
+    /// realm he goes to his other place once nobody sees him.
+    pub fn sees_realm(&mut self, realm: &Realm, beside: bool) {
         if let Some(boss) = &mut self.dumah {
-            boss.moves |= boss.spectral != spectral;
-            (boss.spectral, boss.settled, boss.beside) = (spectral, settled, beside);
+            let spectral = realm.player_plane() == Plane::Spectral;
+            if boss.spectral != spectral && fading::unseen(realm) {
+                (boss.spectral, boss.moves) = (spectral, true);
+            }
+            (boss.settled, boss.beside) = (realm.settled().is_some(), beside);
         }
     }
 
@@ -666,6 +671,7 @@ pub(crate) mod tests {
     use crate::engine::collision::CollisionMesh;
     use crate::engine::monster::{Footing, MonsterSetup};
     use crate::monster_data::{tests::synthetic_monster, MonsterAttributes};
+    use crate::engine::realm::TICK_TIME_MULT;
     use crate::monster_moves::{tests::clip, MonsterClip, MonsterMoves};
     use std::sync::Arc;
 
@@ -738,10 +744,19 @@ pub(crate) mod tests {
     #[test]
     fn his_ghost_leaves_the_throne_and_only_hunts_there() {
         let (mut brain, mut at) = (dumah(), HOME);
-        brain.sees_realm(true, false, true);
+        let mut realm = Realm::default();
+        realm.request_shift();
+        brain.sees_realm(&realm, true);
+        tick(&mut brain, &mut at, [0, -900, 0]);
+        assert_eq!(at, HOME, "one still sees him");
+        (0..40).for_each(|_| drop(realm.step(TICK_TIME_MULT)));
+        assert_eq!(brain.haze(&realm), fading::ALL);
+        brain.sees_realm(&realm, true);
         tick(&mut brain, &mut at, [0, -900, 0]);
         assert_eq!(at, [-500, 0, 0]);
-        brain.sees_realm(true, true, true);
+        let realm = Realm::settled_spectral();
+        assert_eq!(brain.haze(&realm), 0);
+        brain.sees_realm(&realm, true);
         for _ in 0..60 {
             tick(&mut brain, &mut at, [-500, -900, 0]);
         }
@@ -751,7 +766,7 @@ pub(crate) mod tests {
             tick(&mut brain, &mut at, [-500, -900, 0]);
         }
         assert_ne!(brain.state(), STANDING);
-        brain.sees_realm(false, false, true);
+        brain.sees_realm(&Realm::default(), true);
         tick(&mut brain, &mut at, [-500, -900, 0]);
         assert_eq!((at, brain.state()), (HOME, STANDING), "his body is still bound");
     }
@@ -808,7 +823,7 @@ pub(crate) mod tests {
         let (mut brain, mut at) = (dumah(), [0, -3500, 0]);
         brain.told(4, HOME);
         let far = [0, -20_000, 0];
-        brain.sees_realm(false, true, false);
+        brain.sees_realm(&Realm::default(), false);
         for _ in 0..3000 {
             tick(&mut brain, &mut at, far);
         }

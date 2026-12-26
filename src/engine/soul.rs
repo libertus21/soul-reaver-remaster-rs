@@ -4,8 +4,10 @@
 //! The velocities are per 1/30 s frame, kept in 1/4096 units so that the
 //! half frames of the 60 Hz tick add up.
 
+use crate::engine::fading::{self, Fading};
 use crate::engine::monster_fight::Play;
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
+use crate::engine::realm::Realm;
 use crate::player_moves::{Devours, Gait, DEVOUR_FROM};
 
 /// What a dead human's soul gives (`juice`): its health quartered, at most
@@ -17,9 +19,10 @@ pub const PLACED_JUICE: i16 = 0x2000;
 const RISE: i64 = 120;
 /// The birth state lasts 1500 ms, then it idles.
 const BIRTH_TICKS: u64 = 90;
-/// 6500 ms after its birth it fades into the spectral realm (the fade
-/// itself takes 100 ms).
-const FADE_TICKS: u64 = 396;
+/// 6500 ms after its birth, or after he last sucked at anything, it goes over to
+/// the spectral realm in so many frames of 1/30 s.
+const FADE_AFTER: u64 = 390;
+const FADES_IN: i32 = 100;
 /// Its largest speed on each axis, floating and drawn to him.
 const FLOAT: [i64; 3] = [15, 15, 17];
 pub(super) const DRAWN: [i64; 3] = [600, 600, 17];
@@ -48,8 +51,12 @@ pub struct Soul {
     phase: Phase,
     /// Ticks since its birth.
     age: u64,
+    /// Its age when it was last kept from leaving.
+    rests: u64,
     /// What it gives Raziel.
     pub juice: i16,
+    /// How transparent it is, while it goes over to that realm.
+    fading: Fading,
     /// It has faded into the spectral realm.
     pub spectral: bool,
     /// The body it came out of.
@@ -74,7 +81,7 @@ impl Soul {
     /// `MON_BirthSoul` and the birth state's entry.
     pub fn born(body: [i32; 3], juice: i16) -> Self {
         let at = [i64::from(body[0]), i64::from(body[1]), i64::from(body[2]) + RISE];
-        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase: Phase::Birth, age: 0, juice, spectral: false, body: None }
+        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase: Phase::Birth, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
     }
 
     /// One that a level has: it floats where it is, in the spectral realm.
@@ -86,10 +93,35 @@ impl Soul {
         self.fine.map(|axis| (axis >> 12) as i32)
     }
 
+    /// Left alone long enough, it goes over to the spectral realm.
+    fn fade(&mut self) {
+        if self.spectral || self.age % 2 != 0 {
+            return;
+        }
+        self.fading.frame();
+        if self.age <= self.rests + FADE_AFTER {
+        } else if self.fading.now() == fading::ALL {
+            (self.spectral, self.fading) = (true, Fading::default());
+        } else if self.fading.now() == 0 {
+            self.fading.to(fading::ALL, FADES_IN);
+        }
+    }
+
+    /// He sucks: it does not leave yet.
+    pub fn stays(&mut self) {
+        self.rests = self.age;
+    }
+
+    /// How transparent it is in the world as it is now, 4096 for all.
+    pub fn haze(&self, realm: &Realm) -> i32 {
+        fading::one_realm(self.fading.now(), self.spectral, realm)
+    }
+
     /// One tick. `drawn_to` is his bone 15 while he sucks, when it is in his
     /// realm and within [`REACH`]. Returns whether it reached him.
     pub fn tick(&mut self, drawn_to: Option<[i32; 3]>) -> bool {
         self.age += 1;
+        self.fade();
         let frame = (self.age - 1) / 2;
         let bob = if frame & 31 < 16 { BOB } else { -BOB };
         let mut accel = [0, 0, bob];
@@ -116,9 +148,6 @@ impl Soul {
                 // Floating, it comes to rest across.
                 for axis in 0..2 {
                     accel[axis] = -(self.velocity[axis] >> 12).clamp(-BRAKE, BRAKE);
-                }
-                if self.age >= FADE_TICKS {
-                    self.spectral = true;
                 }
                 FLOAT
             }
@@ -233,12 +262,17 @@ mod tests {
     #[test]
     fn left_alone_it_fades_into_the_spectral_realm() {
         let mut soul = Soul::born([0, 0, 0], HUMAN_JUICE);
-        for _ in 0..FADE_TICKS - 1 {
-            soul.tick(None);
-        }
-        assert!(!soul.spectral);
-        soul.tick(None);
-        assert!(soul.spectral, "6.5 s after its birth");
+        let realm = Realm::default();
+        let mut left = |soul: &mut Soul, ticks: u64| (0..ticks).for_each(|_| drop(soul.tick(None)));
+        left(&mut soul, 300);
+        soul.stays();
+        left(&mut soul, FADE_AFTER);
+        assert_eq!(soul.haze(&realm), 0, "6.5 s after he let it go");
+        left(&mut soul, 104);
+        assert!(!soul.spectral && (0x700..0x900).contains(&soul.haze(&realm)));
+        left(&mut soul, 110);
+        assert!(soul.spectral);
+        assert_eq!((soul.haze(&realm), soul.haze(&Realm::settled_spectral())), (fading::ALL, 0));
     }
 
     #[test]

@@ -69,6 +69,8 @@ pub struct Part {
     pub undrawn: bool,
     pub away: bool,
     pub circled: bool,
+    /// The realm it is of, `true` for the spectral one. Others are in both.
+    pub realm: Option<bool>,
     pub taken: bool,
     /// A script took it or put it somewhere: our own patrol leaves it there.
     pub led: bool,
@@ -85,6 +87,8 @@ pub struct Manner {
     pub undrawn: bool,
     /// It feels Raziel run in circles around it.
     pub circled: bool,
+    /// The realm it is of, `true` for the spectral one.
+    pub realm: Option<bool>,
     pub shows: Shows,
     /// Its groups of the level's lights, in each realm.
     pub light: [u8; 2],
@@ -110,7 +114,8 @@ impl Manner {
             Some(clip) => Shows::Loop(clip),
             None => Shows::Still,
         };
-        Self { undrawn: flags & object::UNDRAWN != 0, circled: flags & object::CIRCLED != 0, shows, light: [0; 2] }
+        let realm = (flags & object::ONE_REALM != 0).then(|| object::header_flags(bytes) & object::SPECTRAL != 0);
+        Self { undrawn: flags & object::UNDRAWN != 0, circled: flags & object::CIRCLED != 0, realm, shows, light: [0; 2] }
     }
 }
 
@@ -130,7 +135,7 @@ impl Cast {
         let hidden = flags & HIDDEN != 0;
         self.roles.insert(slot, id);
         let shine = Shine { groups: manner.light, ..Shine::default() };
-        let part = Part { undrawn: hidden || manner.undrawn, away: hidden, circled: manner.circled, shine, ..Part::default() };
+        let part = Part { undrawn: hidden || manner.undrawn, away: hidden, circled: manner.circled, realm: manner.realm, shine, ..Part::default() };
         self.parts.insert(id, part);
         let clip = match manner.shows {
             Shows::Own => return,

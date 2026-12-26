@@ -817,7 +817,7 @@ impl SceneAssets {
             items.push(DrawItem { mesh, world: unit.shift, visible: true, class, part: unit.part });
         }
 
-        let mut handles: BTreeMap<(String, [i16; 3], [u8; 2], Option<&str>), MeshHandle> = BTreeMap::new();
+        let mut handles: BTreeMap<(String, [i16; 3], [u8; 2], u16, Option<&str>), MeshHandle> = BTreeMap::new();
         let here = (live, poses, [0; 3], None);
         let around = beside.iter().map(|unit| (unit.live, unit.poses, unit.shift, Some(unit)));
         for (live, poses, shift, from) in std::iter::once(here).chain(around) {
@@ -850,7 +850,7 @@ impl SceneAssets {
                 let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
                 // Its marks are as black as the fire made them.
                 shine.charred &= skin.is_none();
-                let key = (object.name.clone(), rotation, shine.groups, unit);
+                let key = (object.name.clone(), rotation, shine.groups, shine.faint, unit);
                 let known = if posed.is_none() { handles.get(&key).copied() } else { None };
                 let handle = known.unwrap_or_else(|| {
                     let handle = MeshHandle(meshes.len() as u32);

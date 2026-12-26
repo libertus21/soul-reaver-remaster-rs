@@ -346,7 +346,7 @@ impl MonsterBrain {
     }
 
     /// It lies dead, or hangs dead on a marker.
-    fn lifeless(&self) -> bool {
+    pub(super) fn lifeless(&self) -> bool {
         self.state() == DEAD && !self.hurt.rising || self.state() == IMPALED && self.hurt.pinned
     }
 
@@ -677,11 +677,21 @@ impl MonsterBrain {
         }
     }
 
+    /// How far its dead body is gone, 4096 for all.
+    fn wasted(&self) -> Option<i32> {
+        let wastes = self.lifeless() && !self.stays_dead() && !self.has_left();
+        wastes.then(|| (self.clock().saturating_sub(self.hurt.dead_since) * 0x1000 / BODY_TICKS).min(0x1000) as i32)
+    }
+
     /// Its dead body burns away, and how far that is.
     pub fn dissolving(&self) -> Option<Dissolving> {
-        let moves = self.setup.moves.as_ref().filter(|_| self.lifeless() && !self.stays_dead() && !self.has_left())?;
-        let time = (self.clock().saturating_sub(self.hurt.dead_since) * 0x1000 / BODY_TICKS).min(0x1000) as i32;
-        Some(Dissolving { ends: moves.burns.ends(), time })
+        let moves = self.setup.moves.as_ref().filter(|_| !self.mortal())?;
+        Some(Dissolving { ends: moves.burns.ends(), time: self.wasted()? })
+    }
+
+    /// That of a human only turns transparent.
+    pub(super) fn ashes(&self) -> Option<i32> {
+        self.wasted().filter(|_| self.mortal())
     }
 
     /// Its body has lain long enough to disappear.
@@ -1278,6 +1288,10 @@ pub(crate) mod tests {
         brain.soulless();
         run(&mut brain, &mut position, 124);
         assert!(brain.dissolving().is_some_and(|body| (0x780..0x880).contains(&body.time)), "half of it is gone");
+        assert_eq!(brain.faint(), 0);
+        let vampire = std::mem::replace(&mut brain.setup.model_flags, 0x2008);
+        assert!(brain.dissolving().is_none() && (0x780..0x880).contains(&brain.faint()), "a human turns transparent");
+        brain.setup.model_flags = vampire;
         run(&mut brain, &mut position, 125);
         assert!(brain.gone());
     }

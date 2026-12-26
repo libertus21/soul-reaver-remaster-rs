@@ -3,11 +3,13 @@
 //! Raziel sucks it in.
 
 use crate::engine::collision::{Body, CollisionMesh};
+use crate::engine::fading;
 use crate::engine::glows::{Glow, FRAME};
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::{ahead, raised, ARRIVED, RUN, WALK};
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
+use crate::engine::realm::Realm;
 use crate::engine::soul::{integrate, pull, DRAWN, REACH};
 
 pub const WANDERING: i32 = 5;
@@ -31,6 +33,8 @@ const RISES: u8 = 4;
 /// How transparent it is without health, of 4096, and the frames it takes.
 const FAINT: i32 = 0x800;
 const FAINTS_IN: i32 = 0x14;
+/// The frames in which a monster appears.
+const APPEARS_IN: i32 = 0x14;
 /// With less health they run away.
 const HURT_ENOUGH: i64 = 0x2000;
 /// Its clips: shaking without health, and sucked in.
@@ -107,9 +111,56 @@ impl MonsterBrain {
         Some((glow, (self.clock() / 2) as i32 * FRAME))
     }
 
-    /// How transparent it is, 4096 for all.
-    pub fn faint(&self) -> i64 {
-        self.ghost_of_melchiah().unwrap_or_else(|| self.ghost.faint.into())
+    /// How transparent it is in its realm, 4096 for all.
+    pub fn faint(&self) -> i32 {
+        let melchiah = self.ghost_of_melchiah().map_or(0, |faint| faint as i32);
+        melchiah.max(self.ghost.faint).max(self.fading.now()).max(self.ashes().unwrap_or(0)).clamp(0, fading::ALL)
+    }
+
+    /// The bosses that are in both realms, and how transparent they are in the
+    /// material and in the spectral one.
+    fn both_realms(&self) -> Option<[i32; 2]> {
+        if self.is_dumah() {
+            Some([0; 2])
+        } else if self.is_leg() {
+            Some([self.peek.shows(), fading::ALL - self.peek.shows()])
+        } else if self.is_zephon() {
+            Some([0, fading::ALL])
+        } else {
+            self.ghost_of_melchiah().map(|_| [self.faint(); 2])
+        }
+    }
+
+    /// How transparent it is in the world as it is now.
+    pub fn haze(&self, realm: &Realm) -> i32 {
+        match self.both_realms() {
+            Some(_) if self.lifeless() => self.faint(),
+            Some(both) => fading::both_realms(both, realm),
+            None => fading::one_realm(self.faint(), self.setup.spectral, realm),
+        }
+    }
+
+    /// The realm it is of, `true` for the spectral one. `None` for both.
+    pub fn realm(&self) -> Option<bool> {
+        self.both_realms().is_none().then_some(self.setup.spectral)
+    }
+
+    /// Born where he can see it, it appears bit by bit.
+    pub fn appears(&mut self) {
+        if self.both_realms().is_none() {
+            self.fading.set(fading::ALL);
+            self.fading.to(0, APPEARS_IN);
+        }
+    }
+
+    /// A tick of how it fades, though it does nothing else.
+    pub fn fades_on(&mut self, realm: &Realm, frame: bool) {
+        if frame {
+            self.fading.frame();
+        }
+        if self.is_leg() {
+            self.peek.tick(realm);
+        }
     }
 
     /// One that Raziel devours instead of finishing it.

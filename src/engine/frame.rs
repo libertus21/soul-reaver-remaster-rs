@@ -126,6 +126,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 mod death;
+mod fades;
 mod brood;
 mod lair;
 mod near;
@@ -2221,7 +2222,7 @@ impl FrameState {
         let charred = monster.is_some_and(MonsterBrain::charred);
         let stone = monster.map_or(0, MonsterBrain::stone);
         let dissolving = monster.and_then(MonsterBrain::dissolving);
-        let faint = monster.map_or(0, |brain| brain.faint().clamp(0, 0x1000) as u16);
+        let faint = self.haze(id);
         Shine { charred, stone, faint, dissolving, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
@@ -2904,6 +2905,7 @@ impl FrameState {
     /// Time stands still for the monsters of the other plane, so they are
     /// skipped.
     fn tick_monsters(&mut self) {
+        self.tick_fades();
         let Some(prey) = self.guest.or_else(|| self.prey()) else {
             return;
         };
@@ -2960,7 +2962,7 @@ impl FrameState {
             };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
-            brain.sees_realm(spectral, self.realm.morph_time() == crate::engine::realm::MORPH_DONE, self.guest.is_none());
+            brain.sees_realm(&self.realm, self.guest.is_none());
             let act = if brain.duty() {
                 MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
             } else {
@@ -4045,9 +4047,13 @@ impl FrameState {
         let mut eaten = Vec::new();
         for (id, soul) in &mut self.souls {
             let Ok(object) = self.live.get_mut(*id) else { continue };
-            object.visible = soul.spectral == spectral && !self.cast.away(*id);
-            if !object.visible || self.frozen {
+            let there = !self.cast.away(*id);
+            object.visible = there && self.realm.settled().is_none_or(|plane| soul.spectral == (plane == crate::engine::realm::Plane::Spectral));
+            if !there || soul.spectral != spectral || self.frozen {
                 continue;
+            }
+            if mouth.is_some() {
+                soul.stays();
             }
             let near = |point: [i32; 3]| {
                 let gap = [0, 1, 2].map(|axis| f64::from(point[axis] - object.position[axis]));
@@ -5433,7 +5439,7 @@ impl FrameState {
             let Ok(position) = self.live.get(id).map(|object| object.position) else {
                 continue;
             };
-            let hidden = self.interaction.hides(id) || self.cast.undrawn(id) || veiled.contains(&Some(id));
+            let hidden = self.interaction.hides(id) || self.cast.undrawn(id) || self.elsewhere(id) || veiled.contains(&Some(id));
             let radius = if visitors.contains(&id) { self.visitor_sight.max(view.radius) } else { view.radius };
             let visible = within_radius(view.eye, position, radius) && !hidden;
             if let Ok(object) = self.live.get_mut(id) {
@@ -6459,6 +6465,9 @@ impl FrameState {
             if let Some(setup) = spawn.monster {
                 let footing = self.footing(position, &setup);
                 let mut brain = MonsterBrain::new(setup).place(position, id.index.wrapping_mul(0x9E37_79B1));
+                if self.shows_clearly(position) {
+                    brain.appears();
+                }
                 brain.create(footing);
                 brain.lair(&self.world.marks, self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
                 self.monsters.insert(id, brain);
