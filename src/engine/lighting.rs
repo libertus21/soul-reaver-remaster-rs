@@ -147,6 +147,8 @@ pub struct Shine {
     pub charred: bool,
     /// How much of it is stone, up to `0x1000`.
     pub stone: u16,
+    /// How transparent it is, `0x1000` for all.
+    pub faint: u16,
     /// Dead, it burns away.
     pub dissolving: Option<Dissolving>,
     /// The ring of light of a heartbeat on it.
@@ -171,7 +173,7 @@ pub fn char(colour: [u8; 3]) -> [u8; 3] {
 
 impl Default for Shine {
     fn default() -> Self {
-        Self { groups: [0; 2], floor: true, charred: false, stone: 0, dissolving: None, pulse: None }
+        Self { groups: [0; 2], floor: true, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None }
     }
 }
 

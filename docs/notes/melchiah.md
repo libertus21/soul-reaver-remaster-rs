@@ -77,6 +77,5 @@ all the same, and that is when `switch.90` is true: without it no gate ever clos
 
 - The way round walls is by the marks of the level, but how the original chooses among
   them was not read. Here it is the shortest.
-- As a ghost he should be half transparent. The amount is known, not drawn.
 - His blood, the wounds that each gate leaves, and the sounds of his blows are missing.
 - What he does while Raziel is in the spectral realm was not studied.

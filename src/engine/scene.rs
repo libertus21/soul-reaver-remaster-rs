@@ -133,6 +133,8 @@ pub struct MeshData {
     /// The marks on its skin, and where each vertex is on the model at rest. Both are empty without marks.
     pub marks: Vec<Mark>,
     pub rest: Vec<[f32; 3]>,
+    /// How transparent it is, `0x1000` for all.
+    pub faint: u16,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -881,6 +883,7 @@ impl SceneAssets {
                     if let Some(pulse) = shine.pulse {
                         data = pulse.shows(&data);
                     }
+                    data.faint = shine.faint;
                     meshes.push(data);
                     handle
                 });
@@ -1309,6 +1312,7 @@ pub(crate) fn remap_mesh(
         plain_from: None,
         marks: Vec::new(),
         rest: Vec::new(),
+        faint: 0,
     }
 }
 

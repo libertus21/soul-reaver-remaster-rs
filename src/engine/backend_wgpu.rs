@@ -38,6 +38,8 @@ pub(crate) struct MergedMesh {
     /// `(material, first_index, index_count)` in ascending material order, once
     /// for every part of the screen that items are limited to.
     pub(crate) ranges: Vec<(Option<ScreenPart>, u16, u32, u32)>,
+    /// The same for the solid faces of transparent bodies.
+    pub(crate) faint: Vec<(Option<ScreenPart>, u16, u32, u32)>,
     /// The same for the particles, by page.
     pub(crate) sprites: Vec<(Option<ScreenPart>, u16, u32, u32)>,
     /// Light without a texture: the part, the first index and how many.
@@ -54,20 +56,21 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
     let (mut vertices, mut marks) = (Vec::new(), Vec::new());
     let empty: Vec<Vec<u32>> = vec![Vec::new(); scene.material_count().max(1) + 1];
     let mut parts: Vec<(Option<ScreenPart>, Vec<Vec<u32>>)> = vec![(None, empty.clone())];
+    let mut faint = parts.clone();
 
     for item in scene.visible_items() {
         let Some(mesh) = scene.mesh(item.mesh) else {
             continue;
         };
-        if mesh.indices.is_empty() || mesh.positions.is_empty() {
+        if mesh.indices.is_empty() || mesh.positions.is_empty() || mesh.faint >= 0x1000 {
             continue;
         }
         let base = vertices.len() as u32;
         let part = parts.iter().position(|(part, _)| *part == item.part).unwrap_or_else(|| {
             parts.push((item.part, empty.clone()));
+            faint.push((item.part, empty.clone()));
             parts.len() - 1
         });
-        let by_material = &mut parts[part].1;
         let world = [
             item.world[0] as f32,
             item.world[1] as f32,
@@ -75,7 +78,8 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
         ];
         // The first of its marks and how many it has, if there is room for them.
         let marked = if mesh.marks.is_empty() || marks.len() + mesh.marks.len() > render::MARKS { 0 } else { (marks.len() << 8 | mesh.marks.len()) as u32 };
-        if marked != 0 {
+        let marked = marked | u32::from(mesh.faint) << 16;
+        if marked & 0xFFFF != 0 {
             marks.extend(mesh.marks.iter().copied());
         }
         for (index, position) in mesh.positions.iter().enumerate() {
@@ -104,6 +108,8 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
                 .get(triangle[0] as usize)
                 .copied()
                 .unwrap_or(1);
+            let clear = mesh.faint > 0 && painted(scene, material.max(1)).0 == Paint::Solid;
+            let by_material = if clear { &mut faint[part].1 } else { &mut parts[part].1 };
             let slot = usize::from(material)
                 .min(by_material.len() - 1)
                 .max(1);
@@ -116,17 +122,20 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
     }
 
     let mut indices = Vec::new();
-    let mut ranges = Vec::new();
-    for (part, by_material) in &parts {
-        for (material, bucket) in by_material.iter().enumerate().skip(1) {
-            if bucket.is_empty() {
-                continue;
+    let [ranges, faint] = [parts, faint].map(|parts| {
+        let mut ranges = Vec::new();
+        for (part, by_material) in &parts {
+            for (material, bucket) in by_material.iter().enumerate().skip(1) {
+                if bucket.is_empty() {
+                    continue;
+                }
+                let start = indices.len() as u32;
+                indices.extend_from_slice(bucket);
+                ranges.push((*part, material as u16, start, bucket.len() as u32));
             }
-            let start = indices.len() as u32;
-            indices.extend_from_slice(bucket);
-            ranges.push((*part, material as u16, start, bucket.len() as u32));
         }
-    }
+        ranges
+    });
 
     let sprites = merge_sprites(scene, &mut vertices, &mut indices);
     let beams = merge_beams(scene, &mut vertices, &mut indices);
@@ -134,6 +143,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
         vertices,
         indices,
         ranges,
+        faint,
         sprites,
         beams,
         marks,
@@ -493,6 +503,7 @@ pub struct WgpuBackend {
     pipeline: wgpu::RenderPipeline,
     /// The faces with holes.
     holes_pipeline: wgpu::RenderPipeline,
+    faint_pipeline: wgpu::RenderPipeline,
     /// The faces that mix, by [`Paint`] after the solid one.
     mixed_pipelines: [wgpu::RenderPipeline; 3],
     /// Takes `black` from the whole picture, for fades.
@@ -568,6 +579,7 @@ impl WgpuBackend {
         let faces = |faces, label| render::build_face_pipeline(&device, shown, layouts, faces, !shown.is_srgb(), label);
         let pipeline = faces(Faces::Solid, "engine play");
         let holes_pipeline = faces(Faces::Holes, "engine holes");
+        let faint_pipeline = faces(Faces::Faint, "engine transparent bodies");
         let black_pipeline = whole_pipeline(&device, shown, wgpu::BlendOperation::ReverseSubtract);
         let flash_pipeline = whole_pipeline(&device, shown, wgpu::BlendOperation::Add);
         let mixed_pipelines = [Paint::Half, Paint::Added, Paint::HalfAdded].map(|paint| {
@@ -606,6 +618,7 @@ impl WgpuBackend {
             config,
             pipeline,
             holes_pipeline,
+            faint_pipeline,
             mixed_pipelines,
             black_pipeline,
             flash_pipeline,
@@ -909,7 +922,7 @@ impl WgpuBackend {
             }
         }
         let mixed = mixed_ranges(scene, &merged);
-        if !mixed.is_empty() || !merged.sprites.is_empty() || !merged.beams.is_empty() {
+        if !merged.faint.is_empty() || !mixed.is_empty() || !merged.sprites.is_empty() || !merged.beams.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("engine mixed"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -932,12 +945,14 @@ impl WgpuBackend {
             }
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for (paint, (part, material, start, count)) in mixed {
+            let faint = merged.faint.iter().map(|range| (&self.faint_pipeline, range));
+            let mixed = mixed.into_iter().map(|(paint, range)| (&self.mixed_pipelines[paint as usize - 1], range));
+            for (pipeline, (part, material, start, count)) in faint.chain(mixed) {
                 pass.set_bind_group(0, &self.uniforms[cut(part)].1, &[]);
                 let [x, y, width, height] =
                     scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
                 pass.set_scissor_rect(x, y, width, height);
-                pass.set_pipeline(&self.mixed_pipelines[paint as usize - 1]);
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, self.material(scene, *material), &[]);
                 pass.draw_indexed(*start..*start + *count, 0, 0..1);
             }
@@ -1070,6 +1085,21 @@ mod tests {
         assert_eq!(merged.ranges, vec![(None, 1, 0, 3), (None, 2, 3, 3), (Some(part), 1, 6, 3)]);
         assert_eq!(super::scissor(part, 800, 600), [0, 0, 401, 600]);
         assert_eq!(super::scissor(super::WHOLE_SCREEN, 801, 599), [0, 0, 801, 599]);
+    }
+
+    #[test]
+    fn the_solid_faces_of_a_transparent_body_are_drawn_apart() {
+        let mut scene = scene();
+        scene.material_pages = vec![None, Some(7 | 0xC000)];
+        scene.meshes[0].faint = 0x800;
+        (scene.meshes[1].faint, scene.items[2].visible) = (0x400, true);
+        let merged = merge_scene(&scene);
+        assert_eq!(merged.faint, [(None, 1, 6, 3)], "light goes on being added");
+        assert_eq!(merged.ranges, [(None, 2, 0, 6)]);
+        let marked: Vec<_> = merged.vertices.iter().map(|vertex| vertex.marked).step_by(3).collect();
+        assert_eq!(marked, [0x800 << 16, 0x400 << 16, 0x400 << 16]);
+        scene.meshes[0].faint = 0x1000;
+        assert!(merge_scene(&scene).faint.is_empty(), "nothing is left of it");
     }
 
     #[test]

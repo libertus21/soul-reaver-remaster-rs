@@ -270,7 +270,6 @@ one that is near the enemy. It ends within 300 of it.
 - Each monster has its own random sequence. The original shares one.
 - Chance entries 6 and 7 stay off: nothing grabs him yet.
 - A weakened `sluagh` always runs: the ally that makes it stay is not modelled.
-  It is not drawn half transparent, and its glow does not follow its health.
 - Running, it also leaves a way its body does not fit. State 5 goes straight to
   its place and gives up after 4000 ms.
 - The bodies that Raziel hits are the spheres of the resting model, not of the

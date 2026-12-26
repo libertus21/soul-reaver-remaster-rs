@@ -580,6 +580,10 @@ impl Flames {
                 }
             }
         }
+        for (id, brain) in unit.monsters() {
+            let Some((glow, time)) = brain.aura().filter(|_| !unit.is_spent(*id)) else { continue };
+            lights.extend(bones_of(assets, unit, poses, *id).map(|bones| glow.shapes(&bones, time)).into_iter().flatten());
+        }
         lights.extend(self.lights_of_kain(assets, unit, poses, frame, way));
         if let Some(burning) = self.units.get_mut(name) {
             lights.extend(burning.whirl.shapes(way));

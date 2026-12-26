@@ -108,6 +108,16 @@ impl Glow {
         }
     }
 
+    /// The glow that a creature of the spectral realm has about one bone.
+    pub fn about(bone: usize, half: [i32; 2]) -> Self {
+        Self { bone, count: 1, half, ..Self::along([0; 2], 0) }
+    }
+
+    /// The same glow in one colour.
+    pub fn tinted(&self, colour: [u8; 3]) -> Self {
+        Self { colours: vec![colour], ..self.clone() }
+    }
+
     /// Put out the light of a fire `age` frames old: it fades. Other glows go on.
     pub fn put_out(&mut self, age: i32) {
         if self.lasts.is_none() && self.colours == [FIRELIGHT] {

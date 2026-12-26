@@ -383,9 +383,9 @@ impl MonsterBrain {
         self.melchiah.is_some() && matches!(self.state(), DYING | DEAD)
     }
 
-    /// How transparent he is, 4096 for all.
-    pub fn faint(&self) -> i64 {
-        self.melchiah.as_ref().map_or(0, |boss| boss.traits.fade * i64::from(boss.ghost) / i64::from(GHOST))
+    /// How transparent he is, 4096 for all. `None` for others.
+    pub(super) fn ghost_of_melchiah(&self) -> Option<i64> {
+        self.melchiah.as_ref().map(|boss| boss.traits.fade * i64::from(boss.ghost) / i64::from(GHOST))
     }
 
     /// He is among the bars, or not: he stays a ghost while he is.
