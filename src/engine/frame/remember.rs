@@ -2,6 +2,7 @@
 
 
 use super::FrameState;
+use super::strays::GUESTS;
 use crate::engine::cast;
 use crate::engine::event_runtime::EventRuntime;
 use crate::engine::live::LiveId;
@@ -21,12 +22,12 @@ impl FrameState {
 
     /// What of this unit is not as its file has it, with its scripts.
     pub fn remember(&self, scripts: Option<&EventRuntime>) -> UnitMemory {
-        let mut memory = UnitMemory { gone: self.cast.lost().clone(), ..UnitMemory::default() };
+        let mut memory = UnitMemory { gone: self.cast.lost().range(..GUESTS).copied().collect(), ..UnitMemory::default() };
         if let Some(events) = scripts {
             memory.vars = events.changed_vars();
             (memory.groups, memory.lifts) = events.changed_groups();
         }
-        for (slot, id) in self.cast.roles() {
+        for (slot, id) in self.cast.roles().filter(|(slot, _)| *slot < GUESTS) {
             let Some(thing) = self.thing(id) else { continue };
             let fades = self.monsters.get(&id).is_some_and(|brain| brain.fades());
             if fades && thing.wounds.is_some_and(|wounds| wounds.souled) {
@@ -61,7 +62,7 @@ impl FrameState {
             turned[2] = brain.facing() as i16;
         }
         let at = block.map_or(object.position, |block| block.base());
-        Some(Thing { at, turned, undrawn: part.undrawn, away: part.away, switch, path, wounds })
+        Some(Thing { at, turned, undrawn: part.undrawn, away: part.away, switch, path, wounds, unit: None })
     }
 
     /// Give a unit that has just been loaded back what it was. Its objects are
@@ -89,6 +90,7 @@ impl FrameState {
             }
             if let (Some(setup), Some(wounds)) = (&mut spawn.monster, thing.wounds) {
                 setup.facing = thing.turned[2].into();
+                // In another unit it is taken there from this one.
                 (setup.lost, setup.freed) = (wounds.lost, wounds.freed);
                 if wounds.dead {
                     // No weapon comes out of it: that is for those that a level

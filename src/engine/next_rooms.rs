@@ -75,6 +75,11 @@ impl NextRooms {
         self.looks.get_mut(name)
     }
 
+    /// Prepare it again.
+    pub fn forget(&mut self, name: &str) {
+        self.looks.remove(name);
+    }
+
     pub fn clear(&mut self) {
         self.looks.clear();
     }

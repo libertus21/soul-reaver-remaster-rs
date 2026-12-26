@@ -73,6 +73,11 @@ impl Abroad {
         self.units.iter().flat_map(changed).chain(self.far.clone()).collect()
     }
 
+    /// The unit where a monster of another one is.
+    fn host(&self, id: u32) -> Option<i16> {
+        self.units.iter().find(|(_, events)| events.guests.contains(&id)).map(|(unit, _)| *unit)
+    }
+
     fn near(&self, unit: i16) -> Option<&EventRuntime> {
         self.units.get(&unit).filter(|_| !self.asleep.contains(&unit))
     }
@@ -104,6 +109,12 @@ impl EventRuntime {
         let table = self.script.signals.get(signal_index)?.descriptor_table as usize;
         let entry = read_u32(&self.data, table.checked_add(usize::from(desc) * 4)?).filter(|entry| table != 0 && *entry != 0)? as usize;
         let unit = read_u32(&self.data, entry.checked_add(4)?)? as i16;
+        let id = match read_i16(&self.data, entry)? {
+            1 => read_u32(&self.data, entry.checked_add(8)?),
+            _ => None,
+        };
+        // A monster of that unit can be in another one.
+        let unit = id.filter(|id| !self.guests.contains(id)).and_then(|id| self.abroad.host(id)).unwrap_or(unit);
         self.unit.filter(|own| *own != unit)?;
         let id = match (kind, read_i16(&self.data, entry)?) {
             (Kind::Instance | Kind::Animate | Kind::Spline | Kind::Sound, 1) => {

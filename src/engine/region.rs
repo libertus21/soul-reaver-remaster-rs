@@ -8,10 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
+use crate::engine::collision::CollisionMesh;
 use crate::engine::doorway::Doorway;
-use crate::engine::frame::beyond::Found;
+use crate::engine::frame::beyond::{Found, WALL_REACH};
 use crate::engine::frame::gate::Beyond;
-use crate::engine::frame::{FrameError, FrameState};
+use crate::engine::frame::strays::Moved;
+use crate::engine::frame::{FLOOR_REACH, FrameError, FrameState};
+use crate::engine::live::LiveId;
 use crate::engine::memory::Memory;
 use crate::engine::play::{self, RunError};
 use crate::engine::scene::SceneAssets;
@@ -30,6 +33,22 @@ pub struct Place {
     pub doors: Vec<Doorway>,
 }
 
+/// A monster of a saved game that was in another unit than its own.
+struct Roamer {
+    home: String,
+    slot: usize,
+    unit: String,
+    /// It, out of its own unit, while the other one is not loaded.
+    moved: Option<(LiveId, Moved)>,
+}
+
+/// A monster that has gone from one unit into another, by who it was and is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub from: (String, LiveId),
+    pub to: (String, LiveId),
+}
+
 #[derive(Default)]
 pub struct Region {
     units: BTreeMap<String, FrameState>,
@@ -39,16 +58,20 @@ pub struct Region {
     /// The saved game that this one goes on from. A unit takes what is of it
     /// when it is loaded.
     memory: Memory,
+    roamers: Vec<Roamer>,
+    changes: Vec<Change>,
 }
 
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
 impl Region {
     /// Around a unit of a saved game.
     pub fn of(memory: Memory) -> Self {
-        Self { memory, ..Self::default() }
+        let things = memory.units.iter().flat_map(|(home, unit)| unit.things.iter().map(move |(slot, thing)| (home, *slot, thing)));
+        let away = things.filter_map(|(home, slot, thing)| Some(Roamer { home: home.clone(), slot, unit: thing.unit.clone()?, moved: None }));
+        Self { roamers: away.collect(), memory, ..Self::default() }
     }
 
     /// The game as it is now. `main` is the player's unit.
@@ -61,7 +84,12 @@ impl Region {
         for unit in self.units.values().chain([main]) {
             memory.units.insert(key(&unit.world().level.name), unit.remember(main.scripts_of(unit)));
         }
-        // A block in another unit is a thing of its own.
+        // What still waits for its unit is as it was.
+        for Roamer { home, slot, .. } in &self.roamers {
+            let thing = self.memory.units.get(home).and_then(|unit| unit.things.get(slot));
+            thing.map(|thing| memory.units.entry(home.clone()).or_default().things.insert(*slot, thing.clone()));
+        }
+        // A block or a monster in another unit is a thing of its own.
         for (home, thing) in self.units.values().chain([main]).flat_map(FrameState::strays_things) {
             memory.units.entry(home.unit.clone()).or_default().things.insert(home.slot, thing);
         }
@@ -101,7 +129,7 @@ impl Region {
 
     /// Forget every unit: the player was put somewhere else.
     pub fn clear(&mut self) {
-        (self.units, self.places) = (BTreeMap::new(), Vec::new());
+        *self = Self::of(std::mem::take(&mut self.memory));
     }
 
     /// Find the places around `main`. Returns the nearest unit that is not
@@ -117,6 +145,45 @@ impl Region {
         next
     }
 
+    /// Put a monster of a saved game in the unit where it was, once that is loaded.
+    /// Its own unit makes it. Returns whether there was one.
+    fn settle(&mut self, main: &mut FrameState, assets: &mut SceneAssets, bigfile: &Path) -> Result<bool, RunError> {
+        let here = key(&main.world().level.name);
+        for index in 0..self.roamers.len() {
+            let Roamer { home, slot, unit, .. } = &self.roamers[index];
+            let (home, slot, unit) = (home.clone(), *slot, unit.clone());
+            let there = unit == here || self.units.contains_key(&unit);
+            if there && home != here && !self.units.contains_key(&home) {
+                let Some(own) = self.load(main, assets, bigfile, &home)? else { continue };
+                self.units.insert(home.clone(), own);
+                self.tick_unit(main, &home).map_err(RunError::engine)?;
+            }
+            if self.roamers[index].moved.is_none() {
+                let number = |main: &FrameState, own: &FrameState, id| own.number_of(id, main.scripts_of(own));
+                let own = if home == here { Some(&*main) } else { self.units.get(&home) };
+                let Some((id, number)) = own.and_then(|own| own.cast().who(slot).map(|id| (id, number(main, own, id)))) else { continue };
+                let own = if home == here { &mut *main } else { self.units.get_mut(&home).expect("it is loaded") };
+                self.roamers[index].moved = own.take_monster(id, number).map(|moved| (id, moved));
+            }
+            if there {
+                let roamer = self.roamers.remove(index);
+                let there = if unit == here { Some(main) } else { self.units.get_mut(&unit) };
+                if let Some((there, (id, moved))) = there.zip(roamer.moved) {
+                    let now = there.put(moved, [0; 3]);
+                    self.changes.push(Change { from: (home, id), to: (unit, now) });
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The monsters that have gone from one unit into another since the last call,
+    /// by the names of the units in small letters.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
+    }
+
     /// Load the nearest unit that is missing, up to `depth` doorways away.
     /// Returns whether there was one, so a window can load one per frame.
     pub fn load_next(
@@ -126,6 +193,9 @@ impl Region {
         bigfile: &Path,
         depth: usize,
     ) -> Result<bool, RunError> {
+        if self.settle(main, assets, bigfile)? {
+            return Ok(true);
+        }
         let Some((name, _)) = self.join(main).filter(|(_, away)| *away <= depth) else { return Ok(false) };
         match self.load(main, assets, bigfile, &name)? {
             Some(unit) => {
@@ -171,8 +241,10 @@ impl Region {
         let beside: Vec<_> = beside.filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.tell_floors_beyond(&beside);
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
+        self.tell_roamers(main);
         self.pass_blocks(main);
         self.pass_throws(main);
+        self.pass_sent(main);
         if let Some(room) = main.gate_target() {
             main.look_through_gate(match self.units.get(room) {
                 None => Beyond::Unknown,
@@ -185,6 +257,31 @@ impl Region {
         let dark = self.units.iter_mut().filter(|(name, _)| taken || !names.contains(*name));
         dark.for_each(|(_, unit)| unit.stop_shining());
         Ok(())
+    }
+
+    /// The monster that goes from unit to unit is told the terrain behind the
+    /// doorways of the one it is in: the original tries that of every unit.
+    fn tell_roamers(&mut self, main: &mut FrameState) {
+        let home = key(&main.world().level.name);
+        let mut names = self.units.keys().cloned().chain([home.clone()]);
+        let found = names.find_map(|name| {
+            let unit = if name == home { &*main } else { self.units.get(&name)? };
+            Some((unit.roamer_at()?, name, unit))
+        });
+        let Some((at, name, unit)) = found else { return };
+        let shift = |name: &String| if *name == home { Some([0; 3]) } else { self.places.iter().find(|place| place.name == *name).map(|place| place.shift) };
+        let Some(here) = shift(&name) else { return };
+        let mut ground = CollisionMesh::default();
+        for door in unit.world().doorways.iter().filter(|door| !door.warp) {
+            let target = key(&door.target);
+            let next = if target == home { Some(&*main) } else { self.units.get(&target) };
+            let Some((next, there)) = next.zip(shift(&target)) else { continue };
+            let shift = std::array::from_fn(|axis| there[axis] - here[axis]);
+            ground.take_surfaces(next.world().monster_walls(), shift, at, FLOOR_REACH);
+            ground.take_walls(next.world().monster_walls(), shift, at, WALL_REACH, true);
+        }
+        let unit = if name == home { main } else { self.units.get_mut(&name).expect("it was there") };
+        unit.set_roamer_ground(ground);
     }
 
     /// The blocks that stand in his unit and are of the next one come into it,
@@ -204,8 +301,37 @@ impl Region {
         }
     }
 
+    /// The monsters that a script put in another unit go there, and their own
+    /// units hear of those that are no more.
+    fn pass_sent(&mut self, main: &mut FrameState) {
+        let home = key(&main.world().level.name);
+        let names: Vec<String> = self.units.keys().cloned().chain([home.clone()]).collect();
+        let shift = |name: &String| if *name == home { Some([0; 3]) } else { self.places.iter().find(|place| place.name == *name).map(|place| place.shift) };
+        let number = |unit: &FrameState| unit.world().level.unit_id;
+        for from in &names {
+            let Some(unit) = (if *from == home { Some(&*main) } else { self.units.get(from) }) else { continue };
+            for (id, sent) in unit.sent() {
+                let to = if number(main) == Some(sent) { Some(&home) } else { self.units.iter().find(|(_, unit)| number(unit) == Some(sent)).map(|(name, _)| name) };
+                let Some((to, (was, is))) = to.and_then(|to| Some((to.clone(), shift(from).zip(shift(to))?))) else { continue };
+                let unit = if *from == home { &*main } else { &self.units[from] };
+                let scripts = unit.number_of(id, main.scripts_of(unit));
+                let unit = if *from == home { &mut *main } else { self.units.get_mut(from).expect("it was there") };
+                let Some(moved) = unit.take_monster(id, scripts) else { continue };
+                let there = if to == home { &mut *main } else { self.units.get_mut(&to).expect("it was there") };
+                let now = there.put(moved, std::array::from_fn(|axis| was[axis] - is[axis]));
+                self.changes.push(Change { from: (from.clone(), id), to: (to, now) });
+                break;
+            }
+            let unit = if *from == home { &mut *main } else { self.units.get_mut(from).expect("it was there") };
+            for lost in unit.take_lost() {
+                let own = if lost.unit == home { Some(&mut *main) } else { self.units.get_mut(&lost.unit) };
+                own.into_iter().for_each(|own| own.lose(lost.slot));
+            }
+        }
+    }
+
     /// What was thrown through a doorway goes on in the unit behind it, if that is
-    /// loaded.
+    /// loaded. So does a monster that walks through.
     fn pass_throws(&mut self, main: &mut FrameState) {
         let home = key(&main.world().level.name);
         let names: Vec<String> = self.units.keys().cloned().collect();
@@ -219,9 +345,14 @@ impl Region {
             let there = if target == home { Some(&*main) } else { self.units.get(&target) };
             let Some(corner) = there.and_then(|unit| twin(&unit.world().doorways, &passing.door)).map(|twin| twin.corner) else { continue };
             let shift = std::array::from_fn(|axis| corner[axis] - passing.door.corner[axis]);
-            let thrown = if from == home { main.take_thrown(&passing) } else { self.units.get_mut(&from).and_then(|unit| unit.take_thrown(&passing)) };
+            let unit = if from == home { Some(&*main) } else { self.units.get(&from) };
+            let number = unit.zip(passing.monster()).and_then(|(unit, id)| unit.number_of(id, main.scripts_of(unit)));
+            let thrown = if from == home { main.take_thrown(&passing, number) } else { self.units.get_mut(&from).and_then(|unit| unit.take_thrown(&passing, number)) };
             let there = if target == home { Some(&mut *main) } else { self.units.get_mut(&target) };
-            thrown.zip(there).into_iter().for_each(|(thrown, unit)| unit.put_thrown(thrown, shift));
+            let now = thrown.zip(there).and_then(|(thrown, unit)| unit.put_thrown(thrown, shift));
+            if let Some((id, now)) = passing.monster().zip(now) {
+                self.changes.push(Change { from: (from, id), to: (target, now) });
+            }
         }
     }
 
@@ -441,6 +572,42 @@ mod tests {
         assert!(main.bolts().is_empty());
         let [bolt] = region.units["b"].bolts() else { panic!("one bolt there") };
         assert!(bolt.at[0] == -150 && bolt.at[1] > 1200, "{:?}", bolt.at);
+    }
+
+    #[test]
+    fn a_monster_goes_through_a_doorway_and_is_still_of_its_unit() {
+        use crate::engine::frame::tests::with_dumah;
+        let face = |x: i32| vec![[[x, -500, 0], [x, 0, 900], [x, 500, 0]]];
+        let mut main = unit("A", &[(1, "b", 7, [100, 0, 0])]);
+        let door = Doorway { target: "a".into(), target_number: 1, number: 7, corner: [-50, 0, 0], faces: face(-50), ..Doorway::default() };
+        let mut region = Region::default();
+        region.units.insert("b".into(), with_dumah(World { doorways: vec![door.clone()], level: LevelData { name: "b".into(), ..LevelData::default() }, ..World::default() }, [-80, 0, 0]));
+        region.join(&main);
+        let saved = |region: &Region, main: &FrameState| region.remember(main).units["b"].clone();
+        assert_eq!(saved(&region, &main).things[&9].unit, None);
+
+        assert!(!region.units.get_mut("b").expect("b").push_out([-70, 0, 0]), "not yet at the doorway");
+        assert!(region.units.get_mut("b").expect("b").push_out([-40, 0, 0]));
+        region.pass_throws(&mut main);
+        assert_eq!(main.roamer_at(), Some([110, 0, 0]), "in the coordinates of a");
+        assert_eq!(region.units["b"].roamer_at(), None);
+        let [change] = &region.take_changes()[..] else { panic!("one change") };
+        assert_eq!((change.from.0.as_str(), change.to.0.as_str()), ("b", "a"));
+        let memory = region.remember(&main);
+        assert_eq!(memory.units["b"].things[&9].unit.as_deref(), Some("a"));
+        assert_eq!(memory.units["b"].things[&9].at, [110, 0, 0]);
+        assert!(memory.units["a"].things.is_empty() && !memory.units["b"].gone.contains(&9));
+        let text = Memory::parse(&memory.text()).expect("it reads");
+        assert_eq!(text.units["b"], memory.units["b"]);
+        let [waits] = &Region::of(memory).roamers[..] else { panic!("one waits") };
+        assert_eq!((waits.home.as_str(), waits.slot, waits.unit.as_str()), ("b", 9, "a"));
+
+        // Its own unit hears that it is no more.
+        main.end_of(change.to.1);
+        region.pass_sent(&mut main);
+        let end = saved(&region, &main);
+        assert!(end.gone.contains(&9) && !end.things.contains_key(&9));
+        assert!(region.remember(&main).units["a"].gone.is_empty());
     }
 
     #[test]

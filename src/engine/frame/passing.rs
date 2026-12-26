@@ -2,6 +2,8 @@
 //! (`docs/notes/unit-doorways.md`).
 
 use super::FrameState;
+use super::strays::Moved;
+use crate::engine::collision::CollisionMesh;
 use crate::engine::doorway::Doorway;
 use crate::engine::force::Bolt;
 use crate::engine::live::{LiveId, LiveObject};
@@ -12,6 +14,7 @@ pub(super) enum What {
     Weapon(LiveId),
     /// By its number.
     Bolt(u32),
+    Monster(LiveId),
 }
 
 /// Something that has just gone through a doorway of this unit.
@@ -20,20 +23,48 @@ pub struct Passing {
     pub(super) what: What,
     /// Where it was a tick ago, still on this side.
     from: [i32; 3],
+    /// What a monster goes on by, from there. It is still on this side.
+    step: [i32; 3],
     pub door: Doorway,
+}
+
+impl Passing {
+    /// The monster that goes through.
+    pub fn monster(&self) -> Option<LiveId> {
+        if let What::Monster(id) = self.what { Some(id) } else { None }
+    }
 }
 
 /// It, out of its unit.
 pub enum Thrown {
     Weapon { object: Box<LiveObject>, weapon: Box<Weapon>, missile: Missile, shining: bool },
     Bolt(Bolt),
+    Monster(Moved, [i32; 3]),
 }
 
 impl FrameState {
     /// Note that something flew `from`..`to`, if that is through a doorway.
     pub(super) fn flies_out(&mut self, what: What, from: [i32; 3], to: [i32; 3]) {
         let door = self.world.doorways.iter().find(|door| !door.warp && door.crossed(from, to));
-        self.passing.extend(door.map(|door| Passing { what, from, door: door.clone() }));
+        self.passing.extend(door.map(|door| Passing { what, from, step: [0; 3], door: door.clone() }));
+    }
+
+    /// A monster would go `from`..`to`, with its bone 1 `up` from there. If that
+    /// is through a doorway the unit behind it takes it.
+    pub(super) fn walks_out(doorways: &[Doorway], id: LiveId, from: [i32; 3], to: [i32; 3], up: i32) -> Option<Passing> {
+        let high = |at: [i32; 3]| [at[0], at[1], at[2] + up];
+        let door = doorways.iter().find(|door| !door.warp && door.crossed(high(from), high(to)))?;
+        Some(Passing { what: What::Monster(id), from, step: [0, 1, 2].map(|axis| to[axis] - from[axis]), door: door.clone() })
+    }
+
+    /// Where the monster is that goes from unit to unit.
+    pub fn roamer_at(&self) -> Option<[i32; 3]> {
+        let (id, _) = self.monsters.iter().find(|(_, brain)| brain.is_free())?;
+        self.live.get(*id).ok().map(|object| object.position)
+    }
+
+    pub fn set_roamer_ground(&mut self, ground: CollisionMesh) {
+        self.roamer_ground = ground;
     }
 
     /// What has gone through a doorway since the last call.
@@ -43,8 +74,10 @@ impl FrameState {
 
     /// Take it out of this unit, at the place where it was before the doorway:
     /// what stands right behind it there is still to be met.
-    pub fn take_thrown(&mut self, passing: &Passing) -> Option<Thrown> {
+    /// Scripts know a monster by `number`.
+    pub fn take_thrown(&mut self, passing: &Passing, number: Option<u32>) -> Option<Thrown> {
         match passing.what {
+            What::Monster(id) => Some(Thrown::Monster(self.take_monster(id, number)?, passing.step)),
             What::Weapon(id) => {
                 let missile = self.missiles.remove(&id)?;
                 let weapon = Box::new(self.weapons.remove(&id)?);
@@ -61,10 +94,12 @@ impl FrameState {
         }
     }
 
-    /// It goes on in this unit, `shift` from where it was.
-    pub fn put_thrown(&mut self, thrown: Thrown, shift: [i32; 3]) {
+    /// It goes on in this unit, `shift` from where it was. Returns who a monster
+    /// is there.
+    pub fn put_thrown(&mut self, thrown: Thrown, shift: [i32; 3]) -> Option<LiveId> {
         let moved = |at: [i32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis]);
         match thrown {
+            Thrown::Monster(monster, step) => return Some(self.put(monster, moved(step))),
             Thrown::Weapon { object, weapon, missile, shining } => {
                 let id = self.live.spawn(LiveObject { position: moved(object.position), slot: None, ..*object });
                 self.weapons.insert(id, *weapon);
@@ -75,6 +110,7 @@ impl FrameState {
             }
             Thrown::Bolt(bolt) => self.bolts.push(Bolt { at: moved(bolt.at), ..bolt }),
         }
+        None
     }
 }
 
@@ -99,7 +135,7 @@ mod tests {
             assert!(index < 100, "it comes to the doorway");
         };
         frame.shining = Some(thing);
-        let thrown = frame.take_thrown(&passing).expect("the weapon");
+        let thrown = frame.take_thrown(&passing, None).expect("the weapon");
         assert!(frame.live.get(thing).is_err() && frame.missiles.is_empty() && frame.shining.is_none());
         let (mut next, _, _) = throw_at(&floor, |brain| brain.setup.spectral = true);
         (next.missiles, next.weapons, next.player_held, next.player_toss) = Default::default();

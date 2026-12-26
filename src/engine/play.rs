@@ -32,7 +32,7 @@ use crate::engine::follow_camera;
 use crate::engine::torchlight::Glow;
 use crate::engine::weather::{Eye, Weather};
 use crate::engine::next_rooms::{self, NextRooms, Sight};
-use crate::engine::region::Region;
+use crate::engine::region::{self, Change, Region};
 use crate::engine::gaze::{self, Head};
 use crate::engine::noises::Listener;
 use crate::engine::soundscape::{self, Soundscape};
@@ -4269,6 +4269,22 @@ impl PlayApp {
         Ok(())
     }
 
+    /// The animation of a monster that went to another unit goes on there.
+    fn follow_roamers(&mut self) {
+        let here = region::key(&self.frame.world().level.name);
+        for Change { from: (left, was), to: (unit, is) } in self.region.take_changes() {
+            let left = if left == here { Some(&mut self.actors) } else { self.rooms.get_mut(&left).map(|look| &mut look.actors) };
+            let actor = left.and_then(|actors| actors.take(was));
+            let there = if unit == here { Some(&mut self.actors) } else { self.rooms.get_mut(&unit).map(|look| &mut look.actors) };
+            match actor.zip(there) {
+                Some((actor, there)) => there.put(is, actor),
+                // They are loaded with it.
+                None if unit == here => self.actors_loaded = false,
+                None => self.rooms.forget(&unit),
+            }
+        }
+    }
+
     /// Load the animations again once the unit's objects are live.
     fn reload_actors(&mut self) {
         self.actors_loaded = true;
@@ -5559,6 +5575,7 @@ impl ApplicationHandler for PlayApp {
             self.mode = CameraMode::Player;
             self.cutscene_restored = true;
         }
+        self.follow_roamers();
         self.apply_script_anim();
         self.show_scenes();
         self.sound_around();

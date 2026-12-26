@@ -50,7 +50,7 @@ pub enum Handled {
 const SOLID_REACH: i32 = 1024;
 
 /// And its walls: more than he goes in a tick, and as wide as he is.
-pub(super) const WALL_REACH: i32 = 512;
+pub const WALL_REACH: i32 = 512;
 
 impl FrameState {
     /// The doors and switches of this unit, for who is in the next one.

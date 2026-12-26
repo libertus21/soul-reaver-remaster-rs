@@ -53,6 +53,16 @@ over. He goes on being free in a saved game.
 
 The scripts only use 0, 4 and 5. `object.38` is 1 once he is free.
 
+### From unit to unit
+
+- Bound, his ghost keeps to its unit. Free he goes after Raziel anywhere.
+- When his unit changes he takes the nearest of its marks. They go on leading home: number 1 of
+  `nightb8` lies behind the doorway, in `nightb3`. In a unit without marks he stands.
+- `object.97` is the number of the unit where he is, and 0 while that is not loaded. This is how
+  `nighta4` knows that he has come.
+- The way to the furnace has eight doorways: `nightb3`, `nightb8`, `nightb2`, `nightb1`, `nighta3`,
+  `nighta2`, `nighta7`, `nighta8`, `nighta4`.
+
 ## 3. The fight
 
 | State | What he does |
@@ -86,16 +96,28 @@ the drain. While he is bound nothing moves him.
 
 - `nightb3`: with `stake_l`, `stake_r` and `stake_f` pulled out of him a scene plays, and at the end of it
   `.33 = 4`. In the spectral realm, when Raziel comes near, a scene ends with `.33 = 5`.
-- `nighta4`: the furnace. A valve lets the gas in, a lever lights it, and with him inside `.33 = 0`.
-  Raziel gets the ability 5, to constrict.
+- `nighta4`: the furnace. A valve lets the gas in, or running in circles around `nitvalv`, and a
+  lever lights it.
+  - The first fire blows a hole in the wall, `exdoor`. It is the way to `nighta8`, so it comes
+    before he can be led there.
+  - With gas and him in the unit the lever plays the last scene. It takes him to `marker#4010`,
+    wherever he was, and `.33 = 0`.
+  - At its end Raziel gets the ability 5, to constrict, and `object.04 = 1` takes Dumah away for good.
+    `under1` and `pillars1` get a variable each.
 
 ## 5. In the engine
 
 `engine::dumah` has his states. `MonsterAct::drains` and `shakes` take the drain and the
 stamp to `frame`.
 
-- He does not go through doorways yet, so he stays in `nightb3`. Between it and `nighta4`
-  there are ten.
+- `frame/passing.rs` has him walk through a doorway, and `frame/strays.rs` keeps which unit and
+  record he is of. The scripts of any unit reach him there by his number, 4009.
+- The terrain of the units around stops and holds him too (`Region::tell_roamers`): in `nightb1` the floor
+  before the doorway to `nighta3` belongs to `nighta3`.
+- A saved game keeps him with his own unit, and the line `in <record> <unit>` says where he is.
+- He goes straight at Raziel. The original looks for a way around what is between them; here he can
+  stay behind a corner or below a ledge until Raziel comes into view of a free line.
+- He stays on his side of a doorway if the unit behind it is not loaded.
 - `.33 = 3` does nothing.
 - Not drawn: the ribbon of light of his circle, the beam of the drain, and how he fades when the
   realm changes.

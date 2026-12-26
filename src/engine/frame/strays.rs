@@ -1,4 +1,5 @@
-//! Blocks that leave their unit through a doorway (`docs/notes/push-blocks.md`).
+//! What leaves its unit through a doorway: blocks (`docs/notes/push-blocks.md`)
+//! and Dumah (`docs/notes/dumah.md`).
 
 use super::FrameState;
 use crate::engine::blocks::{self, Block, Way};
@@ -7,9 +8,13 @@ use crate::engine::collision::CollisionMesh;
 use crate::engine::event_runtime::EventRuntime;
 use crate::engine::live::{LiveId, LiveObject};
 use crate::engine::memory::Thing;
+use crate::engine::monster::MonsterBrain;
 use crate::level::Who;
 
-/// Where a block that is in another unit belongs.
+/// Among the records of a unit, the first number for monsters of other units.
+pub(super) const GUESTS: usize = 1 << 24;
+
+/// Where what is in another unit belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Home {
     /// The name of its unit, in small letters, and its record there.
@@ -19,12 +24,19 @@ pub struct Home {
     pub number: Option<u32>,
     /// What to add to the coordinates of its unit to get those where it is.
     pub shift: [i32; 3],
+    /// The record that a monster has in the unit where it is.
+    pub seat: Option<usize>,
 }
 
-/// A block on its way from one unit to another.
+enum What {
+    Block(Block),
+    Monster(Box<MonsterBrain>),
+}
+
+/// A block or a monster on its way from one unit to another.
 pub struct Moved {
     object: LiveObject,
-    block: Block,
+    what: What,
     part: Part,
     home: Option<Home>,
 }
@@ -57,7 +69,7 @@ impl FrameState {
         self.world.level.name.to_ascii_lowercase()
     }
 
-    /// The blocks here that belong to other units.
+    /// The blocks and monsters here that belong to other units.
     pub fn strays(&self) -> impl Iterator<Item = (LiveId, &Home)> {
         self.strays.iter().map(|(id, home)| (*id, home))
     }
@@ -66,6 +78,10 @@ impl FrameState {
     pub fn strays_things(&self) -> impl Iterator<Item = (&Home, Thing)> {
         self.strays().filter_map(|(id, home)| {
             let thing = self.thing(id)?;
+            if home.seat.is_some() {
+                // It is not brought home by itself.
+                return Some((home, Thing { unit: Some(self.unit_key()), ..thing }));
+            }
             Some((home, Thing { at: moved(thing.at, home.shift.map(|part| -part)), ..thing }))
         })
     }
@@ -90,33 +106,86 @@ impl FrameState {
         let block = self.blocks.remove(&id)?;
         self.solids.remove(&id);
         self.anchors.remove(&id);
+        self.take_out(id, number, What::Block(block))
+    }
+
+    /// Take a monster out of this unit.
+    pub fn take_monster(&mut self, id: LiveId, number: Option<u32>) -> Option<Moved> {
+        let brain = Box::new(self.monsters.remove(&id)?);
+        self.patrols.remove(&id);
+        self.anchors.remove(&id);
+        self.touches.remove(&id);
+        self.sense_turn.take_if(|turn| *turn == id);
+        self.take_out(id, number, What::Monster(brain))
+    }
+
+    fn take_out(&mut self, id: LiveId, number: Option<u32>, what: What) -> Option<Moved> {
         let own = self.cast.roles().find(|(_, who)| *who == id).map(|(slot, _)| Home {
             unit: self.unit_key(),
             slot,
             number,
             shift: [0; 3],
+            seat: None,
         });
         let home = self.strays.remove(&id).or(own);
         let part = self.cast.part(id).cloned().unwrap_or_default();
         self.cast.leave(id);
-        Some(Moved { object: self.live.despawn(id).ok()?, block, part, home })
+        Some(Moved { object: self.live.despawn(id).ok()?, what, part, home })
     }
 
     /// Put a block of another unit in this one, `shift` from where it was.
     pub fn put_block(&mut self, moving: Moved, shift: [i32; 3]) -> LiveId {
-        let Moved { mut object, mut block, part, home } = moving;
-        block.shift(shift);
-        (object.position, object.rotation) = block.drawn();
-        object.slot = None;
-        let id = self.live.spawn(object);
-        self.solids.insert(id, block.solid());
-        self.blocks.insert(id, block);
+        self.put(moving, shift)
+    }
+
+    /// Put something of another unit in this one, `shift` from where it was.
+    pub fn put(&mut self, moving: Moved, shift: [i32; 3]) -> LiveId {
+        let Moved { mut object, what, mut part, home } = moving;
         let back = home.as_ref().filter(|home| home.unit == self.unit_key()).map(|home| home.slot);
-        self.cast.join(back, id, part);
+        object.slot = None;
+        let (id, seat) = match what {
+            What::Block(mut block) => {
+                block.shift(shift);
+                (object.position, object.rotation) = block.drawn();
+                let id = self.live.spawn(object);
+                self.solids.insert(id, block.solid());
+                self.blocks.insert(id, block);
+                (id, None)
+            }
+            What::Monster(mut brain) => {
+                object.position = moved(object.position, shift);
+                brain.travels(shift, object.position, &self.world.marks);
+                part.visits = None;
+                let id = self.live.spawn(object);
+                self.monsters.insert(id, *brain);
+                let number = home.as_ref().and_then(|home| home.number).map_or(id.index as usize, |number| number as usize);
+                (id, back.is_none().then_some(GUESTS + number))
+            }
+        };
+        self.cast.join(back.or(seat), id, part);
         if let Some(home) = home.filter(|_| back.is_none()) {
-            self.strays.insert(id, Home { shift: moved(home.shift, shift), ..home });
+            self.strays.insert(id, Home { shift: moved(home.shift, shift), seat, ..home });
         }
         id
+    }
+
+    /// The monsters that a script put in another unit, with the number of that one.
+    pub fn sent(&self) -> Vec<(LiveId, i16)> {
+        self.cast.visitors().filter(|(id, _)| self.monsters.get(id).is_some_and(MonsterBrain::is_free)).collect()
+    }
+
+    /// The monsters of other units that are no more, since the last call.
+    pub fn take_lost(&mut self) -> Vec<Home> {
+        let gone = |id: &LiveId, home: &Home| home.seat.is_some() && self.live.get(*id).is_err();
+        let gone: Vec<LiveId> = self.strays.iter().filter(|(id, home)| gone(id, home)).map(|(id, _)| *id).collect();
+        let lost: Vec<Home> = gone.into_iter().filter_map(|id| self.strays.remove(&id)).collect();
+        lost.iter().filter_map(|home| home.seat).for_each(|seat| self.cast.forgive(seat));
+        lost
+    }
+
+    /// It is no more, wherever it was.
+    pub fn lose(&mut self, slot: usize) {
+        self.cast.lose(&[slot].into());
     }
 
     /// This unit as a side of the player's, `shift` away from it.

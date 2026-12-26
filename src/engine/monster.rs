@@ -315,6 +315,18 @@ impl MonsterBrain {
         self.home
     }
 
+    /// It is in another unit now, at `position` there, whose zero is `shift` away.
+    pub fn travels(&mut self, shift: [i32; 3], position: [i32; 3], marks: &[([i32; 3], u16)]) {
+        let moved = |at: [i32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis]);
+        (self.home, self.stays) = (moved(self.home), false);
+        if let Some(Duty::Walk(at)) = &mut self.duty {
+            *at = moved(*at);
+        }
+        if let Some(boss) = &mut self.dumah {
+            boss.travels(shift, position, marks);
+        }
+    }
+
     pub(super) fn pass_time(&mut self) {
         self.clock += 1;
     }
