@@ -89,6 +89,16 @@ two-term blend: `w = (morph_time << 12) / 1000` (`0x1000 - w` when leaving
 spectral), `c = (spectral * w >> 12) + (material * (0x1000 - w) >> 12)`.
 Settled, it is simply the current realm's colour.
 
+**What is shown runs behind it (CONFIRMED).** Each loaded unit keeps a colour of its own, which starts as its
+material one. In every frame in which Raziel is in the unit it becomes `(goal >> 3) + (now * 7 >> 3)`, part by part,
+and the goal itself if all three parts are then less than 5 from it. This is the colour of the empty
+picture and also the one the fog fades to.
+
+- In a change of realm the goal moves so little in a frame that the colour is always at it.
+- After a jump it takes about a second. So it is when he comes into a unit in the spectral realm.
+  Because both terms are rounded down, a part that rises then stops 7 or more short: the `0, 40, 60` of the
+  `cathy` units, coming from black, stays at `0, 33, 49`. A part that falls arrives.
+
 The remaster's two hooks a modern renderer could have used (a per-frame morph
 amount and a screen effect) are **empty functions** in this build: the visible
 "distortion" is the geometry morph, the colour/fog blend and nothing else.
@@ -164,9 +174,12 @@ change (`particles.md` §18).
   draws no fog, so nothing changes there. The material side is the scaled
   material colour; the level has no light-scale field, so the scale is always
   `realm::ONE` (CONFIRMED: the original multiplies by a unit light scale, but
-  no such field is read here). Fog fades toward the realm's blended back colour;
-  that colour choice is **INFERRED** from the original fading toward the
-  background, not confirmed. The spectral blue light is still not drawn.
+  no such field is read here).
+- **There is no other blue light.** Earlier notes named a "spectral blue light" that was not drawn. It is the second
+  colour of each vertex, with the spectral lights of the objects (`object-lighting.md`), and both are drawn.
+- **The remaster's dense models** of `doorh`, `alkwnd`, `sgwindw`, `stngls`, `nodoora` and `nodoorb` have a light of their own instead of the level's.
+  In the spectral realm its red, green and blue are multiplied by 0.2, 1 and 1.5 (by 0.3, 1.5 and 2.25 for `sgwindw`, by 1 for `stngls`).
+  The engine draws the models of the archive, and with those the original does not do it.
 - **Normals and BSP spheres** are swapped by the original at the end of a
   morph; this engine derives collision from triangles and does not use either.
 - **Instances** are now reproduced (section 5). The original also moves the

@@ -4,7 +4,8 @@
 use super::FrameState;
 use crate::engine::fading;
 use crate::engine::live::LiveId;
-use crate::engine::realm::Plane;
+use crate::engine::realm::{Plane, Realm};
+use crate::engine::scene::SceneAssets;
 
 impl FrameState {
     /// How transparent an object is now, 4096 for all.
@@ -34,13 +35,22 @@ impl FrameState {
 
     /// Whether a place is nearer to him than where the fog begins.
     pub(super) fn shows_clearly(&self, at: [i32; 3]) -> bool {
-        let near = crate::engine::scene::SceneAssets::own_fog(&self.world, &self.realm, &self.day)[1];
+        let near = SceneAssets::own_fog(&self.world, &self.realm, &self.day)[1];
         super::within_radius(self.view.eye, at, near.into())
+    }
+
+    /// The colour behind all and of the fog, now.
+    pub fn back(&self) -> [u8; 3] {
+        self.back.unwrap_or_else(|| SceneAssets::own_back(&self.world, &self.day)[0])
     }
 
     /// The monsters fade also while they do nothing.
     pub(super) fn tick_fades(&mut self) {
         let frame = self.tick_index % 2 == 0;
+        if frame && self.player.is_some() {
+            let [material, spectral] = SceneAssets::own_back(&self.world, &self.day);
+            self.back = Some(Realm::back_follows(self.back.unwrap_or(material), self.realm.back_color(material, spectral)));
+        }
         for brain in self.monsters.values_mut() {
             brain.fades_on(&self.realm, frame);
         }

@@ -242,7 +242,7 @@ its material shape, with the way to the other one.
 | Data | What it does |
 |---|---|
 | list of vertices that move | vertex, its material place, and the way to its spectral place |
-| second colour for each vertex | the blue light |
+| second colour for each vertex | the blue light of the spectral realm |
 | two back colours and two fogs | one for each realm |
 | a spectral offset on a placed object | a torch or a platform that is elsewhere in the other realm: 177 objects |
 

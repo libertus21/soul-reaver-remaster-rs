@@ -200,6 +200,15 @@ impl Realm {
         })
     }
 
+    /// The back colour of the picture a frame after `now`, on its way to `goal`: an
+    /// eighth of one and seven of the other, each rounded down. Only when all three
+    /// parts are near does it arrive, so most stay a little short of it.
+    pub fn back_follows(now: [u8; 3], goal: [u8; 3]) -> [u8; 3] {
+        let next = [0, 1, 2].map(|part| ((u16::from(goal[part]) >> 3) + (u16::from(now[part]) * 7 >> 3)) as u8);
+        let near = next.iter().zip(goal).all(|(next, goal)| next.abs_diff(goal) < 5);
+        if near { goal } else { next }
+    }
+
     /// Background colour: the original two-term fixed-point blend.
     pub fn back_color(&self, material: [u8; 3], spectral: [u8; 3]) -> [u8; 3] {
         if self.morph_time == MORPH_DONE {
@@ -382,6 +391,16 @@ mod tests {
         assert_eq!(morph_position(&vertex, 0), [1000, -2000, 3000]);
         assert_eq!(morph_position(&vertex, ONE), [899, -1859, 3000]);
         assert_eq!(morph_position(&vertex, 2048), [1000 - 51, -2000 + 70, 3000], "floor shift");
+    }
+
+    #[test]
+    fn the_back_colour_comes_slowly_and_stops_short() {
+        let follow = |from, goal, frames| (0..frames).fold(from, |now, _| Realm::back_follows(now, goal));
+        let blue = [0, 40, 60];
+        assert_eq!(follow([0; 3], blue, 1), [0, 5, 7]);
+        assert_eq!(follow([0; 3], blue, 200), [0, 33, 49]);
+        assert_eq!(follow(blue, [0; 3], 200), [0; 3], "down it arrives");
+        assert_eq!(follow([12, 20, 20], [8, 16, 24], 1), [8, 16, 24], "near enough");
     }
 
     #[test]
