@@ -128,7 +128,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
 }
 
 /// The unit axes of the camera: right, up and ahead.
-fn camera_axes(scene: &RenderScene) -> [[f32; 3]; 3] {
+pub(crate) fn camera_axes(scene: &RenderScene) -> [[f32; 3]; 3] {
     // The rows of the matrix point right and up across the picture, and away.
     [0, 1, 3].map(|row| {
         let side = [0, 1, 2].map(|column: usize| scene.camera.mvp[column][row]);

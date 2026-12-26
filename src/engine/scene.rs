@@ -533,12 +533,22 @@ impl SceneAssets {
     /// light-scale field.
     pub fn apply_realm(&mut self, world: &World, realm: &Realm, day: &Daytime) {
         let morph = &world.morph;
-        let (back, fog) = day.look(morph.hours.as_ref()).air.unwrap_or((morph.back_color, morph.fog));
+        let back = day.look(morph.hours.as_ref()).air.map_or(morph.back_color, |(back, _)| back);
         self.background = realm.back_color(back, morph.spectral_back_color);
-        let [far, near] = realm.fog(fog, morph.spectral_fog);
-        self.fog = Fog::new(far, near);
+        self.set_fog(Self::own_fog(world, realm, day));
         morph_room(&mut self.level, &mut self.room_shown, world, realm, day);
         self.weight = realm.vertex_weight();
+    }
+
+    /// The fog, `[far, near]`, that a script has instead of the unit's.
+    pub fn set_fog(&mut self, [far, near]: [u16; 2]) {
+        self.fog = Fog::new(far, near);
+    }
+
+    /// The fog the unit has now, `[far, near]`.
+    pub fn own_fog(world: &World, realm: &Realm, day: &Daytime) -> [u16; 2] {
+        let morph = &world.morph;
+        realm.fog(day.look(morph.hours.as_ref()).air.map_or(morph.fog, |(_, fog)| fog), morph.spectral_fog)
     }
 
     /// How the scripts have each object of the unit lit, for the next scenes.

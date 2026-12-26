@@ -30,6 +30,7 @@ use crate::engine::cast::Manner;
 use crate::engine::doorway::Doorway;
 use crate::engine::follow_camera;
 use crate::engine::torchlight::Glow;
+use crate::engine::weather::{Eye, Weather};
 use crate::engine::next_rooms::{self, NextRooms, Sight};
 use crate::engine::region::Region;
 use crate::engine::gaze::{self, Head};
@@ -2985,12 +2986,13 @@ pub fn realm_line(frame: &FrameState) -> String {
     };
     let realm = frame.realm();
     let morph = &frame.world().morph;
-    let [far, near] = realm.fog(morph.fog, morph.spectral_fog);
+    let [far, near] = frame.air().fog(frame.world().level.unit_id, realm.fog(morph.fog, morph.spectral_fog));
+    let (snow, rain) = (frame.air().snow, frame.air().rain);
     let [r, g, b] = realm.back_color(morph.back_color, morph.spectral_back_color);
     let (anchored, displaced) = frame.realm_anchors();
     let health = frame.player_health();
     format!(
-        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b} anchored={anchored} displaced={displaced} health={health}",
+        "realm player={} world={} morph_time={} weight={} morph_vertices={} fog={far},{near} back={r},{g},{b} anchored={anchored} displaced={displaced} health={health} snow={snow} rain={rain}",
         name(realm.player_plane()),
         realm.settled().map_or("morphing", name),
         realm.morph_time(),
@@ -3248,6 +3250,8 @@ fn open_window(
         settings,
         options: options.clone(),
         flames,
+        weather: Weather::default(),
+        weather_in: String::new(),
     };
     app.reload_vmo_table();
     if !app.mute {
@@ -4042,6 +4046,9 @@ struct PlayApp {
     /// What the run was asked for, to begin again from the title.
     options: PlayOptions,
     flames: crate::engine::flames::Flames,
+    weather: Weather,
+    /// The unit whose coordinates the weather is in.
+    weather_in: String,
     /// No sound.
     mute: bool,
 }
@@ -5008,6 +5015,25 @@ impl PlayApp {
         }
     }
 
+    /// The snow and the rain of this moment.
+    fn let_fall(&mut self, scene: &mut crate::engine::scene::RenderScene, size: [u32; 2]) {
+        let world = self.frame.world();
+        let (name, tick) = (&world.level.name, self.frame.ticks());
+        if !name.eq_ignore_ascii_case(&self.weather_in) {
+            match self.region.places().iter().find(|place| place.name.eq_ignore_ascii_case(&self.weather_in)) {
+                Some(place) => self.weather.shift(place.shift),
+                None => self.weather.clear(),
+            }
+            self.weather_in.clone_from(name);
+        }
+        let Some(eye) = Eye::of(scene, size) else { return };
+        self.weather.follow(self.frame.air(), self.frame.realm(), &eye, world.level.water, tick);
+        scene.beams.extend(self.weather.drops(tick).map(|shape| Beam { shape, part: None }));
+        if let Some(flake) = self.flames.flake(&self.assets) {
+            scene.sprites.extend(self.weather.flakes(tick, flake));
+        }
+    }
+
     /// The new key of the action that waits for one in the options.
     fn bind(&mut self, key: Option<KeyId>) {
         let taken = self.title_menu.as_mut().zip(key).is_some_and(|(title, key)| title.take_key(key));
@@ -5266,6 +5292,8 @@ impl ApplicationHandler for PlayApp {
                     }
                 }
                 self.assets.apply_realm(self.frame.world(), self.frame.realm(), self.frame.day());
+                let own = SceneAssets::own_fog(self.frame.world(), self.frame.realm(), self.frame.day());
+                self.assets.set_fog(self.frame.air().fog(self.frame.world().level.unit_id, own));
                 self.assets.set_shine(self.frame.live().iter().map(|(id, _)| (id, self.frame.shine(id))).collect());
                 self.rooms.apply_realm(&self.region, self.frame.day());
                 let seen: Vec<_> = next_rooms::seen(self.region.places(), &camera.mvp, &self.assets.transform(), self.sight)
@@ -5344,6 +5372,7 @@ impl ApplicationHandler for PlayApp {
                         flash = [0, 1, 2].map(|part| flash[part] + other[part]);
                     }
                 }
+                self.let_fall(&mut scene, window.inner_size().into());
                 scene.flash = flash;
                 scene.gate = next_rooms::gate_cut(self.region.places(), &scene.camera.mvp, &self.assets.transform());
                 if let Some(backend) = &mut self.backend {

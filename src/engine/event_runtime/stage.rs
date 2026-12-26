@@ -2,6 +2,7 @@
 //! that speaks (`docs/notes/event-runtime.md`, "Other units").
 
 use super::{Abroad, EventRuntime, between};
+use crate::engine::weather::Air;
 use crate::engine::scenes::{Roll, SceneView, Shot, Track, middle};
 
 /// How slowly the camera leaves the one behind the player for a shot.
@@ -34,6 +35,8 @@ pub struct Stage {
     pub(super) roll: Roll,
     /// The camera behind the player, where a shot may start from.
     behind: SceneView,
+    /// The snow, the rain and the fog.
+    pub air: Air,
     clock: u64,
     /// When the line that plays is over.
     pub(super) voice_end: u64,

@@ -183,7 +183,7 @@ impl Realm {
     }
 
     /// Linear `0..=0x1000` weight of the **material** side, used by the fog.
-    fn material_weight(&self) -> i32 {
+    pub fn material_weight(&self) -> i32 {
         if self.morph_time == MORPH_DONE {
             return if self.morph_type == 0 { ONE } else { 0 };
         }

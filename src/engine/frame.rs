@@ -4338,6 +4338,11 @@ impl FrameState {
         self.abroad.stage.mode
     }
 
+    /// The snow, the rain and the fog that scripts ask for.
+    pub fn air(&self) -> &crate::engine::weather::Air {
+        &self.abroad.stage.air
+    }
+
     /// Whether a scene goes on.
     pub fn in_scene(&self) -> bool {
         self.puppet.is_some() || self.event_runtime.as_ref().is_some_and(|events| events.scenes_running() > 0)
@@ -4368,6 +4373,10 @@ impl FrameState {
                 let behind = self.follow_view();
                 self.abroad.stage.tick(behind, watched);
             }
+        }
+        // Once a frame, which is two ticks.
+        if self.guest_view.is_none() && self.tick_index % 2 == 0 {
+            self.abroad.stage.air.tick(self.realm.settled());
         }
         // The scripts begin when everything they name is there.
         if self.spawn_queue.is_empty()

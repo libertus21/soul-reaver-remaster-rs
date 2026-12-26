@@ -87,6 +87,7 @@ pub mod title_view;
 /// The camera that follows Raziel.
 pub mod follow_camera;
 pub mod flames;
+pub mod weather;
 pub mod glows;
 pub mod trails;
 pub mod spells;

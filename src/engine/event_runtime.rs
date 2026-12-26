@@ -42,6 +42,12 @@ use crate::level_edit::{self, Experience};
 /// The game attributes that turn a music modifier on and off.
 const MODIFIER_ON: u16 = 0x87;
 const MODIFIER_OFF: u16 = 0x88;
+/// The ones that say how much snow and rain falls.
+const SNOW: u16 = 0x58;
+const RAIN: u16 = 0x59;
+/// The attributes of a unit that set how far and how near its fog is.
+const FOG_FAR: u16 = 0x70;
+const FOG_NEAR: u16 = 0x71;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Id {
@@ -1625,6 +1631,11 @@ impl EventRuntime {
                         {
                             self.music_orders.push((modifier, *attr == MODIFIER_ON));
                         }
+                        match *attr {
+                            SNOW => self.abroad.stage.air.snow = value,
+                            RAIN => self.abroad.stage.air.rain = value,
+                            _ => {}
+                        }
                         self.order_hint(*attr, value);
                         self.game_values.insert((*attr, inline.clone()), value);
                     }
@@ -1668,6 +1679,12 @@ impl EventRuntime {
                 Val::Obj(Kind::Ins1, _) if *attr == 0x41 => {
                     if let Some(Val::Num(height)) = self.resolve(&value, signal_index, word, player_pos) {
                         self.water = Some(height);
+                    }
+                }
+                Val::Obj(Kind::Ins1, id) if matches!(*attr, FOG_FAR | FOG_NEAR) => {
+                    let unit = if let Id::Number(unit) = id { Some(*unit) } else { self.unit };
+                    if let (Some(unit), Some(Val::Num(distance))) = (unit, self.resolve(&value, signal_index, word, player_pos)) {
+                        self.abroad.stage.air.set_fog(unit, *attr == FOG_NEAR, distance);
                     }
                 }
                 Val::Obj(Kind::Signal, Id::Desc(desc)) => {
@@ -2430,6 +2447,18 @@ pub(crate) mod tests {
         }
         assert_eq!(rt.take_music_orders(), [(13, true), (13, false)]);
         assert!(rt.take_music_orders().is_empty());
+    }
+
+    #[test]
+    fn scripts_order_snow_rain_and_the_fog_of_a_unit() {
+        let mut rt = runtime();
+        let of = |thing, attr| Val::Attr { target: Box::new(thing), attr, inline: Vec::new() };
+        let game = |attr| of(Val::Obj(Kind::Game, Id::Game), attr);
+        for (what, value) in [(game(0x58), 80), (game(0x59), 200), (of(Val::Obj(Kind::Ins1, Id::Number(7)), 0x70), 9000), (of(Val::Obj(Kind::Ins1, Id::Number(7)), 0x71), 7000)] {
+            rt.assign_target(&what, Val::Num(value), 0, 0, [0; 3]);
+        }
+        let air = &rt.abroad.stage.air;
+        assert_eq!((air.snow, air.rain, air.fog(Some(7), [12000, 11000])), (80, 200, [9000, 7000]));
     }
 
     #[test]
