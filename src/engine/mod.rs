@@ -60,6 +60,8 @@ pub mod determinism;
 #[allow(dead_code)]
 pub mod events;
 #[allow(dead_code)]
+pub mod kain;
+#[allow(dead_code)]
 pub mod melchiah;
 pub mod monster;
 pub mod monster_fight;

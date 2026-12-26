@@ -5298,8 +5298,9 @@ impl ApplicationHandler for PlayApp {
                 self.rooms.apply_realm(&self.region, self.frame.day());
                 let seen: Vec<_> = next_rooms::seen(self.region.places(), &camera.mvp, &self.assets.transform(), self.sight)
                     .into_iter()
-                    .map(|(place, part)| (place.name.clone(), place.shift, part))
+                    .map(|(place, part)| (place.name.clone(), place.shift, Some(part)))
                     .collect();
+                let (seen, visitors) = next_rooms::with_visitors(&self.region, &self.frame, seen);
                 let mut around = BTreeMap::new();
                 for (name, ..) in &seen {
                     if !around.contains_key(name) {
@@ -5310,7 +5311,8 @@ impl ApplicationHandler for PlayApp {
                     .iter()
                     .filter_map(|(name, shift, part)| {
                         let live = self.region.unit(name)?.live();
-                        Some(Beside { name, shift: *shift, part: *part, live, poses: &around[name] })
+                        let visitors = visitors.get(name).cloned().unwrap_or_default();
+                        Some(Beside { name, shift: *shift, part: *part, visitors, live, poses: &around[name] })
                     })
                     .collect();
                 let nobody = Vec::new();
@@ -5347,8 +5349,8 @@ impl ApplicationHandler for PlayApp {
                         .collect::<Vec<_>>()
                 };
                 let mut broken = debris(&self.frame, None, [0; 3], None);
-                for unit in &beside {
-                    broken.extend(self.region.unit(unit.name).into_iter().flat_map(|frame| debris(frame, Some(unit.name), unit.shift, Some(unit.part))));
+                for unit in beside.iter().filter(|unit| unit.part.is_some()) {
+                    broken.extend(self.region.unit(unit.name).into_iter().flat_map(|frame| debris(frame, Some(unit.name), unit.shift, unit.part)));
                 }
                 self.assets.set_debris(broken);
                 let live = self.frame.live();
@@ -5364,10 +5366,12 @@ impl ApplicationHandler for PlayApp {
                 let mut flash = self.flames.flash(here);
                 for unit in &beside {
                     if let Some(frame) = self.region.unit(unit.name) {
+                        // The lights are not told apart: they show where a visitor does.
+                        let part = unit.visitors.values().next().copied().unwrap_or(unit.part);
                         self.flames.follow(&mut self.assets, unit.name, frame, unit.poses, tick);
-                        scene.sprites.extend(self.flames.sprites(unit.name, tick, unit.shift, Some(unit.part)));
-                        scene.beams.extend(self.flames.beams(unit.name, tick, unit.shift, Some(unit.part)));
-                        scene.beams.extend(force_light(&mut self.assets, frame, unit.poses, unit.shift, Some(unit.part)));
+                        scene.sprites.extend(self.flames.sprites(unit.name, tick, unit.shift, part));
+                        scene.beams.extend(self.flames.beams(unit.name, tick, unit.shift, part));
+                        scene.beams.extend(force_light(&mut self.assets, frame, unit.poses, unit.shift, part));
                         let other = self.flames.flash(unit.name);
                         flash = [0, 1, 2].map(|part| flash[part] + other[part]);
                     }

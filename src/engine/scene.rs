@@ -399,11 +399,15 @@ pub struct ActorPose {
 }
 
 /// A unit seen through a doorway: where it lies, the part of the screen it
-/// shows in and its objects.
+/// shows in and its objects. One that is not seen has no part, but some of its
+/// objects are elsewhere.
 pub struct Beside<'a> {
     pub name: &'a str,
     pub shift: [i32; 3],
-    pub part: ScreenPart,
+    pub part: Option<ScreenPart>,
+    /// Its objects that scripts put in other units, and the part of the screen
+    /// those show in: none for the unit of the player, which is all of it.
+    pub visitors: BTreeMap<LiveId, Option<ScreenPart>>,
     pub live: &'a LiveArena,
     pub poses: &'a [ActorPose],
 }
@@ -567,11 +571,13 @@ impl SceneAssets {
     }
 
     /// The colours of a level's light on an object, posed and placed as `mesh`
-    /// and standing at `at`: in this unit, or in one beside it.
-    fn light(&mut self, id: LiveId, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
+    /// and standing at `at`: in this unit, or in one beside it. One without an
+    /// `id` has come here from another unit.
+    fn light(&mut self, id: Option<LiveId>, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
         let (lights, room) = beside.map_or((&self.lights, &self.level), |(look, _)| (&look.lights, &look.mesh));
         let Some(lights) = lights else { return };
-        let shine = self.shine.get(&id).copied().filter(|_| beside.is_none()).unwrap_or_default();
+        let own = id.filter(|_| beside.is_none());
+        let shine = own.and_then(|id| self.shine.get(&id).copied()).unwrap_or_default();
         let shown = beside.map_or(&self.room_shown, |(look, _)| &look.shown);
         let hour = shown.light.map_or([realm::ONE; 3], |(scale, _)| scale);
         let group = lights.group(shine.groups, class == RenderClass::Raziel, self.weight).dimmed(hour);
@@ -581,10 +587,10 @@ impl SceneAssets {
             let floor = floor.map(|(corners, weights)| (corners.map(colour), weights));
             let shed = match beside {
                 Some((_, shift)) => self.glow.map(|glow| glow.beside(shift).shed(at)),
-                None => self.glow.filter(|glow| glow.owner != Some(id)).map(|glow| glow.shed(at)),
+                None => self.glow.filter(|glow| own.is_none() || glow.owner != own).map(|glow| glow.shed(at)),
             }
             .unwrap_or_default();
-            if beside.is_some() { Floors::settled(floor, shed) } else { self.floors.follow(id, floor, shed) }
+            own.map_or_else(|| Floors::settled(floor, shed), |id| self.floors.follow(id, floor, shed))
         } else {
             [0; 3]
         };
@@ -782,7 +788,7 @@ impl SceneAssets {
             class: RenderClass::Unclassified.code(),
             part: None,
         }];
-        for unit in beside {
+        for unit in beside.iter().filter(|unit| unit.part.is_some()) {
             let Some(look) = rooms.get(unit.name) else { continue };
             let mesh = MeshHandle(meshes.len() as u32);
             let mut room = remap_mesh(&look.mesh, &mut material_pages, &mut page_indices);
@@ -791,20 +797,26 @@ impl SceneAssets {
             }
             meshes.push(room);
             let class = RenderClass::Unclassified.code();
-            items.push(DrawItem { mesh, world: unit.shift, visible: true, class, part: Some(unit.part) });
+            items.push(DrawItem { mesh, world: unit.shift, visible: true, class, part: unit.part });
         }
 
         let mut handles: BTreeMap<(String, [i16; 3], [u8; 2], Option<&str>), MeshHandle> = BTreeMap::new();
-        let here = (live, poses, [0; 3], None, None);
-        let around = beside.iter().map(|unit| (unit.live, unit.poses, unit.shift, Some(unit.part), Some(unit.name)));
-        for (live, poses, shift, part, unit) in std::iter::once(here).chain(around) {
+        let here = (live, poses, [0; 3], None);
+        let around = beside.iter().map(|unit| (unit.live, unit.poses, unit.shift, Some(unit)));
+        for (live, poses, shift, from) in std::iter::once(here).chain(around) {
             let posed_by_id: HashMap<LiveId, &ActorPose> =
                 poses.iter().map(|pose| (pose.actor, pose)).collect();
             for (id, object) in live.iter() {
                 // What is too far away in another unit costs nothing.
-                if part.is_some() && !object.visible {
+                if from.is_some() && !object.visible {
                     continue;
                 }
+                let visits = from.and_then(|unit| unit.visitors.get(&id).copied());
+                let part = visits.unwrap_or_else(|| from.and_then(|unit| unit.part));
+                if part.is_none() && visits.is_none() && from.is_some() {
+                    continue;
+                }
+                let unit = from.map(|unit| unit.name);
                 // Raziel and the monsters are posed facing where they look,
                 // but not a body that hangs from his hand.
                 let hangs = posed_by_id.get(&id).is_some_and(|pose| pose.rotation.is_some());
@@ -837,8 +849,10 @@ impl SceneAssets {
                     };
                     let mut data = data;
                     let look = unit.and_then(|name| rooms.get(name)).map(|look| (look, shift));
-                    if unit.is_none() || look.is_some() {
-                        self.light(id, object.class, placed, &mut data, look);
+                    if visits == Some(None) {
+                        self.light(None, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
+                    } else if unit.is_none() || look.is_some() {
+                        self.light(Some(id), object.class, placed, &mut data, look);
                     }
                     meshes.push(data);
                     handle
@@ -867,7 +881,7 @@ impl SceneAssets {
             let mut whole = remap_mesh(&mesh, &mut material_pages, &mut page_indices);
             let look = unit.as_ref().and_then(|name| rooms.get(name)).map(|look| (look, *shift));
             if unit.is_none() || look.is_some() {
-                self.light(wreck.id, wreck.object.class, wreck.object.position, &mut whole, look);
+                self.light(Some(wreck.id), wreck.object.class, wreck.object.position, &mut whole, look);
             }
             items.push(DrawItem {
                 mesh: MeshHandle(meshes.len() as u32),

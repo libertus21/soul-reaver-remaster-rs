@@ -1,8 +1,11 @@
 //! The bars and gates of the lair of Melchiah, whom they do not stop while he is
-//! a ghost ([`crate::engine::melchiah`]).
+//! a ghost ([`crate::engine::melchiah`]), and what Kain needs of the level of his
+//! fight and does to Raziel in it ([`crate::engine::kain`]).
 
 use super::FrameState;
 use crate::engine::collision::{Body, CollisionMesh};
+use crate::engine::live::LiveId;
+use crate::engine::kain::WEAPON;
 use crate::engine::melchiah::GATE;
 use crate::engine::monster::MonsterBrain;
 
@@ -14,6 +17,33 @@ impl FrameState {
         }
         let gates = self.solids.iter().filter(|(id, _)| !self.cast.away(**id) && self.live.get(**id).is_ok_and(|object| object.name.trim_end_matches('_') == GATE));
         gates.map(|(_, gate)| gate.clone()).collect()
+    }
+
+    /// Kain is of a small unit beside the one of the fight, whose marks are
+    /// `shift` away from this one's.
+    pub(super) fn show_marks(&mut self, marks: &[([i32; 3], u16)], shift: [i32; 3]) {
+        for brain in self.monsters.values_mut() {
+            brain.sees_marks(|| marks.iter().map(|(at, mark)| (std::array::from_fn(|axis| at[axis] + shift[axis]), *mark)).collect());
+        }
+    }
+
+    /// Raziel can do nothing for so many ticks.
+    pub(super) fn hold_him(&mut self, ticks: u64) {
+        self.player_held_for = self.player_held_for.max(ticks);
+    }
+
+    /// Kain and his sword, while he is between two places.
+    pub(super) fn veiled(&self) -> [Option<LiveId>; 2] {
+        let him = self.monsters.iter().find(|(_, brain)| brain.vanished()).map(|(id, _)| *id);
+        [him, him.and_then(|_| self.sword_of_kain()).map(|(sword, ..)| sword)]
+    }
+
+    /// The Soul Reaver hangs from Kain while he is there.
+    pub(super) fn sword_of_kain(&self) -> Option<(LiveId, LiveId, usize, [i32; 3])> {
+        let (id, bone) = self.monsters.iter().find_map(|(id, brain)| Some((*id, brain.kain()?.grip())))?;
+        let named = |id: &LiveId| self.live.get(*id).is_ok_and(|object| object.name.trim_end_matches('_') == WEAPON);
+        let sword = self.cast.roles().map(|(_, id)| id).find(named)?;
+        Some((sword, id, bone, [0; 3]))
     }
 }
 

@@ -3,6 +3,7 @@
 //! initialiser's order (`docs/notes/monster-params.md` §2 and §7).
 
 use crate::engine::collision::CollisionMesh;
+use crate::engine::kain::Kain;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
@@ -258,6 +259,7 @@ pub struct MonsterBrain {
     pub(super) hurt: Hurt,
     pub(super) ghost: Ghost,
     pub(super) melchiah: Option<Box<Melchiah>>,
+    pub(super) kain: Option<Box<Kain>>,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -287,6 +289,7 @@ impl MonsterBrain {
             fight: Fight::new(0),
             ghost: Ghost::default(),
             melchiah: None,
+            kain: None,
         }
     }
 
@@ -474,7 +477,10 @@ impl MonsterBrain {
             self.stay_stone();
             return MonsterAct::default();
         }
-        let mut act = MonsterAct { step: self.advance_clip(prey), damage: None };
+        let mut act = MonsterAct { step: self.advance_clip(prey), ..MonsterAct::default() };
+        if self.kain_thinks(position, prey, &mut act) {
+            return act;
+        }
         if let Some(step) = self.drawn(position) {
             act.step = step;
             return act;

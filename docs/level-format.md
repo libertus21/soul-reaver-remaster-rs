@@ -138,7 +138,7 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 | `+0x14` / `+0x20` | face count / pointer (§4.2) |
 | `+0x18` / `+0x24` | count / pointer of an 8-byte array (role UNKNOWN; copy it) |
 | `+0x30` | pointer to the **doorways** to other units (`docs/notes/unit-doorways.md`), `0` = none |
-| `+0x34` / `+0x38` | start / end pointer of the 12-byte texture records (§4.3) |
+| `+0x34` / `+0x38` | start / end pointer of the 12-byte texture records (§4.3). Both the same: none (`pillars10`, which only holds objects) |
 | `+0x3C` | pointer to the **morph list** (§5.1), `0` = the room does not morph |
 | `+0x40` | pointer to the **spectral colour list** (§5.2), `0` = none |
 | `+0x44` / `+0x48` | count / pointer of the 36-byte terrain groups: their faces, flags, id and the object they move with ([terrain-groups.md](notes/terrain-groups.md)) |

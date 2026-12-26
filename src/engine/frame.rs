@@ -333,7 +333,7 @@ const USUAL_FOOTING: i16 = 0xB50;
 /// How far under the lowest floor of a unit a fall has left it.
 const LOST_BELOW: i32 = 2000;
 
-/// Default cull radius, in integer world units.
+/// How far objects show in a unit that does not say how far its fog is.
 pub const DEFAULT_CULL_RADIUS: i32 = 4096;
 
 /// One stage of the documented frame coordinator.
@@ -897,6 +897,11 @@ pub struct FrameState {
     /// A script has switched on the warp gate of this unit.
     gate_awake: bool,
     guest_damage: i64,
+    guest_holds: u64,
+    /// How far what is in the player's unit shows, of this one beside it.
+    visitor_sight: i32,
+    /// How many ticks a light still holds him: he does nothing meanwhile.
+    player_held_for: u64,
 }
 
 impl FrameState {
@@ -1067,6 +1072,9 @@ impl FrameState {
             gate: None,
             gate_awake: false,
             guest_damage: 0,
+            guest_holds: 0,
+            visitor_sight: 0,
+            player_held_for: 0,
         };
         if Realm::is_underworld_unit(&state.world.level.name) {
             state.realm = Realm::settled_spectral();
@@ -1450,8 +1458,10 @@ impl FrameState {
         self.frozen = main.frozen || main.ring.is_some() || main.is_away();
         self.load_scripts(main, next);
         let stage = (!next).then(|| std::mem::take(&mut main.abroad.stage));
-        self.view = CullView { eye: moved(main.view.eye), radius: main.view.radius };
         self.day = main.day;
+        self.view = CullView { eye: moved(main.view.eye), radius: self.sight(main.air()) };
+        self.visitor_sight = main.view.radius;
+        self.show_marks(if next { &main.world.marks } else { &[] }, shift);
         main.lend_scripts(self, shift.map(|axis| -axis));
         let ran = self.run_tick(ObjectTick::step(main.tick_index));
         main.take_scripts(self);
@@ -1469,6 +1479,7 @@ impl FrameState {
             let used = self.script_place.map(|at| std::array::from_fn(|axis| at[axis] + back[axis]));
             main.script_place = main.script_place.or(used);
         }
+        main.hold_him(std::mem::take(&mut self.guest_holds));
         let damage = std::mem::take(&mut self.guest_damage);
         if damage > 0 {
             main.hit_player(damage);
@@ -2250,8 +2261,13 @@ impl FrameState {
         self.view
     }
 
-    /// Point the stage-6 cull eye at the bound player, keeping
-    /// [`DEFAULT_CULL_RADIUS`].
+    /// How far its objects show, with the weather in `air`: to the end of its fog.
+    fn sight(&self, air: &crate::engine::weather::Air) -> i32 {
+        let own = crate::engine::scene::SceneAssets::own_fog(&self.world, &self.realm, &self.day);
+        Some(air.fog(self.world.level.unit_id, own)[0].into()).filter(|far| *far > 0).unwrap_or(DEFAULT_CULL_RADIUS)
+    }
+
+    /// Point the stage-6 cull eye at the bound player, and look as far as the fog.
     ///
     /// The third-person camera follows the player, so distance culling must
     /// agree with it. The original culls around the camera; a fixed origin eye
@@ -2263,20 +2279,12 @@ impl FrameState {
     /// function of the state the tick starts from, so a replay is identical; a
     /// playerless world keeps whatever view it already has.
     ///
-    /// While a script holds the camera, that is the eye, and what the camera
-    /// looks at is as near as the rest.
+    /// While a script holds the camera, that is the eye.
     pub fn cull_to_player(&mut self) {
-        if let Some(shot) = self.scene_camera() {
-            let away = (0..3).map(|axis| (shot.target[axis] - shot.eye[axis]).powi(2)).sum::<f32>().sqrt();
-            let eye = shot.eye.map(|axis| axis as i32);
-            self.view = CullView { eye, radius: DEFAULT_CULL_RADIUS + away as i32 };
-            return;
-        }
-        if let Some(eye) = self.player_position() {
-            self.view = CullView {
-                eye,
-                radius: DEFAULT_CULL_RADIUS,
-            };
+        let radius = self.sight(self.air());
+        let scene = self.scene_camera().map(|shot| shot.eye.map(|axis| axis as i32));
+        if let Some(eye) = scene.or_else(|| self.player_position()) {
+            self.view = CullView { eye, radius };
         }
     }
 
@@ -2672,6 +2680,10 @@ impl FrameState {
             CastOrder::Tell(what) => {
                 if let (Some(brain), Ok(object)) = (self.monsters.get_mut(&id), self.live.get(id)) {
                     brain.told(what, object.position);
+                    if brain.obeys() {
+                        // It shows its own clip, not the one of the script.
+                        self.cast.release(id);
+                    }
                 }
             }
             CastOrder::Strengthen(on) => {
@@ -2787,7 +2799,7 @@ impl FrameState {
             self.strike_monsters();
         }
         // Held by a scene, they only do what it asks.
-        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || brain.duty() && !self.cast.away(id) || brain.is_crushed();
+        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || (brain.duty() || brain.obeys()) && !self.cast.away(id) || brain.is_crushed();
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
@@ -2817,17 +2829,28 @@ impl FrameState {
         }
         self.sense_turn = self.sense_turns.next(&awake);
         let gates = self.gates_of_melchiah();
+        let sword = self.sword_of_kain().map(|(sword, ..)| sword);
+        let mut holds = 0;
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
             };
             brain.suck(mouth);
             let act = if brain.duty() {
-                MonsterAct { step: brain.run_duty(object.position, &prey), damage: None }
+                MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
             } else {
                 let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
                 brain.think(object.position, &prey, zone, bars.map_or(self.world.monster_walls(), |[_, rest]| rest))
             };
+            if let Some(place) = act.place {
+                object.position = place;
+                // The place is where Raziel is.
+                let unit = self.guest_view.and_then(|view| view.unit);
+                for (id, unit) in [Some(*id), sword].into_iter().flatten().zip(std::iter::repeat(unit)) {
+                    unit.into_iter().for_each(|unit| self.cast.obey(id, CastOrder::Visit(unit)));
+                }
+            }
+            holds = holds.max(act.holds.unwrap_or(0));
             let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
             let body = spheres.flatten().unwrap_or_default();
             let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
@@ -2897,7 +2920,13 @@ impl FrameState {
                 broken.push((*id, brain.setup.moves.as_ref().and_then(|moves| moves.splinters).unwrap_or(Splinters::PLAIN)));
             } else if brain.gone() || brain.swallowed() {
                 self.despawn_queue.push(*id);
+                self.despawn_queue.extend(sword.filter(|_| brain.has_left()));
             }
+        }
+        if self.guest.is_some() {
+            self.guest_holds = self.guest_holds.max(holds);
+        } else {
+            self.hold_him(holds);
         }
         for (id, splinters) in broken {
             self.break_up(id, splinters);
@@ -4008,7 +4037,7 @@ impl FrameState {
         let grip = |weapon: LiveId| self.weapons.get(&weapon).map_or([0; 3], |weapon| weapon.grip);
         let held = self.player_held.zip(self.player).map(|(held, player)| (held, player, crate::player_moves::HAND, grip(held)));
         let stuck = self.skewers.iter().map(|(&staff, &body)| (staff, body, crate::engine::weapons::SKEWER_BONE, grip(staff)));
-        held.into_iter().chain(stuck).collect()
+        held.into_iter().chain(stuck).chain(self.sword_of_kain()).collect()
     }
 
     /// Whether this is a torch that went out.
@@ -4332,7 +4361,9 @@ impl FrameState {
                 .apply_schedule(&self.live, player, tick.index);
         }
         self.pad = self.input_queue.sample();
-        self.current_input = if self.puppet.is_some() { InputFrame::NONE } else { self.pad };
+        let held = self.puppet.is_some() || self.player_held_for > 0;
+        self.player_held_for = self.player_held_for.saturating_sub(1);
+        self.current_input = if held { InputFrame::NONE } else { self.pad };
     }
 
     /// Stage 2 - clear the per-frame scratch block.
@@ -5204,12 +5235,15 @@ impl FrameState {
     /// when one is installed. A null query hook is the documented opt-out.
     fn stage_activation_cull(&mut self) {
         let view = self.view;
+        let veiled = self.veiled();
+        let visitors: std::collections::BTreeSet<LiveId> = self.cast.visitors().map(|(id, _)| id).collect();
         for id in self.live.order().to_vec() {
             let Ok(position) = self.live.get(id).map(|object| object.position) else {
                 continue;
             };
-            let hidden = self.interaction.hides(id) || self.cast.undrawn(id);
-            let visible = within_radius(view.eye, position, view.radius) && !hidden;
+            let hidden = self.interaction.hides(id) || self.cast.undrawn(id) || veiled.contains(&Some(id));
+            let radius = if visitors.contains(&id) { self.visitor_sight.max(view.radius) } else { view.radius };
+            let visible = within_radius(view.eye, position, radius) && !hidden;
             if let Ok(object) = self.live.get_mut(id) {
                 object.visible = visible;
             }
@@ -6227,7 +6261,7 @@ impl FrameState {
                 let footing = self.footing(position, &setup);
                 let mut brain = MonsterBrain::new(setup).place(position, id.index.wrapping_mul(0x9E37_79B1));
                 brain.create(footing);
-                brain.lair(&self.world.marks);
+                brain.lair(&self.world.marks, self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
                 self.monsters.insert(id, brain);
                 placed.push(id);
             }
@@ -7389,6 +7423,32 @@ pub(crate) mod tests {
                 .unwrap_or(false),
             "the enemy inside the radius must survive the cull"
         );
+    }
+
+    #[test]
+    fn objects_show_as_far_as_the_fog_of_the_unit_they_are_in() {
+        let mut world = world_with_raziel();
+        world.morph.fog = [9000, 3000];
+        let mut frame = FrameState::new(world);
+        frame.queue_spawn("monster_wallcr", [500, 0, 0]);
+        frame.run_tick(ObjectTick::step(0)).expect("a tick");
+        frame.cull_to_player();
+        assert_eq!(frame.view().radius, 9000);
+        let id = *frame.live.order().iter().find(|id| Some(**id) != frame.player).expect("another object");
+        frame.cast.join(None, id, crate::engine::cast::Part::default());
+        let mut shows = |away: i32| {
+            frame.live.get_mut(id).expect("object").position = [away, 0, 0];
+            frame.stage_activation_cull();
+            frame.live.get(id).expect("object").visible
+        };
+        assert_eq!([shows(8900), shows(9100)], [true, false]);
+        frame.visitor_sight = 20000;
+        frame.cast.obey(id, crate::engine::cast::CastOrder::Visit(7));
+        frame.stage_activation_cull();
+        assert!(frame.live.get(id).expect("object").visible, "it is in a unit where one sees farther");
+        frame.cast.obey(id, crate::engine::cast::CastOrder::Place([0; 3]));
+        frame.stage_activation_cull();
+        assert!(!frame.live.get(id).expect("object").visible, "it is back");
     }
 
     #[test]
