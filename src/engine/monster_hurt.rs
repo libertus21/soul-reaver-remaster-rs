@@ -559,7 +559,20 @@ impl MonsterBrain {
     /// A wound that no other body made, as monster `id`.
     pub fn own_wound(&self, id: LiveId, drops: i32) -> Option<Wound> {
         let bone = self.setup.moves.as_ref()?.bleeds[1];
-        Some(Wound { by: id, bone, still: true, drops, blood: self.blood() })
+        Some(Wound { by: id, bone, still: true, drops, blood: self.blood(), on: None, burns: false })
+    }
+
+    /// The health it has lost, all that it had, and the colour that a mark takes its
+    /// skin to.
+    pub fn wear(&self) -> (i64, i64, [u8; 3]) {
+        let most = self.combat().map_or(0, |combat| combat.health) << 12;
+        let colour = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or([0xFF, 0, 0], |variant| variant.mark);
+        (self.hurt.lost, most, colour)
+    }
+
+    /// Whether blows leave marks on it. Those of the bosses and the ghosts do not.
+    pub fn is_marked(&self) -> bool {
+        self.blood() == Blood::Red && self.zephon.is_none() && self.melchiah.is_none()
     }
 
     /// What it loses in this frame.

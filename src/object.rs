@@ -744,6 +744,19 @@ impl ModelResolver {
         self.textured_cache.get(name).cloned().flatten()
     }
 
+    /// The corners of `name` for the marks on its skin: which each bone has, where
+    /// they are from it, and where on the model at rest in the order of its faces.
+    pub fn skin(&mut self, name: &str) -> Option<crate::engine::marks::Body> {
+        let model = self.model(name)?;
+        let part = |bone: &Bone| (bone.last_vertex != u16::MAX && bone.first_vertex <= bone.last_vertex).then(|| (usize::from(bone.first_vertex), usize::from(bone.last_vertex)));
+        Some(crate::engine::marks::Body {
+            bones: Vec::new(),
+            parts: model.bones.iter().map(part).collect(),
+            corners: model.vertices.iter().map(|(at, _)| at.map(i32::from)).collect(),
+            rest: rest_positions(model).into_iter().map(|at| at.map(|side| side as f32)).collect(),
+        })
+    }
+
     /// Bone count of `name`'s archived model, or `None` when it does not resolve.
     ///
     /// The animation slot count is the model's bone count, not an `.SRA` field

@@ -12,6 +12,7 @@ use crate::engine::blood::{Bleeding, Blood, Wound, GUSH_DROPS};
 use crate::engine::frame::FrameState;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::live::LiveId;
+use crate::engine::marks::Skin;
 use crate::engine::next_rooms::ScreenPart;
 use crate::engine::realm;
 use crate::engine::reaver;
@@ -393,6 +394,8 @@ struct Burning {
     /// The light behind who runs in circles, and how many frames each monster has
     /// drunk Raziel's life.
     whirl: Whirl,
+    /// What blows and fire left on the monsters.
+    skins: HashMap<LiveId, Skin>,
     drunk: HashMap<LiveId, i32>,
     /// The bolts in the air, and what each was doing.
     shots: HashMap<LiveId, reaver_bolt::Stage>,
@@ -442,6 +445,11 @@ impl Flames {
             let away = [0, 1, 2].map(|axis| (at[axis] - eye[axis]) as f32);
             Shock::of(effect, away.iter().map(|side| side * side).sum::<f32>().sqrt() as i32)
         })
+    }
+
+    /// The marks on the monsters of a unit.
+    pub fn skins(&self, name: &str) -> HashMap<LiveId, Skin> {
+        self.units.get(name).map(|burning| burning.skins.clone()).unwrap_or_default()
     }
 
     /// Tell where Raziel's bones are, whatever unit he is in, for the next unit that
@@ -685,12 +693,15 @@ impl Flames {
         let now = unit.strikers_in_sight().into_iter().filter_map(|id| Some((id, bones(id)?))).collect();
         let was = std::mem::replace(&mut burning.strikers, now);
         let burned = std::mem::take(&mut burning.alight);
+        let mut skins = std::mem::take(&mut burning.skins);
+        let mut fresh = Vec::new();
         let Some(Some(common)) = self.common.clone() else { return };
         let mut spilt = Vec::new();
         for wound in wounds {
             let Some(at) = bones(wound.by).and_then(|bones| bones.get(wound.bone).copied()) else { continue };
             let was = was.get(&wound.by).and_then(|bones| bones.get(wound.bone)).filter(|_| !wound.still && (1..STALE).contains(&passed));
             let way = was.map_or([0; 3], |was| [0, 1, 2].map(|axis| (at[axis] - was[axis]) / passed as i32));
+            fresh.extend(wound.on.map(|on| (on, at, wound.burns)));
             if wound.blood.flashes() {
                 spilt.extend(look(&common, 0, 0).map(|look| mote(look, at, [0; 3], 0x60, 8, [0xFF; 3])));
             }
@@ -714,6 +725,7 @@ impl Flames {
                 Bleeding::Fire(fire) => {
                     alight.insert(id);
                     if !burned.contains(&id) {
+                        fresh.extend(unit.live().get(id).ok().map(|object| (id, object.position, true)));
                         let glows = fire.glows.into_iter().zip(BURNING_HALVES);
                         kindled.extend(glows.map(|(bones, half)| (id, Work::Glows(Glow::along(bones, half)), 0)));
                     }
@@ -732,7 +744,35 @@ impl Flames {
                 }
             }
         }
+        for (id, at, burns) in fresh {
+            let Some(brain) = unit.monster(id).filter(|brain| brain.is_marked()) else { continue };
+            let Some(object) = unit.live().get(id).ok().filter(|object| object.visible) else { continue };
+            let Some(body) = assets.skin(object, poses.iter().find(|pose| pose.actor == id)) else { continue };
+            let (lost, most, colour) = brain.wear();
+            if burns {
+                skins.entry(id).or_default().burn(&body, at);
+            } else if lost > 0 && most > 0 {
+                skins.entry(id).or_default().blow(&body, at, (lost.min(most) * 0x100 / most) as i32, colour);
+            }
+        }
+        for (&id, brain) in unit.monsters().filter(|(_, brain)| brain.gashes() > 0) {
+            if skins.get(&id).is_some_and(|skin| skin.gashes() >= brain.gashes()) {
+                continue;
+            }
+            let Some(object) = unit.live().get(id).ok().filter(|object| object.visible) else { continue };
+            let Some(body) = assets.skin(object, poses.iter().find(|pose| pose.actor == id)) else { continue };
+            skins.entry(id).or_default().gash(&body, object.position, brain.gashes(), brain.wear().2);
+        }
+        skins.retain(|id, skin| {
+            if alight.contains(id) {
+                skin.darken();
+            }
+            let wear = unit.monster(*id).map(|brain| brain.wear());
+            // Melchiah's are not of his health.
+            skin.gashes() > 0 || wear.is_some_and(|(lost, most, colour)| skin.heal(lost, most, colour))
+        });
         if let Some(burning) = self.units.get_mut(name) {
+            burning.skins = skins;
             burning.particles.extend(spilt);
             for (id, work, age) in &mut burning.started {
                 if let Work::Glows(glow) = work {

@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
+use crate::engine::marks::Mark;
 use crate::engine::next_rooms::{ScreenPart, WHOLE_SCREEN};
 use crate::engine::render_backend::{RenderBackend, RenderError};
 use crate::engine::scene::RenderScene;
@@ -41,6 +42,8 @@ pub(crate) struct MergedMesh {
     pub(crate) sprites: Vec<(Option<ScreenPart>, u16, u32, u32)>,
     /// Light without a texture: the part, the first index and how many.
     pub(crate) beams: Vec<(Option<ScreenPart>, u32, u32)>,
+    /// The marks on skins that the vertices name.
+    pub(crate) marks: Vec<Mark>,
 }
 
 /// Merge every visible scene item into one CPU mesh.
@@ -48,7 +51,7 @@ pub(crate) struct MergedMesh {
 /// Vertex order follows scene order; index order groups triangles by material
 /// while preserving their relative order inside each material.
 pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
-    let mut vertices = Vec::new();
+    let (mut vertices, mut marks) = (Vec::new(), Vec::new());
     let empty: Vec<Vec<u32>> = vec![Vec::new(); scene.material_count().max(1) + 1];
     let mut parts: Vec<(Option<ScreenPart>, Vec<Vec<u32>>)> = vec![(None, empty.clone())];
 
@@ -70,6 +73,11 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
             item.world[1] as f32,
             item.world[2] as f32,
         ];
+        // The first of its marks and how many it has, if there is room for them.
+        let marked = if mesh.marks.is_empty() || marks.len() + mesh.marks.len() > render::MARKS { 0 } else { (marks.len() << 8 | mesh.marks.len()) as u32 };
+        if marked != 0 {
+            marks.extend(mesh.marks.iter().copied());
+        }
         for (index, position) in mesh.positions.iter().enumerate() {
             let point = scene.transform.apply([
                 position[0] + world[0],
@@ -86,6 +94,8 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
                 pos: point,
                 uv: [f32::from(uv[0]) / 255.0, f32::from(uv[1]) / 255.0],
                 color: u32::from_le_bytes([r, g, b, alpha]),
+                rest: mesh.rest.get(index).copied().unwrap_or_default(),
+                marked,
             });
         }
         for triangle in mesh.indices.chunks_exact(3) {
@@ -126,6 +136,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
         ranges,
         sprites,
         beams,
+        marks,
     }
 }
 
@@ -151,7 +162,7 @@ fn merge_beams(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indices
             let [r, g, b] = corner.colour;
             // The shader takes from the coordinates whether the fog counts and
             // whether there is twice the light.
-            render::TVertex { pos: scene.transform.apply(corner.at), uv: [corner.fog, corner.twice].map(|yes| f32::from(u8::from(yes))), color: u32::from_le_bytes([r, g, b, 0]) }
+            render::TVertex { pos: scene.transform.apply(corner.at), uv: [corner.fog, corner.twice].map(|yes| f32::from(u8::from(yes))), color: u32::from_le_bytes([r, g, b, 0]), ..render::TVertex::default() }
         }));
         let count = vertices.len() as u32 - base;
         indices.extend(base..base + count);
@@ -185,6 +196,7 @@ fn merge_sprites(
                 pos: [0, 1, 2].map(|axis| middle[axis] + (right[axis] * x + up[axis] * y) * sprite.half),
                 uv,
                 color: u32::from_le_bytes([r, g, b, 0]),
+                ..render::TVertex::default()
             });
         }
         let start = indices.len() as u32;
@@ -789,6 +801,12 @@ impl WgpuBackend {
         for (slot, value) in scene.fog_params().iter().enumerate() {
             uniform[80 + slot * 4..][..4].copy_from_slice(&value.to_le_bytes());
         }
+        for (slot, mark) in merged.marks.iter().enumerate() {
+            let ([x, y, z], [r, g, b]) = (mark.at, mark.colour);
+            for (part, value) in [x, y, z, mark.reach, r, g, b, mark.strength].iter().enumerate() {
+                uniform[render::MARKS_AT + slot * 32 + part * 4..][..4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
         for ((buffer, _), side) in self.uniforms.iter().zip([0.0f32, 1.0, -1.0]) {
             if let Some(gate) = &scene.gate {
                 let [x, y, z] = gate.sides[0];
@@ -998,7 +1016,7 @@ mod tests {
             material_indices: vec![material, material, material],
             colors: Vec::new(),
             lit: false,
-            plain_from: None,
+            ..MeshData::default()
         }
     }
 

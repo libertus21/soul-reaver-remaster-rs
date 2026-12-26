@@ -1620,8 +1620,12 @@ pub fn show_mesh(
 
 // --- `mesh-textures` + `mesh-batch` paths ---
 
+/// How many marks on skins it draws, and where they are in its uniforms.
+pub(crate) const MARKS: usize = 64;
+pub(crate) const MARKS_AT: usize = 208;
+
 /// The size of its uniforms.
-pub(crate) const TEXTURED_UNIFORM_BYTES: u64 = 208;
+pub(crate) const TEXTURED_UNIFORM_BYTES: u64 = (MARKS_AT + MARKS * 32) as u64;
 
 pub(crate) const MESH_TEXTURED_SHADER_SRC: &str = r#"
 struct VOut {
@@ -1631,6 +1635,8 @@ struct VOut {
     @location(2) color: vec4<f32>,
     @location(3) view_depth: f32,
     @location(4) screen: vec3<f32>,
+    @location(5) rest: vec3<f32>,
+    @location(6) @interpolate(flat) marked: u32,
 };
 
 struct Uniforms {
@@ -1638,6 +1644,8 @@ struct Uniforms {
     fog_color: vec4<f32>,
     fog_params: vec4<f32>,
     gate: array<vec4<f32>, 7>,
+    // Of each mark its place and reach, then its colour and strength.
+    marks: array<vec4<f32>, 128>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -1647,8 +1655,10 @@ struct Uniforms {
 @group(1) @binding(3) var samp: sampler;
 
 @vertex
-fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VOut {
+fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>, @location(3) rest: vec3<f32>, @location(4) marked: u32) -> VOut {
     var out: VOut;
+    out.rest = rest;
+    out.marked = marked;
     out.clip = u.mvp * vec4<f32>(pos, 1.0);
     out.world = pos;
     out.uv = uv;
@@ -1667,6 +1677,18 @@ fn cut_by_gate(p: vec3<f32>) -> bool {
     let two = dot(u.gate[3].xyz, p) >= 0.0 && dot(u.gate[4].xyz, p) >= 0.0 && dot(u.gate[5].xyz, p) >= 0.0;
     let beyond = dot(u.gate[6].xyz, p) > u.gate[6].w && (one || two);
     return beyond == (u.gate[0].w > 0.0);
+}
+
+// What the marks leave of the colour of the skin.
+fn skin(rest: vec3<f32>, marked: u32) -> vec3<f32> {
+    var left = vec3<f32>(1.0);
+    let first = marked >> 8u;
+    for (var i = first; i < first + (marked & 255u); i = i + 1u) {
+        let mark = u.marks[2u * i];
+        let near = clamp((mark.w - distance(rest, mark.xyz)) / mark.w, 0.0, 1.0);
+        left = left * mix(vec3<f32>(1.0), u.marks[2u * i + 1u].rgb, near * u.marks[2u * i + 1u].a);
+    }
+    return left;
 }
 
 // How much of a face that mixes is drawn, and how much of what is behind it hides.
@@ -1707,7 +1729,7 @@ fn shade(in: VOut) -> vec4<f32> {
     if (in.color.a > 0.25 && in.color.a < 0.75) {
         lit = in.color.rgb;
     } else if (in.color.a < 0.5) {
-        lit = d * in.color.rgb * (255.0 / 128.0);
+        lit = d * skin(in.rest, in.marked) * in.color.rgb * (255.0 / 128.0);
     } else if (shown > 0.5) {
         lit = clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0));
         lit = select(1.055 * pow(lit, vec3<f32>(1.0 / 2.4)) - 0.055, lit * 12.92, lit <= vec3<f32>(0.0031308));
@@ -1750,12 +1772,15 @@ fn fs_mixed(in: VOut) -> @location(0) vec4<f32> {
 "#;
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct TVertex {
     pub(crate) pos: [f32; 3],
     pub(crate) uv: [f32; 2],
     /// Packed `Unorm8x4` at offset 20: `[r, g, b, 255]` little-endian.
     pub(crate) color: u32,
+    /// Where it is on the model at rest, and its marks: the first, 8 bits up, and how many.
+    pub(crate) rest: [f32; 3],
+    pub(crate) marked: u32,
 }
 
 pub(crate) fn upload_rgba_texture(
@@ -1993,6 +2018,16 @@ pub(crate) fn build_face_pipeline(
                         offset: 20,
                         shader_location: 2,
                     },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x3,
+                        offset: 24,
+                        shader_location: 3,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Uint32,
+                        offset: 36,
+                        shader_location: 4,
+                    },
                 ],
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -2156,6 +2191,7 @@ impl<'window> TexturedMeshState<'window> {
                 pos: *p,
                 uv: [uv[0] as f32 / 255.0, uv[1] as f32 / 255.0],
                 color: 0xFFFF_FFFF,
+                ..TVertex::default()
             })
             .collect();
         let vbytes: &[u8] = bytemuck::cast_slice(&vertices);

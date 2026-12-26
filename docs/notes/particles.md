@@ -365,7 +365,45 @@ shows a ring of light on him: his skin is plain `10 80 FF` where it is less than
   625 ms. A frame counts 33.
 - It leans 200/4096 of a turn, and where it leans to goes round once in 1000 ms, from a random start.
 
+## 16. The marks on the skin (CONFIRMED)
+
+A monster with red blood that is not a boss keeps up to four marks. Each is a place on the model at rest, a
+reach, a colour and a strength. For every pixel of the skin
+
+`texture *= mix(1, colour, clamp((reach - distance) / reach, 0, 1) * strength)`
+
+with the distance on the model at rest, so that a mark moves with the skin. The strength may be over 1.
+
+**A blow** lands where the bone that strikes is. `lost` is the health that is gone after it, of 256.
+
+- The mark is at the vertex nearest to it, by the largest side in the space of its bone; bone 0 does not
+  count. It reaches 100, with a strength of `lost / 128`. Its colour is at `+0x3F` of the variant, three bytes:
+  `FF 00 00`, and `FF 19 00` for `morlock` and `aluka`.
+- A blow less than 50 from a mark renews its colour and strength. Otherwise it takes the slot after the last one.
+  The first goes in slot 1, and only as many slots as there are marks are looked through from slot 0. So the newest
+  is not found until there are four, and two equal blows make two marks.
+- The vertices have a colour too. Nearer than 100 it goes over to that of the mark by
+  `min(256, (100 - distance) * lost * 2 / 100)` of 256. If the nearest vertex is 51 away or more, the same
+  is done again from that vertex. This picture only uses the colour of vertex 0, which the whole body takes.
+
+**Fire** (contacts `0x10`, `0x20` and `0x40`, and catching fire) makes one mark that reaches 2400, with strength 1,
+in grey 128, half as light each further time down to 64. The vertices turn `(distance << 12) / 600 >> 4` grey, at
+most `FE`. If the nearest is over 300 away it counts from that vertex. A blow does not take its slot.
+
+**In flames** every frame takes 2 from each channel, of the vertices and of the marks.
+
+**Healing** takes them off. In a frame in which health comes back, if the darkest channel of the last vertex
+struck is under `(255 - colour) * (256 - lost) / 256`, the marks and the vertices gain 8. A white mark
+is gone, and with full health all are.
+
+**Melchiah** has one more for every gate that wounds him, at the vertex nearest to 640 over his feet: it reaches 200 for
+each wound, with strength 2, and stays.
+
 ## In the engine
+
+`engine::marks` has the marks. `Flames::bleed` puts them on, as only the picture knows them:
+a `Wound` says which body it is `on` and whether it `burns`. `Skin::show` gives them to the mesh, `TVertex` has the
+place at rest, and the shader does the rest. A picture has room for 64.
 
 `engine::dissolve` cuts the body and throws the sparks; `MonsterBrain::dissolving` says when. Its `Pulse` is
 the ring, and `Health::beat_shows` its time. It starts at a place that depends on the tick, not at random.
@@ -413,9 +451,11 @@ the wound put in by hand. A fight was not watched on screen.
   to 39, 41 and 42. Three of Raziel's are among them.
 - A free emitter spreads its particles over the way its bone went since the last frame.
   Here they start around where the bone is now.
-- The original marks the skin of the victim where it is struck, and burns it. That is
-  missing. Its flash jumps to the nearest point of that skin when it is more than 50 away.
+- The flash of a wound jumps to the nearest point of that skin when it is more than 50 away.
   Here it stays at what struck.
+- The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
+  A blow through a doorway to the next unit leaves none.
+- The vertex colours of a mark other than that of vertex 0 are not kept.
 - `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
   were not followed.
 - The chances of the bolts are not the original's numbers.

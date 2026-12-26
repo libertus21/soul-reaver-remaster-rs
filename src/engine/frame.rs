@@ -1562,7 +1562,7 @@ impl FrameState {
             let strikers = main.strikers(hand);
             if let Some(blow) = main.land() {
                 main.player_hits += u64::from(self.struck(id, at, Blow { from: moved(blow.from), ..blow }));
-                main.draw_blood(strikers, self.blood(id));
+                main.draw_blood(strikers, self.blood(id), None, false);
             }
         }
         Ok(())
@@ -3023,7 +3023,7 @@ impl FrameState {
             }
             if let Some(damage) = act.damage {
                 let bone = brain.striking_bone();
-                wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, drops: PLAYER_DROPS, blood: Blood::Blue }));
+                wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, drops: PLAYER_DROPS, blood: Blood::Blue, on: None, burns: false }));
                 if self.player_rite.is_some() {
                     // Nothing hurts him while he uses a power of a glyph.
                 } else if self.player.is_some() {
@@ -3952,7 +3952,7 @@ impl FrameState {
     /// other throw is a blow, and the weapon falls.
     fn missile_hits(&mut self, id: LiveId, weapon: &crate::engine::weapons::Weapon, monster: LiveId, from: [i32; 3]) {
         let (Some(brain), Ok(object)) = (self.monsters.get_mut(&monster), self.live.get(monster)) else { return };
-        let at = object.position;
+        let (at, mut burns) = (object.position, false);
         if weapon.class == 1 && brain.defenceless() {
             brain.spear();
             self.missiles.remove(&id);
@@ -3961,6 +3961,7 @@ impl FrameState {
         } else {
             if weapon.sets_fire() && brain.defenceless() {
                 brain.exposed(Exposure::Fire);
+                burns = true;
                 self.player_hits += 1;
                 if let Some(torch) = self.weapons.get_mut(&id) {
                     torch.lit = false;
@@ -3973,7 +3974,7 @@ impl FrameState {
             self.missiles.insert(id, crate::engine::weapons::Missile::dropped());
         }
         self.cue([Cue::hit(at)]);
-        self.draw_blood(vec![(id, 1, WEAPON_DROPS)], self.blood(monster));
+        self.draw_blood(vec![(id, 1, WEAPON_DROPS)], self.blood(monster), Some(monster), burns);
     }
 
     /// The weapons in monsters placed dead by one: the nearest to each of `placed`.
@@ -4171,7 +4172,8 @@ impl FrameState {
                 (blow.damage, blow.fire) = (reaver::damage(kind, spectral), kind == reaver::FIRE);
             }
             self.player_hits += u64::from(self.struck(id, at, blow));
-            self.draw_blood(strikers, self.blood(id));
+            let burns = blow.fire || blade.is_none() && self.held_weapon().is_some_and(|weapon| weapon.sets_fire());
+            self.draw_blood(strikers, self.blood(id), Some(id), burns);
         }
     }
 
@@ -4248,9 +4250,10 @@ impl FrameState {
         swing.edge_bone(&self.player_moves, weapon, hand).map(|bone| (held, bone, WEAPON_DROPS)).into_iter().collect()
     }
 
-    fn draw_blood(&mut self, strikers: Vec<(LiveId, usize, i32)>, blood: Blood) {
+    /// `on` is the body that it leaves a mark on, and `burns` whether by fire.
+    fn draw_blood(&mut self, strikers: Vec<(LiveId, usize, i32)>, blood: Blood, on: Option<LiveId>, burns: bool) {
         for (by, bone, drops) in strikers {
-            self.wound(Some(Wound { by, bone, still: false, drops, blood }));
+            self.wound(Some(Wound { by, bone, still: false, drops, blood, on, burns }));
         }
     }
 
@@ -4296,6 +4299,10 @@ impl FrameState {
     }
 
     /// The live monsters' AI states, in id order.
+    pub fn monster(&self, id: LiveId) -> Option<&MonsterBrain> {
+        self.monsters.get(&id)
+    }
+
     pub fn monsters(&self) -> impl Iterator<Item = (&LiveId, &MonsterBrain)> {
         self.monsters.iter()
     }
@@ -9927,7 +9934,8 @@ pub(crate) mod tests {
         assert!(frame.take_sound_cues().is_empty(), "taken once");
         assert!(fight(380, false, 14).take_sound_cues().is_empty(), "a miss is silent");
         let wounds = frame.take_wounds();
-        let wound = Wound { by: frame.player.unwrap(), bone: 31, still: false, drops: HAND_DROPS, blood: Blood::Red };
+        let on = frame.monsters().next().map(|(id, _)| *id);
+        let wound = Wound { by: frame.player.unwrap(), bone: 31, still: false, drops: HAND_DROPS, blood: Blood::Red, on, burns: false };
         assert_eq!(wounds, [wound], "the attack names one hand");
         assert!(frame.take_wounds().is_empty() && fight(380, false, 14).take_wounds().is_empty());
         // It has been healing 25 per tick since.
