@@ -515,8 +515,13 @@ impl WgpuBackend {
             surface,
             device,
             queue,
-            config,
+            mut config,
+            unencoded,
         } = core;
+        if let Some(format) = unencoded {
+            config.format = format;
+            surface.configure(&device, &config);
+        }
 
         let uniform_layout =
             render::textured_uniform_layout(&device, "engine uniform layout");
@@ -548,7 +553,7 @@ impl WgpuBackend {
         // All is drawn in the values that are shown, as the original does.
         let shown = shown_format(&config);
         let layouts = [&uniform_layout, &texture_layout];
-        let faces = |faces, label| render::build_face_pipeline(&device, shown, layouts, faces, shown != config.format, label);
+        let faces = |faces, label| render::build_face_pipeline(&device, shown, layouts, faces, !shown.is_srgb(), label);
         let pipeline = faces(Faces::Solid, "engine play");
         let holes_pipeline = faces(Faces::Holes, "engine holes");
         let black_pipeline = whole_pipeline(&device, shown, wgpu::BlendOperation::ReverseSubtract);

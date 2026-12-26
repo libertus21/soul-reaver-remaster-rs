@@ -47,6 +47,11 @@ original asks for no sRGB surface and no sRGB texture. Before, a light of the
 viewer's shader darkened the rooms and the surface's sRGB encoding lightened
 everything. Only a mesh without colours (the editor's) keeps that older look.
 
+The window asks for a second view of its surface, one that does not encode. OpenGL has none, and
+wgpu falls back to it on old cards (an Intel HD 4000 here). Until 2026-12-26 everything was then drawn
+too light: a byte of `10` came out as `47` and `80` as `BC`. There the surface itself now takes the values
+as they are.
+
 The fog uniform travels with the MVP in the same buffer and in the same WGSL
 `Uniforms` block: `fog_color` (`vec4<f32>`) followed by `fog_params`
 (`near`, `far`, `enabled`, unused). The buffer is 96 bytes (64 + 16 + 16), which
