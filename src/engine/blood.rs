@@ -13,6 +13,13 @@ pub const MARKER_DROPS: i32 = 0x10;
 pub const WORLD_DROPS: i32 = 1;
 pub const GUSH_DROPS: i32 = 4;
 
+/// The blood of a body that is run through, how many drops burst out and for how
+/// many frames they live, and for how many it runs then.
+pub const THROUGH: [u8; 3] = [0xFF, 0, 0x18];
+pub const BURST_DROPS: i32 = 63;
+pub const BURST_LIVES: i32 = 22;
+pub const RUNS: i32 = 0x50;
+
 /// What comes out of a body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blood {
@@ -55,6 +62,17 @@ impl Blood {
     }
 }
 
+/// How the blood of a wound comes out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flow {
+    /// This many drops, that go the way of what struck.
+    Drops(i32),
+    /// A weapon goes through: a burst that goes the way of the bone.
+    Burst,
+    /// It runs out of the bone for a while.
+    Runs,
+}
+
 /// One blow that drew something: where, and how much.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wound {
@@ -63,7 +81,7 @@ pub struct Wound {
     pub bone: usize,
     /// The place is a bone of the victim, so its moves do not count.
     pub still: bool,
-    pub drops: i32,
+    pub flow: Flow,
     pub blood: Blood,
     /// The body that it marks, and whether what strikes burns.
     pub on: Option<LiveId>,

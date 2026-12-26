@@ -299,7 +299,7 @@ use crate::engine::soul::{Devour, Soul};
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
 use crate::engine::monster::{CRAWLER, CRAWLER_FLOOR, CRAWLER_REACH, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
 use crate::engine::climb::{self, Climb};
-use crate::engine::blood::{Bleeding, Blood, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
+use crate::engine::blood::{Bleeding, Blood, Flow, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
 use crate::engine::monster_fight::{MonsterAct, Play};
 use crate::engine::monster_hurt::Blow;
 use crate::engine::perception::{self, Prey, SenseTurns};
@@ -2122,7 +2122,7 @@ impl FrameState {
     /// What may draw blood with its next blow, so the way it moves matters.
     pub fn strikers_in_sight(&self) -> Vec<LiveId> {
         let player = self.player_swing.as_ref().and(self.player_held.or(self.player));
-        let monsters = self.monsters.iter().filter(|(_, brain)| brain.state() == 6).map(|(id, _)| *id);
+        let monsters = self.monsters.iter().filter(|(_, brain)| brain.state() == 6 || brain.run_through()).map(|(id, _)| *id);
         player.into_iter().chain(monsters).chain(self.missiles.keys().copied()).collect()
     }
 
@@ -2974,6 +2974,7 @@ impl FrameState {
                     unit.into_iter().for_each(|unit| self.cast.obey(id, CastOrder::Visit(unit)));
                 }
             }
+            wounds.extend(brain.take_flow(*id));
             holds = holds.max(act.holds.unwrap_or(0));
             let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
             let body = spheres.flatten().unwrap_or_default();
@@ -3023,7 +3024,7 @@ impl FrameState {
             }
             if let Some(damage) = act.damage {
                 let bone = brain.striking_bone();
-                wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, drops: PLAYER_DROPS, blood: Blood::Blue, on: None, burns: false }));
+                wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, flow: Flow::Drops(PLAYER_DROPS), blood: Blood::Blue, on: None, burns: false }));
                 if self.player_rite.is_some() {
                     // Nothing hurts him while he uses a power of a glyph.
                 } else if self.player.is_some() {
@@ -4253,7 +4254,7 @@ impl FrameState {
     /// `on` is the body that it leaves a mark on, and `burns` whether by fire.
     fn draw_blood(&mut self, strikers: Vec<(LiveId, usize, i32)>, blood: Blood, on: Option<LiveId>, burns: bool) {
         for (by, bone, drops) in strikers {
-            self.wound(Some(Wound { by, bone, still: false, drops, blood, on, burns }));
+            self.wound(Some(Wound { by, bone, still: false, flow: Flow::Drops(drops), blood, on, burns }));
         }
     }
 
@@ -6528,7 +6529,7 @@ fn hooks_for_class(class: RenderClass) -> Hooks {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::engine::blood::{Blood, Wound, HAND_DROPS, WEAPON_DROPS};
+    use crate::engine::blood::{Blood, Flow, Wound, HAND_DROPS, WEAPON_DROPS};
     use crate::engine::doorway::Doorway;
     use crate::level::TerrainGroup;
     use super::{
@@ -9841,8 +9842,8 @@ pub(crate) mod tests {
             tick(&mut frame, index);
         }
         assert!(frame.missiles.is_empty() && frame.hanging_weapons().is_empty());
-        let wounds: Vec<_> = frame.take_wounds().iter().map(|wound| (wound.by, wound.bone, wound.drops)).collect();
-        assert_eq!(wounds, [(staff, 1, WEAPON_DROPS)]);
+        let wounds: Vec<_> = frame.take_wounds().iter().map(|wound| (wound.by, wound.bone, wound.flow)).collect();
+        assert_eq!(wounds, [(staff, 1, Flow::Drops(WEAPON_DROPS))]);
         use crate::sfx::Happening;
         assert_eq!(frame.take_happenings(), [(staff, Happening::Thrown), (staff, Happening::Hit), (staff, Happening::Hit)], "the vampire, then the floor");
         assert_eq!(frame.live.get(staff).unwrap().position[2], 0, "it lies on the floor");
@@ -9935,7 +9936,7 @@ pub(crate) mod tests {
         assert!(fight(380, false, 14).take_sound_cues().is_empty(), "a miss is silent");
         let wounds = frame.take_wounds();
         let on = frame.monsters().next().map(|(id, _)| *id);
-        let wound = Wound { by: frame.player.unwrap(), bone: 31, still: false, drops: HAND_DROPS, blood: Blood::Red, on, burns: false };
+        let wound = Wound { by: frame.player.unwrap(), bone: 31, still: false, flow: Flow::Drops(HAND_DROPS), blood: Blood::Red, on, burns: false };
         assert_eq!(wounds, [wound], "the attack names one hand");
         assert!(frame.take_wounds().is_empty() && fight(380, false, 14).take_wounds().is_empty());
         // It has been healing 25 per tick since.
