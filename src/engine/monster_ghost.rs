@@ -3,6 +3,7 @@
 //! Raziel sucks it in.
 
 use crate::engine::collision::{Body, CollisionMesh};
+use crate::engine::glows::{Glow, FRAME};
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::{ahead, raised, ARRIVED, RUN, WALK};
 use crate::engine::perception::{self, Prey, Sensed};
@@ -15,7 +16,21 @@ pub const FLEEING: i32 = 19;
 pub(super) const TIMID: u8 = 9;
 
 /// The models of `sluagh` and `vwraith`.
-const GHOSTS: [u32; 2] = [0x802, 0x1002];
+const SLUAGH: u32 = 0x802;
+const WRAITH: u32 = 0x1002;
+const GHOSTS: [u32; 2] = [SLUAGH, WRAITH];
+/// The glow of a `sluagh` is this half as wide and high; that of a `vwraith`
+/// goes between two bones.
+const OVAL: [i32; 2] = [0x68, 0x70];
+const BACK: [usize; 2] = [0x21, 0x1A];
+/// The colour of that glow with a health of less than two, of two and so on, in
+/// 4096ths, and of six or more.
+const TINTS: [[u8; 3]; 6] = [[0x7C, 0, 0], [0x7C, 0x40, 0], [0x7C, 0x7C, 0], [0, 0x7C, 0], [0, 0x40, 0x40], [0, 0, 0x7C]];
+/// A part of the colour rises this much in a frame.
+const RISES: u8 = 4;
+/// How transparent it is without health, of 4096, and the frames it takes.
+const FAINT: i32 = 0x800;
+const FAINTS_IN: i32 = 0x14;
 /// With less health they run away.
 const HURT_ENOUGH: i64 = 0x2000;
 /// Its clips: shaking without health, and sucked in.
@@ -42,12 +57,61 @@ pub struct Ghost {
     speed: Option<[i64; 2]>,
     carry: [i64; 2],
     swallowed: bool,
+    /// The colour of its glow, and how transparent it is.
+    tint: Option<[u8; 3]>,
+    faint: i32,
     /// The place it wanders to, and since when.
     goal: Option<[i32; 3]>,
     since: u64,
 }
 
+/// The glow that the record of a monster gives it, in no colour yet.
+pub fn aura(data: &[u8], record: usize) -> Option<Glow> {
+    let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?));
+    match word(record + 0x10)? {
+        SLUAGH => Some(Glow::about(usize::from(*data.get(record + 0x19)?), OVAL)),
+        WRAITH => {
+            let own = word(record + 4)? as usize;
+            let half = i16::from_le_bytes(data.get(own..own + 2)?.try_into().ok()?);
+            Some(Glow::along(BACK, half.into()))
+        }
+        _ => None,
+    }
+}
+
+/// The colour of the glow of a ghost with this much health.
+fn tint(health: i64) -> [u8; 3] {
+    TINTS[((health >> 12) - 1).clamp(0, 5) as usize]
+}
+
+/// A part of the colour a frame later: it falls at once and rises slowly.
+fn toward(now: u8, goal: u8) -> u8 {
+    if now > goal { now.saturating_sub((now - goal).max(RISES)) } else { now + (goal - now).min(RISES) }
+}
+
 impl MonsterBrain {
+    /// Its glow and its transparency, a frame later.
+    pub(super) fn haunt(&mut self) {
+        if !self.ghostly() || self.clock() % 2 != 0 {
+            return;
+        }
+        let (weak, goal) = (self.weak(), tint(self.health()));
+        self.ghost.tint = (!weak).then(|| self.ghost.tint.map_or(goal, |now| [0, 1, 2].map(|part| toward(now[part], goal[part]))));
+        let step = FAINT / FAINTS_IN;
+        self.ghost.faint = (self.ghost.faint + if weak { step } else { -step }).clamp(0, FAINT);
+    }
+
+    /// Its glow now, and for how many milliseconds it has had it.
+    pub fn aura(&self) -> Option<(Glow, i32)> {
+        let glow = self.setup.moves.as_ref()?.aura.as_ref()?.tinted(self.ghost.tint?);
+        Some((glow, (self.clock() / 2) as i32 * FRAME))
+    }
+
+    /// How transparent it is, 4096 for all.
+    pub fn faint(&self) -> i64 {
+        self.ghost_of_melchiah().unwrap_or_else(|| self.ghost.faint.into())
+    }
+
     /// One that Raziel devours instead of finishing it.
     pub(super) fn ghostly(&self) -> bool {
         GHOSTS.contains(&self.setup.model_flags)
@@ -232,6 +296,37 @@ mod tests {
         assert!(brain.weak(), "it does not heal");
         let blow = Blow { from: [0; 3], damage: 0x2000, push_distance: 0, push_frames: 0, fire: false };
         assert!(!brain.take_blow(at, blow), "no blow reaches it");
+    }
+
+    #[test]
+    fn its_glow_follows_its_health_and_goes_with_it() {
+        let tints = [0, 0x1000, 0x1FFF, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000, 0x9000].map(|health| TINTS.iter().position(|&one| one == tint(health)).unwrap());
+        assert_eq!(tints, [0, 0, 0, 1, 2, 3, 4, 5, 5]);
+        assert_eq!((toward(0x7C, 0), toward(2, 0), toward(0, 0x7C), toward(0x7B, 0x7C)), (0, 0, 4, 0x7C));
+        let mut brain = wounded(0x802);
+        std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).aura = Some(Glow::about(3, OVAL));
+        let mut at = [0; 3];
+        run(&mut brain, &mut at, &prey(-9000), 2);
+        assert_eq!(brain.aura().map(|(glow, _)| glow), Some(Glow::about(3, OVAL).tinted(tint(0x2000))));
+        assert_eq!(brain.faint(), 0);
+        let blow = Blow { from: [0, -400, 0], damage: 0x2000, push_distance: 0, push_frames: 0, fire: false };
+        assert!(brain.take_blow(at, blow));
+        run(&mut brain, &mut at, &prey(-9000), 20);
+        assert_eq!((brain.aura(), brain.faint()), (None, 10 * 0x66));
+        run(&mut brain, &mut at, &prey(-9000), 40);
+        assert_eq!(brain.faint(), 0x800, "half of it");
+    }
+
+    #[test]
+    fn the_glow_of_a_wraith_is_as_wide_as_its_own_data_says() {
+        let mut data = vec![0; 0x40];
+        (data[4], data[0x10], data[0x19]) = (0x30, 2, 0x17);
+        (data[0x11], data[0x30]) = (0x10, 0x46);
+        assert_eq!(aura(&data, 0), Some(Glow::along([0x1A, 0x21], 0x46)));
+        data[0x11] = 8;
+        assert_eq!(aura(&data, 0), Some(Glow::about(0x17, OVAL)));
+        data[0x11] = 4;
+        assert_eq!(aura(&data, 0), None);
     }
 
     #[test]

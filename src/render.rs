@@ -1682,7 +1682,7 @@ fn cut_by_gate(p: vec3<f32>) -> bool {
 // What the marks leave of the colour of the skin.
 fn skin(rest: vec3<f32>, marked: u32) -> vec3<f32> {
     var left = vec3<f32>(1.0);
-    let first = marked >> 8u;
+    let first = (marked >> 8u) & 255u;
     for (var i = first; i < first + (marked & 255u); i = i + 1u) {
         let mark = u.marks[2u * i];
         let near = clamp((mark.w - distance(rest, mark.xyz)) / mark.w, 0.0, 1.0);
@@ -1758,6 +1758,14 @@ fn fs_holes(in: VOut) -> @location(0) vec4<f32> {
     let face = solid(in);
     if (textureSample(tex_d, samp, in.uv).a < 0.5 || cut_by_gate(in.screen)) { discard; }
     return face;
+}
+
+// A body that is transparent: how much of 4096 is in the high half of `marked`.
+@fragment
+fn fs_faint(in: VOut) -> @location(0) vec4<f32> {
+    let face = solid(in);
+    if (textureSample(tex_d, samp, in.uv).a < 0.5 || cut_by_gate(in.screen)) { discard; }
+    return vec4<f32>(face.rgb, 1.0) * (1.0 - f32(in.marked >> 16u) / 4096.0);
 }
 
 // The fog takes the light of a face that only adds.
@@ -1961,6 +1969,8 @@ pub(crate) enum Faces {
     Solid,
     /// Solid but for the texels without alpha.
     Holes,
+    /// Of a transparent body. It hides what is drawn later behind it.
+    Faint,
     /// Over what is behind: `light` of the face, less `cover` of what it hides.
     Mixed { light: f64, cover: f64 },
 }
@@ -1977,6 +1987,7 @@ pub(crate) fn build_face_pipeline(
     let (entry, mut constants, blend) = match faces {
         Faces::Solid => ("fs", Vec::new(), wgpu::BlendState::REPLACE),
         Faces::Holes => ("fs_holes", Vec::new(), wgpu::BlendState::REPLACE),
+        Faces::Faint => ("fs_faint", Vec::new(), wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
         Faces::Mixed { light, cover } => (
             "fs_mixed",
             vec![("light", light), ("cover", cover)],

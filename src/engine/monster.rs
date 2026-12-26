@@ -336,6 +336,7 @@ impl MonsterBrain {
 
     pub(super) fn pass_time(&mut self) {
         self.clock += 1;
+        self.haunt();
     }
 
     pub(super) fn clock(&self) -> u64 {
@@ -500,6 +501,7 @@ impl MonsterBrain {
     /// Returns the step its clip takes and the damage it deals.
     pub fn think(&mut self, position: [i32; 3], prey: &Prey, zone: Option<i16>, walls: &CollisionMesh) -> MonsterAct {
         self.clock += 1;
+        self.haunt();
         if self.stays {
             // On its wall it lets go when it notices an enemy.
             if self.state == 2 && self.is_enemy() && self.sensed.is_some() {

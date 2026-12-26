@@ -2221,7 +2221,8 @@ impl FrameState {
         let charred = monster.is_some_and(MonsterBrain::charred);
         let stone = monster.map_or(0, MonsterBrain::stone);
         let dissolving = monster.and_then(MonsterBrain::dissolving);
-        Shine { charred, stone, dissolving, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
+        let faint = monster.map_or(0, |brain| brain.faint().clamp(0, 0x1000) as u16);
+        Shine { charred, stone, faint, dissolving, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
     /// Take the player out of a script's hands.

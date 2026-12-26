@@ -410,7 +410,35 @@ is gone, and with full health all are.
 **Melchiah** has one more for every gate that wounds him, at the vertex nearest to 640 over his feet: it reaches 200 for
 each wound, with strength 2, and stays.
 
+## 17. The glow of the ghosts, and transparent bodies (CONFIRMED)
+
+**The glow.** A `sluagh` and a `vwraith` have one from birth, of the kinds of §5, in one colour:
+
+- `sluagh`: an oval about its bone `+0x19` (its head), `0x68` by `0x70`;
+- `vwraith`: along its bones `1A` and `21`. Its half width is the first number of the data that only its model has.
+
+The colour is that of its health in 4096ths, rounded down:
+
+| under 2 | 2 | 3 | 4 | 5 | 6 and more |
+|---|---|---|---|---|---|
+| `7C 00 00` | `7C 40 00` | `7C 7C 00` | `00 7C 00` | `00 40 40` | `00 00 7C` |
+
+When the health changes, in every frame each channel goes toward the new colour: down all the way at once,
+up by 4. Without health the glow goes out at once.
+
+**Transparency.** Every body has a number from 0, solid, to 4096, not seen. It goes to a new one in a given number of
+frames. Without health a `sluagh` or a `vwraith` goes to `0x800` in 20, and with health again it comes back in 20.
+Melchiah has his own as a ghost (`melchiah.md`).
+
+A body that is not solid is drawn after the solid ones, over what is behind it, with `1 - number / 4096` of its
+own colour. It still writes its depth, so it hides the particles behind it and its own far side where that is
+drawn later.
+
 ## In the engine
+
+`MonsterBrain::haunt` keeps the colour and the transparency of a ghost, `MonsterBrain::aura` is its glow and
+`faint` how transparent it or Melchiah is. `Shine` takes that to the mesh, `merge_scene` puts the solid faces of such a
+body in ranges of their own (`MergedMesh::faint`) and `fs_faint` draws them.
 
 `engine::marks` has the marks. `Flames::bleed` puts them on, as only the picture knows them:
 a `Wound` says which body it is `on` and whether it `burns`. `Skin::show` gives them to the mesh, `TVertex` has the
@@ -467,6 +495,9 @@ the wound put in by hand. A fight was not watched on screen.
   Here it stays at what struck.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
+- A monster born in sight comes out of nothing in 20 frames, a soul goes in 100, and the bodies of the spectral realm
+  come and go with the change of realm. Here they appear and go at once. Particles and glows of a transparent body
+  should change with it too.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
 - `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
   were not followed.

@@ -227,6 +227,8 @@ pub struct MonsterMoves {
     pub burns: BurningBones,
     /// How its body breaks when the Soul Reaver finishes it.
     pub splinters: Option<Splinters>,
+    /// The glow of a creature of the spectral realm.
+    pub aura: Option<crate::engine::glows::Glow>,
     /// What only the model of Melchiah has.
     pub melchiah: Option<crate::engine::melchiah::Traits>,
     /// What only the model of Kain has.
@@ -377,7 +379,8 @@ impl MonsterMoves {
         let rahab = crate::engine::rahab::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
-        Some(Self { melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
+        let aura = crate::engine::monster_ghost::aura(data, record);
+        Some(Self { aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
