@@ -12,6 +12,7 @@ use crate::engine::blood::{self, Bleeding, Blood, Flow, Wound, GUSH_DROPS};
 use crate::engine::fading;
 use crate::engine::frame::FrameState;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
+use crate::engine::glyphs::Touched;
 use crate::engine::live::LiveId;
 use crate::engine::marks::Skin;
 use crate::engine::next_rooms::ScreenPart;
@@ -743,6 +744,17 @@ impl Flames {
         if !wounds.is_empty() {
             self.units.entry(name.to_string()).or_default().wounds.extend(wounds);
         }
+    }
+
+    /// The light on those that the wave of a glyph touched, along the bones of a fire.
+    pub fn light_up(&mut self, name: &str, touched: Vec<Touched>) {
+        if touched.is_empty() {
+            return;
+        }
+        let lights = touched.into_iter().flat_map(|Touched { id, along, colour }| {
+            along.into_iter().zip(BURNING_HALVES).map(move |(bones, half)| (id, Work::Glows(Glow::touching(bones, half, colour)), 0))
+        });
+        self.units.entry(name.to_string()).or_default().started.extend(lights);
     }
 
     /// The blood of this frame, `passed` frames after the last one.

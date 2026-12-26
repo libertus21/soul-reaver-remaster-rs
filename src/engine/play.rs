@@ -5334,6 +5334,7 @@ impl ApplicationHandler for PlayApp {
                 let others = self.region.units_mut().map(|(name, unit)| (name.clone(), unit));
                 for (name, unit) in own.chain(others) {
                     self.flames.wound(&name, unit.take_wounds());
+                    self.flames.light_up(&name, unit.take_touched());
                     for (id, number) in unit.take_effect_orders() {
                         self.flames.start_listed(&self.assets, &name, unit, id, number);
                     }

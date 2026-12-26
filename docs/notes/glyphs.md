@@ -79,6 +79,15 @@ camera: 60 frames at half strength.
   `morlock`, 0 in the others.
 - `aluka` has no byte for water, so water does nothing to it.
 - The bosses ignore all of them. Humans feel force, stone and fire.
+- **The light on it** (CONFIRMED). Water leaves a blue light (`00 00 FF`) on the monster and
+  sunlight a white one (`FF FF FF`): 70 frames, 10 to come and 20 to go. It goes along
+  the same five pairs of bones as the light of a burning body, with the same widths
+  ([particles](particles.md)). Fire leaves none of its own: the burning body has its firelight,
+  which what the sun burns has too, under the white.
+- In the original, fire on a monster without the byte for fire is as sunlight. All shipped
+  monsters that burn in the sun have the byte, so it is never seen.
+- In the original, a vampire that waits hidden (state 26) with the byte for the sun is
+  only stunned by sunlight, with the same white light. That state is not in the engine.
 - Fire also burns the two objects with the flag `0x4000` at `+0x06` of their physical
   record: the eggs `eggsac` and `wcegg`.
 
@@ -200,8 +209,7 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - In a pause the original also shows the energy.
 - The clip of the shift comes after the shift has begun, as there. The `shift` button
   of `--input-script` still shifts without it.
-- The hum while he uses force and sound, and the light on a monster that water, fire
-  or the sun reaches, are missing.
+- The hum while he uses force and sound is missing.
 - A pad through XInput has no light, so the colours do nothing.
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.

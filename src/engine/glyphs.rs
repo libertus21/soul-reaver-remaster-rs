@@ -55,6 +55,16 @@ const POWERS: [Power; 6] = [
     plain(10, 9600, [0xFF; 3]),
 ];
 
+/// The light on what the water makes writhe, and on what the sun burns. The other
+/// waves leave none.
+pub const fn light_on(slot: usize) -> Option<[u8; 3]> {
+    match slot {
+        WATER => Some([0, 0, 0xFF]),
+        SUNLIGHT => Some([0xFF; 3]),
+        _ => None,
+    }
+}
+
 /// The room for energy that the six glyphs give together.
 pub const ENERGY_OF_ALL: i64 = 32;
 
@@ -173,6 +183,15 @@ impl Rite {
         }
         (wave, false)
     }
+}
+
+/// A monster that the wave of water or of sunlight lit up, the bones that its light
+/// goes along and its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Touched {
+    pub id: LiveId,
+    pub along: [[usize; 2]; 5],
+    pub colour: [u8; 3],
 }
 
 /// The wave of a power, which goes out from where he used it.

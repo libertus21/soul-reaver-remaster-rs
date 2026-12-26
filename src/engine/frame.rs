@@ -284,6 +284,7 @@ use crate::engine::movers::Mover;
 use crate::engine::picture::{Fade, Shake};
 use crate::engine::cast::{Cast, CastOrder, Manner};
 use crate::engine::gaze::Gaze;
+use crate::engine::glyphs::Touched;
 use crate::engine::lighting::Shine;
 use crate::engine::soundscape::{Cue, SoundOrder};
 use crate::engine::shatter::Wreck;
@@ -709,6 +710,8 @@ pub struct FrameState {
     effect_orders: Vec<(LiveId, u8)>,
     /// The blood that blows drew. Only a window shows it.
     wounds: Vec<Wound>,
+    /// Whom the wave of a glyph lit up. Only a window shows it.
+    touched: Vec<Touched>,
     music_orders: Vec<(usize, bool)>,
     sound_cues: Vec<Cue>,
     /// What broke and still has pieces in the air.
@@ -1006,6 +1009,7 @@ impl FrameState {
             shocks: Vec::new(),
             effect_orders: Vec::new(),
             wounds: Vec::new(),
+            touched: Vec::new(),
             music_orders: Vec::new(),
             sound_cues: Vec::new(),
             happenings: Vec::new(),
@@ -1450,6 +1454,7 @@ impl FrameState {
         std::mem::swap(&mut self.sound_orders, &mut next.sound_orders);
         std::mem::swap(&mut self.effect_orders, &mut next.effect_orders);
         std::mem::swap(&mut self.wounds, &mut next.wounds);
+        std::mem::swap(&mut self.touched, &mut next.touched);
         std::mem::swap(&mut self.music_orders, &mut next.music_orders);
         std::mem::swap(&mut self.sound_cues, &mut next.sound_cues);
         std::mem::swap(&mut self.happenings, &mut next.happenings);
@@ -1651,6 +1656,7 @@ impl FrameState {
         self.wrecks.clear();
         self.effect_orders.clear();
         self.wounds.clear();
+        self.touched.clear();
         self.fixtures.clear();
         self.used_fixtures.clear();
         self.hazards.clear();
