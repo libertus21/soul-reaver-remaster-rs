@@ -116,6 +116,8 @@ volume and reach at a place. They use the same distance and side as a clip sound
 | When | Sound | Pitch | Volume | Reach | Where |
 |---|---|---|---|---|---|
 | A monster takes a blow | `0x15` | 650 | 80 | 15500 | the monster |
+| somebody goes through the water fast (`water.md` §6); not while it still sounds | `1` | 0 | 75 | 3500 | Raziel |
+| a monster goes under the water | `1` | -200 | 120 | 10000 | the monster |
 | Raziel shifts between the realms | `0x1D9` | 0 | 127 | 32767 | Raziel |
 | His material health runs out and throws him to the spectral realm | `0x1D9`, `0x1D9`, `0x12`, `0x1D9` | 50, 25, -220, 50 | 120 | 3500 | Raziel |
 

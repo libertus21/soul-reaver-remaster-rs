@@ -11,6 +11,8 @@ use crate::engine::dissolve::{Sieve, spark};
 use crate::engine::blood::{self, Bleeding, Blood, Flow, Wound, GUSH_DROPS};
 use crate::engine::fading;
 use crate::engine::frame::FrameState;
+use crate::engine::frame::wet::Wave;
+use crate::engine::swim::Breath;
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::glyphs::Touched;
 use crate::engine::live::LiveId;
@@ -19,6 +21,7 @@ use crate::engine::next_rooms::ScreenPart;
 use crate::engine::realm;
 use crate::engine::reaver;
 use crate::engine::reaver_bolt::{self, Shots};
+use crate::engine::ripples::{self, Ripples};
 use crate::engine::spells::{self, Bolt, Flash, Place, Ring};
 use crate::engine::rumble::Shock;
 use crate::engine::trails::{self, Cone, Sweep, Trail};
@@ -115,11 +118,16 @@ pub fn word(data: &[u8], at: usize) -> Option<usize> {
 /// Sprite `index` of a model: the pictures that follow the one of its second
 /// face, in the same 16-byte records.
 fn look(data: &[u8], model: usize, index: usize) -> Option<Look> {
+    picture(data, model, 1, index + 1)
+}
+
+/// The picture `index` records after that of a face of a model.
+fn picture(data: &[u8], model: usize, face: usize, index: usize) -> Option<Look> {
     let model = word(data, word(data, MODELS)? + 4 * model)?;
     if word(data, model + 0x10)? < 2 {
         return None;
     }
-    let at = word(data, word(data, model + 0x14)? + 12 + 8)? + (index + 1) * 16;
+    let at = word(data, word(data, model + 0x14)? + 12 * face + 8)? + index * 16;
     let record = data.get(at..at + 16)?;
     let (u, v) = ([record[0], record[4], record[8]], [record[1], record[5], record[9]]);
     let [low, high] = [|side: [u8; 3]| side[0].min(side[1]).min(side[2]), |side: [u8; 3]| side[0].max(side[1]).max(side[2])];
@@ -418,6 +426,12 @@ struct Burning {
     particles: Vec<Particle>,
     /// What the trails have left.
     sweeps: Vec<Sweep>,
+    /// What the water shows, what waits for the next frame, and where Raziel's
+    /// bones were in the last one.
+    ripples: Ripples,
+    waves: Vec<Wave>,
+    breaths: Vec<Breath>,
+    limbs: Vec<[i32; 3]>,
     /// What a clip or a script started, and how long ago.
     started: Vec<(LiveId, Work, i32)>,
     /// The wounds that wait for the next frame, and where the bones of what
@@ -468,6 +482,8 @@ pub struct Flames {
     /// The Soul Reaver, once it is asked for.
     reaver: Option<Option<Arm>>,
     shots: Option<Shots>,
+    /// The pictures of the water, by model, once they are asked for.
+    water: Option<[Vec<Look>; 3]>,
     /// Where Raziel's bones are, in the unit that is followed next.
     victim: Vec<[i32; 3]>,
     /// The effects that clips started, and where: some shake the pad.
@@ -694,6 +710,7 @@ impl Flames {
         self.drink(assets, name, unit, poses);
         self.bleed(assets, name, unit, poses, passed);
         self.dissolve(assets, name, unit, poses);
+        self.stir(assets, name, unit, poses, passed);
     }
 
     /// One frame of the light behind who runs in circles, and of what flies to who
@@ -762,6 +779,57 @@ impl Flames {
             along.into_iter().zip(BURNING_HALVES).map(move |(bones, half)| (id, Work::Glows(Glow::touching(bones, half, colour)), 0))
         });
         self.units.entry(name.to_string()).or_default().started.extend(lights);
+    }
+
+    /// Who goes through the water of a unit, and Raziel's bubbles, to show from the
+    /// next frame on.
+    pub fn wet(&mut self, name: &str, waves: Vec<Wave>, breaths: Vec<Breath>) {
+        if !waves.is_empty() || !breaths.is_empty() {
+            let burning = self.units.entry(name.to_string()).or_default();
+            burning.waves.extend(waves);
+            burning.breaths.extend(breaths);
+        }
+    }
+
+    /// The water of a unit, `passed` frames after the last one.
+    fn stir(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose], passed: u64) {
+        let Some(water) = unit.world().level.water else { return };
+        let now = unit.player().and_then(|id| bones_of(assets, unit, poses, id)).unwrap_or_default();
+        if self.water.is_none() {
+            let (_, data) = self.known(assets, ripples::OBJECT);
+            let looks = |model, face, first, count: usize| {
+                let data = data.as_deref();
+                (0..count).filter_map(|index| picture(data?, model, face, first + index)).collect()
+            };
+            self.water = Some([looks(ripples::RING, 0, 0, 1), looks(ripples::RIPPLE, 0, 0, 1), looks(ripples::BUBBLE, 1, 1, ripples::BUBBLES as usize)]);
+        }
+        let drop = self.common.iter().flatten().find_map(|common| look(common, 0, 0));
+        let Some(mut burning) = self.units.remove(name) else { return };
+        if passed < STALE {
+            (0..passed).for_each(|_| burning.ripples.step(water));
+        } else {
+            burning.ripples.clear();
+            burning.limbs.clear();
+        }
+        for Wave { at, lights, splashes } in std::mem::take(&mut burning.waves) {
+            (0..lights).for_each(|_| burning.ripples.stand(at));
+            // The drops come with each of its lights.
+            for look in drop.iter().filter(|_| splashes).cycle().take(if splashes { ripples::DROPS * usize::from(lights) } else { 0 }) {
+                let (off, speed) = ripples::drop([self.roll(), self.roll()]);
+                let at = [0, 1, 2].map(|axis| at[axis] + off[axis]);
+                let drop = mote(*look, at, speed, ripples::DROP_SIZE, ripples::DROP_LIVES, ripples::DROP_COLOUR);
+                burning.particles.push(Particle { gain: ripples::DROP_FALLS, ..drop });
+            }
+        }
+        for breath in std::mem::take(&mut burning.breaths) {
+            for &bone in breath.bones {
+                let Some(&now) = now.get(bone) else { continue };
+                let was = burning.limbs.get(bone).copied().unwrap_or(now);
+                (0..breath.pairs).for_each(|_| burning.ripples.breathe(was, now, breath.rise, || self.roll()));
+            }
+        }
+        burning.limbs = now;
+        self.units.insert(name.to_string(), burning);
     }
 
     /// Raziel, `id`, picks up a weapon: a light in his hand.
@@ -933,7 +1001,7 @@ impl Flames {
         let (_, data) = self.known(assets, COMMON);
         let look = look(&data?, 0, 1)?;
         let light = if look.faint { 0xFF / 4 } else { 0xFF };
-        Some(Sprite { at: [0.0; 3], half: 0.0, page: look.page, uv: look.uv, colour: [light; 3], part: None })
+        Some(Sprite { at: [0.0; 3], half: 0.0, page: look.page, uv: look.uv, colour: [light; 3], part: None, flat: false })
     }
 
     /// What an object does from the start, and its data.
@@ -1104,6 +1172,7 @@ impl Flames {
             uv: look.uv,
             colour: if look.faint { colour.map(|part| part / 4) } else { colour },
             part,
+            flat: false,
         });
         let beams = blade.shapes(&bones, colours, unit.ticks()).into_iter().map(|shape| Beam { shape: shape.moved(shift), part });
         (squares.collect(), beams.collect())
@@ -1112,17 +1181,22 @@ impl Flames {
     /// The particles of a unit as the picture of `tick` shows them.
     pub fn sprites(&self, name: &str, tick: u64, shift: [i32; 3], part: Option<ScreenPart>) -> impl Iterator<Item = Sprite> + '_ {
         let squares = self.units.get(name).into_iter().flat_map(|burning| &burning.particles).filter(|particle| particle.streak.is_none());
-        squares.map(move |particle| Sprite {
-            at: {
-                let at = particle.shown(tick);
-                [0, 1, 2].map(|axis| at[axis] + shift[axis] as f32)
-            },
+        let moved = move |at: [f32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis] as f32);
+        let squares = squares.map(move |particle| Sprite {
+            at: moved(particle.shown(tick)),
             half: ((particle.size + 1) * particle.scale >> 12) as f32,
             page: particle.look.page,
             uv: particle.look.uv,
             colour: particle.colour(),
             part,
-        })
+            flat: false,
+        });
+        let wet = self.units.get(name).into_iter().flat_map(move |burning| burning.ripples.shown(tick));
+        squares.chain(wet.filter_map(move |one| {
+            let look = self.water.as_ref()?[one.model].get(one.picture)?;
+            let light = if look.faint { one.light / 4 } else { one.light };
+            Some(Sprite { at: moved(one.at), half: one.half, page: look.page, uv: look.uv, colour: [light; 3], part, flat: one.flat })
+        }))
     }
 }
 

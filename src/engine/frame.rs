@@ -149,6 +149,7 @@ pub mod strays;
 mod remember;
 mod scripts;
 mod ways;
+pub mod wet;
 
 /// What a script can ask about Raziel, wherever he is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -735,6 +736,8 @@ pub struct FrameState {
     touched: Vec<Touched>,
     /// He has begun to pick up a weapon, and the light of it was not shown yet.
     grasped: bool,
+    /// What the water shows. Only a window shows it.
+    wet: wet::Wet,
     music_orders: Vec<(usize, bool)>,
     sound_cues: Vec<Cue>,
     /// What his voices should begin. Only a window takes it.
@@ -1042,6 +1045,7 @@ impl FrameState {
             wounds: Vec::new(),
             touched: Vec::new(),
             grasped: false,
+            wet: wet::Wet::default(),
             music_orders: Vec::new(),
             sound_cues: Vec::new(),
             hum: None,
@@ -1698,6 +1702,7 @@ impl FrameState {
         self.wounds.clear();
         self.touched.clear();
         self.grasped = false;
+        self.wet = wet::Wet::default();
         self.fixtures.clear();
         self.used_fixtures.clear();
         self.hazards.clear();
@@ -6349,6 +6354,7 @@ impl FrameState {
             }
         }
         self.tick_monsters();
+        self.tick_wet();
     }
 
     /// Stage 13 - area/trigger query pass and the defined event delivery stage.
@@ -8725,6 +8731,52 @@ pub(crate) mod tests {
         let mut frame = FrameState::new(world);
         frame.set_player_moves(super::PlayerMoves { pelvis: 317, ..Default::default() });
         frame
+    }
+
+    #[test]
+    fn the_surface_shows_who_goes_through_it() {
+        let pool = |water: i32| {
+            let mut frame = wading(water);
+            let room = &mut frame.world.room;
+            room.vertices = vec![[-5000, -5000, water], [5000, -5000, water], [5000, 5000, water]];
+            (room.faces, room.water) = (vec![[0, 1, 2]], vec![0]);
+            let at = frame.player_position().expect("he is there");
+            assert!(frame.place_player([100, 50, at[2]]));
+            frame
+        };
+        // He stands in it up to his knees: two lights in every frame, and no drops.
+        let mut frame = pool(-900);
+        (0..40).for_each(|index| tick(&mut frame, index));
+        frame.take_wet();
+        (40..44).for_each(|index| tick(&mut frame, index));
+        let (waves, breaths) = frame.take_wet();
+        assert!(frame.player_grounded());
+        assert_eq!(waves, vec![super::wet::Wave { at: [100, 50, -900], lights: 2, splashes: false }; 2]);
+        assert!(breaths.is_empty());
+        // He falls into it: drops, and bubbles once, as his feet go under.
+        frame.take_sound_cues();
+        assert!(frame.place_player([100, 50, -400]));
+        let (mut waves, mut breaths) = (Vec::new(), Vec::new());
+        for index in 44..120 {
+            tick(&mut frame, index);
+            let (more, bubbles) = frame.take_wet();
+            waves.extend(more);
+            breaths.extend(bubbles);
+        }
+        assert!(waves.iter().any(|wave| wave.splashes && wave.lights == 1), "{waves:?}");
+        assert_eq!(breaths, [crate::engine::swim::Breath::FEET_IN]);
+        assert!(frame.take_sound_cues().iter().any(|cue| (cue.sound, cue.alone) == (1, true)));
+        // Beside the pool the water shows nothing.
+        assert!(frame.place_player([-100, 50, -1000]));
+        frame.take_wet();
+        (120..130).for_each(|index| tick(&mut frame, index));
+        assert!(frame.take_wet().0.is_empty());
+        // Deep under it neither.
+        let mut frame = pool(-500);
+        (0..40).for_each(|index| tick(&mut frame, index));
+        frame.take_wet();
+        (40..44).for_each(|index| tick(&mut frame, index));
+        assert!(frame.take_wet().0.is_empty());
     }
 
     #[test]

@@ -33,6 +33,8 @@ const SPECTRAL: u32 = 8;
 const CLIP_SOUND: u8 = 0;
 /// The event of Raziel's clips that is a command.
 const CLIP_COMMAND: u8 = 2;
+/// The sound of a splash.
+const WATER: u16 = 1;
 /// What every key of the menus plays.
 const MENU_SOUND: u16 = 5;
 const MENU_VOLUME: i32 = 0x5A;
@@ -66,11 +68,23 @@ pub struct Cue {
     pub volume: i32,
     pub reach: u16,
     pub at: [i32; 3],
+    /// Not while the same one still sounds.
+    pub alone: bool,
 }
 
 impl Cue {
     const fn new(sound: u16, pitch: i32, volume: i32, reach: u16, at: [i32; 3]) -> Self {
-        Self { sound, pitch, volume, reach, at }
+        Self { sound, pitch, volume, reach, at, alone: false }
+    }
+
+    /// Somebody splashes. It sounds at Raziel.
+    pub const fn splash(at: [i32; 3]) -> Self {
+        Self { alone: true, ..Self::new(WATER, 0, 75, 3500, at) }
+    }
+
+    /// A monster goes under the water.
+    pub const fn sinks(at: [i32; 3]) -> Self {
+        Self::new(WATER, -200, 120, 10000, at)
     }
 
     /// A monster takes a blow.
@@ -183,6 +197,8 @@ pub struct Soundscape {
     units: HashMap<String, Unit>,
     /// What broke and was heard, by the number of its unit.
     broken: HashSet<(usize, LiveId)>,
+    /// The voice of the last splash.
+    splash: Option<u32>,
     listener: Listener,
     frames: u64,
     score: Score,
@@ -211,6 +227,7 @@ impl Soundscape {
             voices: HashMap::new(),
             units: HashMap::new(),
             broken: HashSet::new(),
+            splash: None,
             listener: Listener::default(),
             frames: 0,
             score: Score::open(bigfile, tune),
@@ -316,8 +333,14 @@ impl Soundscape {
         }
         for cue in frame.take_sound_cues() {
             let at = std::array::from_fn(|axis| cue.at[axis] + shift[axis]);
+            if cue.alone && self.splash.is_some_and(|voice| self.speakers.playing(voice)) {
+                continue;
+            }
             if let Some(heard) = self.listener.hears(at, cue.reach, cue.volume, cue.pitch) {
-                self.speakers.play(cue.sound, heard);
+                let voice = self.speakers.play(cue.sound, heard);
+                if cue.sound == WATER {
+                    self.splash = voice;
+                }
             }
         }
         for (maker, number, change) in frame.take_sound_orders() {

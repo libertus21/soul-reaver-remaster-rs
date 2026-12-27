@@ -5335,6 +5335,8 @@ impl ApplicationHandler for PlayApp {
                 for (name, unit) in own.chain(others) {
                     self.flames.wound(&name, unit.take_wounds());
                     self.flames.light_up(&name, unit.take_touched());
+                    let (waves, breaths) = unit.take_wet();
+                    self.flames.wet(&name, waves, breaths);
                     if let Some(player) = unit.take_grasp() {
                         self.flames.grasp(&name, player);
                     }
