@@ -48,7 +48,7 @@ the level (CONFIRMED). So a window just behind an invisible wall takes it, as th
 the bolt. Else it takes the nearest face that the sphere touches and goes towards. That a
 face along its way does not count is INFERRED.
 
-Monsters throw bolts too: [Rahab](rahab.md). Theirs hurt Raziel and leave no mark.
+Monsters throw bolts too: [Rahab](rahab.md), and `morlock`, `aluka` and others ([monster-combat](monster-combat.md) §8c). Theirs hurt Raziel and leave no mark.
 
 ## Its light
 

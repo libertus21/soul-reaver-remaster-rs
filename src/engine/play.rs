@@ -1889,7 +1889,7 @@ fn force_light(assets: &mut SceneAssets, frame: &FrameState, poses: &[ActorPose]
         let bones = assets.bone_places(frame.live().get(player).ok()?, pose)?;
         Some((bones.get(crate::player_moves::HAND)?.at, age))
     });
-    let all = frame.bolts().iter().filter(|bolt| bolt.kind.is_none() && bolt.over.is_none()).map(|bolt| (bolt.at, bolt.age)).chain(hand);
+    let all = frame.bolts().iter().filter(|bolt| bolt.kind.is_none() && bolt.thing.is_none() && bolt.over.is_none()).map(|bolt| (bolt.at, bolt.age)).chain(hand);
     let all = all.map(|(at, age)| crate::engine::force::halo(at.map(|side| side as f32), age)).chain(frame.wave_light());
     all.map(|shape| Beam { shape: shape.moved(shift), part }).collect()
 }
@@ -5405,11 +5405,13 @@ impl ApplicationHandler for PlayApp {
                 let debris = |frame: &FrameState, unit: Option<&str>, shift: [i32; 3], part| {
                     let wrecks = frame.wrecks().to_vec().into_iter();
                     let unit = unit.map(str::to_string);
+                    let (flying, here) = (frame.flying(), unit.clone());
                     wrecks
                         .map(move |wreck| {
                             let pose = torn.clone().filter(|pose| pose.actor == wreck.id && wreck.object.class == RenderClass::Monster);
                             Debris { wreck, unit: unit.clone(), shift, part, pose }
                         })
+                        .chain(flying.into_iter().map(move |wreck| Debris { wreck, unit: here.clone(), shift, part, pose: None }))
                         .collect::<Vec<_>>()
                 };
                 let mut broken = debris(&self.frame, None, [0; 3], None);

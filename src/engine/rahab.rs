@@ -6,6 +6,7 @@ use crate::engine::monster_fight::{MonsterAct, Shot};
 use crate::engine::monster_hurt::{DEAD, DYING, REELING};
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_health::approx_distance;
+use crate::engine::thrown::Missile;
 use crate::engine::zephon::{milliseconds, span, strikes, wrapped, Posed, TURN};
 use crate::monster_moves::MonsterClip;
 use crate::object::ObjectModel;
@@ -519,7 +520,7 @@ impl MonsterBrain {
             }
             self.switch(STANDING);
         } else if self.passes(seen, traits.leaves) {
-            act.shot = Some(Shot { from: self.bone_at(position, traits.hand), at: prey.position, speed: traits.shot_speed });
+            act.shot = Some(Shot { from: self.bone_at(position, traits.hand), at: prey.position, speed: traits.shot_speed, what: Missile::Bolt(Some(8)) });
         }
         // Meanwhile his waist goes back to where his body looks.
         self.aims_at(self.facing());
@@ -619,7 +620,7 @@ mod tests {
         }
         let (first, shot) = shots[0];
         assert!(first > span(240) && first < span(240) + 12, "{first}");
-        assert_eq!(shot, Shot { from: [-400, 0, 400], at: [0, -1500, -200], speed: 100 });
+        assert_eq!(shot, Shot { from: [-400, 0, 400], at: [0, -1500, -200], speed: 100, what: Missile::Bolt(Some(8)) });
         assert_eq!(shots.len(), 2);
     }
 

@@ -70,8 +70,10 @@ pub struct MonsterAct {
     pub holds: Option<u64>,
     /// Where it is at once.
     pub place: Option<[i32; 3]>,
-    /// A bolt that it throws.
+    /// A bolt, an arrow or a knife that it throws.
     pub shot: Option<Shot>,
+    /// It takes another knife.
+    pub draws: bool,
     /// What it drains from him in a frame, `0x1000` for as much as he loses by himself.
     pub drains: Option<i64>,
     /// The ground shakes.
@@ -85,6 +87,7 @@ pub struct Shot {
     pub from: [i32; 3],
     pub at: [i32; 3],
     pub speed: i64,
+    pub what: crate::engine::thrown::Missile,
 }
 
 /// The clip a monster is playing.

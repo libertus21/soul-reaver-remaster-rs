@@ -748,6 +748,11 @@ impl ModelResolver {
         self.textured_cache.get(name).cloned().flatten()
     }
 
+    /// Model number `index` of `name`.
+    pub fn textured_model(&self, name: &str, index: usize) -> Option<TexturedMesh> {
+        parse_object(&with_model(&self.read_bytes(name)?, index)?).ok().as_ref().map(textured_mesh)
+    }
+
     /// The corners of `name` for the marks on its skin: which each bone has, where
     /// they are from it, and where on the model at rest in the order of its faces.
     pub fn skin(&mut self, name: &str) -> Option<crate::engine::marks::Body> {

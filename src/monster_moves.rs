@@ -67,18 +67,26 @@ pub struct MonsterAttack {
 /// One 16-byte record of a strike from far (`docs/notes/monster-combat.md` §8c).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ranged {
+    /// `+0x00`, in a frame of 1/30 s.
+    pub speed: i64,
     /// `+0x02`: its enemy is nearer than this.
     pub farthest: i64,
     /// When it is thrown (`+0x05`, `+0x04`).
     pub opens: ClipFrame,
     /// `+0x06`: the bone it leaves.
     pub bone: u8,
-    /// `+0x07`, `0x100` per count.
+    /// `+0x07`, `0x100` per count: of flames only.
     pub damage: i64,
+    /// `+0x08` and `+0x09`.
+    pub what: crate::engine::thrown::Missile,
+    /// `+0x0B`.
+    pub once: bool,
     /// `+0x0C`: percent chance.
     pub chance: i8,
     /// `+0x0E`, count at `+0x0D`: the animation records it plays in a row.
     pub chain: Vec<usize>,
+    /// Where the bone is when it is thrown, in the model's frame.
+    pub leaves: [i32; 3],
 }
 
 /// A hand at a key of a clip, in the model's frame.
@@ -355,12 +363,16 @@ impl Ranged {
         let record = data.get(at..at + RANGED_STRIDE)?;
         let count = usize::from(record[0x0D]).min(RANGED_STRIDE - 0x0E);
         Some(Self {
+            speed: i64::from(i16::from_le_bytes([record[0], record[1]])),
             farthest: i64::from(u16::from_le_bytes([record[2], record[3]])),
             opens: (usize::from(record[5]), i64::from(record[4])),
             bone: record[6],
             damage: i64::from(record[7]) << 8,
+            what: crate::engine::thrown::Missile::of(record[8], record[9]),
+            once: record[0x0B] != 0,
             chance: record[0x0C] as i8,
             chain: record[0x0E..][..count].iter().map(|&anim| usize::from(anim)).collect(),
+            leaves: [0; 3],
         })
     }
 }
@@ -413,7 +425,7 @@ impl MonsterMoves {
             .collect::<Option<Vec<_>>>()?;
         let list = u32_at(data, record + RANGED_LIST)?;
         let count = variants.iter().filter_map(|variant| variant.combat.as_ref()?.ranged).max().filter(|_| list != 0).map_or(0, |last| last + 1);
-        let ranged: Vec<_> = (0..count).map_while(|index| Ranged::parse(data, list + index * RANGED_STRIDE)).collect();
+        let mut ranged: Vec<_> = (0..count).map_while(|index| Ranged::parse(data, list + index * RANGED_STRIDE)).collect();
         let list_of_clips = u32_at(data, record + ANIM_LIST)?;
         let animation = clips;
         let numbers: Vec<_> = (0..usize::from(*data.get(record + 0x2C)?)).map(|index| usize::try_from(*data.get(list_of_clips + index * ANIM_STRIDE + 0x0C)? as i8).ok()).collect();
@@ -434,6 +446,15 @@ impl MonsterMoves {
             })
             .collect();
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
+        for throw in &mut ranged {
+            let bone_then = || {
+                let clip = (*numbers.get(*throw.chain.get(throw.opens.0)?)?)?;
+                let keys = crate::player_moves::bone_keys(model.as_ref()?, animation?, clip, None)?;
+                let bones = keys.get(usize::try_from(throw.opens.1).ok()?).or(keys.last())?;
+                Some(bones.get(usize::from(throw.bone))?.translation.map(|axis| axis.round() as i32))
+            };
+            throw.leaves = bone_then().unwrap_or_else(|| bone(usize::from(throw.bone)));
+        }
         let hunter = u32_at(data, record + 0x10).is_some_and(|flags| flags == HUNTER as usize);
         let thrower = ranged.get(1).filter(|_| hunter).and_then(|flames| {
             let own = u32_at(data, record + OWN).filter(|&own| own != 0)?;
@@ -514,8 +535,8 @@ impl MonsterMoves {
         }
         for (index, ranged) in self.ranged.iter().enumerate() {
             lines.push(format!(
-                "  ranged {index} farthest={} damage=0x{:x} bone={} thrown={:?} chance={} clips={:?}",
-                ranged.farthest, ranged.damage, ranged.bone, ranged.opens, ranged.chance, ranged.chain
+                "  ranged {index} farthest={} damage=0x{:x} bone={} thrown={:?} chance={} clips={:?} what={:?} once={} leaves={:?}",
+                ranged.farthest, ranged.damage, ranged.bone, ranged.opens, ranged.chance, ranged.chain, ranged.what, ranged.once, ranged.leaves
             ));
         }
         if let Some(thrower) = &self.thrower {
