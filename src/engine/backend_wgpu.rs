@@ -20,6 +20,7 @@ use crate::engine::marks::Mark;
 use crate::engine::next_rooms::{ScreenPart, WHOLE_SCREEN};
 use crate::engine::render_backend::{RenderBackend, RenderError};
 use crate::engine::scene::RenderScene;
+use crate::engine::turning::Turning;
 use crate::object::{HOLES, Paint, TEXTURE_PAGE_MASK};
 use crate::object_texture::{self, PageBank};
 use crate::render::{self, Faces};
@@ -518,6 +519,9 @@ pub struct WgpuBackend {
     black: f32,
     /// The fade takes what is written over the picture too.
     black_over: bool,
+    /// For how many ticks the picture has turned, while it does.
+    turned: Option<u32>,
+    turning: Option<Turning>,
     /// For what no warp gate cuts, the room it stands in and the one behind.
     uniforms: [(wgpu::Buffer, wgpu::BindGroup); 3],
     texture_layout: wgpu::BindGroupLayout,
@@ -629,6 +633,8 @@ impl WgpuBackend {
             beam_pipeline,
             black: 0.0,
             black_over: false,
+            turned: None,
+            turning: None,
             uniforms,
             texture_layout,
             sampler,
@@ -664,6 +670,15 @@ impl WgpuBackend {
     /// Take this much, 0 to 1, from every colour of the next pictures.
     pub(crate) fn set_black(&mut self, black: f32) {
         self.black = black;
+    }
+
+    /// The picture that is drawn first with this turns from then on, instead of
+    /// the scene.
+    pub(crate) fn set_turned(&mut self, ticks: Option<u32>) {
+        self.turned = ticks;
+        if ticks.is_none() {
+            self.turning = None;
+        }
     }
 
     /// Whether `page` can be drawn. A scene that names another is refused.
@@ -793,6 +808,9 @@ impl WgpuBackend {
         scene: &RenderScene,
         overlay: Option<([f32; 4], &mut dyn Overlay)>,
     ) -> Result<(), RenderError> {
+        if self.turning.is_some() {
+            return self.draw_turned();
+        }
         let merged = merge_scene(scene);
         if overlay.is_none() && (merged.vertices.is_empty() || merged.indices.is_empty()) {
             return self.clear_frame(scene);
@@ -875,7 +893,9 @@ impl WgpuBackend {
                 return Ok(());
             }
         };
-        let shown = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
+        let window = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
+        let mut turning = self.turned.map(|_| Turning::new(&self.device, format, [self.config.width, self.config.height]));
+        let shown = turning.as_ref().map_or(&window, Turning::first).clone();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1006,6 +1026,36 @@ impl WgpuBackend {
         }
         if let Some(overlay) = overlay {
             overlay.draw(&self.device, &self.queue, &mut encoder, &shown);
+        }
+        if let (Some(turning), Some(ticks)) = (&mut turning, self.turned) {
+            turning.draw(&mut encoder, &window, ticks);
+        }
+        self.turning = turning;
+        self.queue.submit(std::iter::once(encoder.finish()));
+        self.queue.present(frame);
+        Ok(())
+    }
+
+    /// Draw the picture that turns, without a scene.
+    fn draw_turned(&mut self) -> Result<(), RenderError> {
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => return Ok(()),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(&self.device, &self.config);
+                return Ok(());
+            }
+        };
+        let format = Some(shown_format(&self.config));
+        let window = frame.texture.create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("engine turning") });
+        if let (Some(turning), Some(ticks)) = (&mut self.turning, self.turned) {
+            turning.draw(&mut encoder, &window, ticks);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(frame);

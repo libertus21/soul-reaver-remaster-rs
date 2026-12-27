@@ -9,9 +9,10 @@ use crate::engine::weather::Air;
 
 /// Where he wakes: at the place where a game begins.
 const HOME: &str = "under1";
-/// How long the picture is away at least, in ticks.
-const AWAY: u32 = 66;
-/// The kind of a fade to or from black, and the frames until he sees again.
+/// How long the picture turns at least, in ticks: 66 steps of a clock that has
+/// 30 in a second.
+const AWAY: u32 = 132;
+/// The kind of a fade from black, and the frames until he sees again.
 const FADE: i32 = 10;
 const WAKES: i32 = 32;
 
@@ -24,12 +25,16 @@ pub(super) enum Passing {
 }
 
 impl FrameState {
-    /// He dies: he is in the spectral realm with half his health, and is taken
-    /// away.
+    /// He dies and is taken away. All stays as it is seen while the picture turns.
     pub(super) fn perish(&mut self) {
         if self.passing_away.is_some() {
             return;
         }
+        self.passing_away = Some(Passing::Away(AWAY));
+    }
+
+    /// He is in the spectral realm with half his health, out of sight.
+    fn is_gone(&mut self) {
         self.player_health.perish();
         self.reaver_goes();
         self.drop_weapon();
@@ -37,17 +42,15 @@ impl FrameState {
         self.realm = Realm::settled_spectral();
         self.apply_realm_geometry();
         self.abroad.stage.air = Air::default();
-        self.fade.set(FADE, -(AWAY as i32 / 2));
-        self.passing_away = Some(Passing::Away(AWAY));
+        self.obey_scene(PlayerOrder::Fade(FADE, WAKES));
     }
 
     /// The world stands still while he is taken away. Returns whether it does.
     pub(super) fn tick_passing(&mut self) -> bool {
         let Some(Passing::Away(left)) = self.passing_away.filter(|_| self.guest_view.is_none()) else { return false };
-        self.fade.tick();
         self.passing_away = Some(if left > 1 { Passing::Away(left - 1) } else { Passing::Over });
         if left <= 1 {
-            self.obey_scene(PlayerOrder::Fade(FADE, WAKES));
+            self.is_gone();
         }
         true
     }
@@ -55,6 +58,14 @@ impl FrameState {
     /// Whether he is on his way, and the units around stand still too.
     pub(super) fn is_away(&self) -> bool {
         matches!(self.passing_away, Some(Passing::Away(_)))
+    }
+
+    /// For how many ticks the picture has turned, while it does.
+    pub fn turned(&self) -> Option<u32> {
+        match self.passing_away? {
+            Passing::Away(left) => Some(AWAY - left),
+            Passing::Over => None,
+        }
     }
 
     /// The way home, once.
@@ -94,10 +105,11 @@ mod tests {
         let at = frame.player_position().expect("a player");
         for index in 1..=u64::from(AWAY) {
             assert!(frame.take_crossing().is_none() && frame.is_away(), "{index}");
+            assert_eq!((frame.turned(), frame.fade().black()), (Some(index as u32 - 1), 0.0));
             frame.obey_scene(PlayerOrder::Perish);
             tick(&mut frame, index);
         }
-        assert_eq!((frame.player_position(), frame.fade().black()), (Some(at), 1.0));
+        assert_eq!((frame.turned(), frame.player_position(), frame.fade().black()), (None, Some(at), 1.0));
         let door = frame.take_crossing().expect("the way home");
         assert_eq!((door.target.as_str(), door.home, door.corner), (HOME, true, at));
         assert!(frame.take_crossing().is_none());
