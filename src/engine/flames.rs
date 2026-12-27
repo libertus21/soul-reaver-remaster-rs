@@ -13,6 +13,7 @@ use crate::engine::fading;
 use crate::engine::frame::FrameState;
 use crate::engine::frame::wet::Wave;
 use crate::engine::swim::Breath;
+use crate::engine::swirl::{self, Swirl};
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::glyphs::Touched;
 use crate::engine::live::LiveId;
@@ -432,6 +433,8 @@ struct Burning {
     waves: Vec<Wave>,
     breaths: Vec<Breath>,
     limbs: Vec<[i32; 3]>,
+    /// The lights around Raziel while he sucks souls in.
+    swirl: Swirl,
     /// What a clip or a script started, and how long ago.
     started: Vec<(LiveId, Work, i32)>,
     /// The wounds that wait for the next frame, and where the bones of what
@@ -711,6 +714,7 @@ impl Flames {
         self.bleed(assets, name, unit, poses, passed);
         self.dissolve(assets, name, unit, poses);
         self.stir(assets, name, unit, poses, passed);
+        self.swirl(assets, name, unit, poses, frame, passed);
     }
 
     /// One frame of the light behind who runs in circles, and of what flies to who
@@ -829,6 +833,21 @@ impl Flames {
             }
         }
         burning.limbs = now;
+        self.units.insert(name.to_string(), burning);
+    }
+
+    /// The lights around Raziel while he sucks souls in, `passed` frames after the
+    /// last one.
+    fn swirl(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose], frame: u64, passed: u64) {
+        let toward = unit.sucks_toward();
+        let Some(mut burning) = self.units.remove(name) else { return };
+        if passed >= STALE {
+            burning.swirl.clear();
+        }
+        if passed < STALE && (toward.is_some() || !burning.swirl.is_empty()) {
+            let middle = unit.player().and_then(|id| bones_of(assets, unit, poses, id)).and_then(|bones| bones.get(swirl::BONE).copied());
+            (0..passed).rev().for_each(|before| burning.swirl.step(frame - before, middle, toward, || self.roll()));
+        }
         self.units.insert(name.to_string(), burning);
     }
 
@@ -1192,7 +1211,13 @@ impl Flames {
             flat: false,
         });
         let wet = self.units.get(name).into_iter().flat_map(move |burning| burning.ripples.shown(tick));
-        squares.chain(wet.filter_map(move |one| {
+        let spot = self.common.iter().flatten().find_map(|common| look(common, 0, 0));
+        let swirl = self.units.get(name).into_iter().flat_map(move |burning| burning.swirl.shown(tick)).filter_map(move |(at, half, colour)| {
+            let look = spot?;
+            let colour = if look.faint { colour.map(|part| part / 4) } else { colour };
+            Some(Sprite { at: moved(at), half, page: look.page, uv: look.uv, colour, part, flat: false })
+        });
+        squares.chain(swirl).chain(wet.filter_map(move |one| {
             let look = self.water.as_ref()?[one.model].get(one.picture)?;
             let light = if look.faint { one.light / 4 } else { one.light };
             Some(Sprite { at: moved(one.at), half: one.half, page: look.page, uv: look.uv, colour: [light; 3], part, flat: one.flat })

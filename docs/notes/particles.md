@@ -500,6 +500,24 @@ a glow like those of §5: half its size 75 × 75, colour `FF 54 00`, for 10 fram
 nor goes bit by bit. The end of the clip would put it out too. Pulling a weapon out of a wall
 has another state, without it. `Glow::grasp` is the light, `FrameState::take_grasp` starts it.
 
+## 21. The lights of the soul suck (CONFIRMED)
+
+While Raziel is in the state that sucks souls in ([souls](souls.md) §3), from raising his hands to
+closing them, green lights wind in to him. They do not need a soul near him.
+
+- Every fourth frame each of the three sections of his body has a try, and 65 of 256 succeed: about six
+  lights a second.
+- A light is sprite 0, half its side 25. It stays around his bone 16 as that moves.
+- It starts 320 to 383 away, and comes nearer by 1/16 of that in a frame. Under 32 it is gone, after 15
+  or 16 frames.
+- It turns to either side, 128 to 1023 of 4096 in all, 1/16 of it in a frame, so it ends before him.
+- It starts up to 160 over or under the bone, and goes to its height as a cosine, 64/4096 of a turn in a frame.
+- In a frame it loses 144/4096 of its size, and its colour goes as much of the way from black to `60 FF 60`. So it
+  begins large and dark, and is gone at about half its size and half its light.
+
+`engine::swirl` has them, and `FrameState::sucks_toward` says when they come. Tests: `a_light_winds_in_and_brightens`,
+`they_come_only_while_he_sucks`.
+
 ## In the engine
 
 `engine::fading` has the numbers of §18, also that of a glow. `Burner::haze` takes them to the particles, and `FrameState::haze` says which one an object has now. `elsewhere` hides
