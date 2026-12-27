@@ -80,8 +80,27 @@ when the type meets the first mask:
 | `hunter` | `0x2002` | no |
 | villagers | `0x2` | no |
 
-A human becomes hostile another way: the engine can add Raziel's record as an
-enemy directly (for example after a hit). Not modelled.
+**A blow** makes Raziel an enemy of whoever takes it, whatever its mask says, until it
+forgets him.
+
+**What humans think of him** is a number of the saved game. It begins at 1. While it is
+less than 1, hunters and villagers have `1` in their enemy mask.
+
+| What happens | The number |
+|---|---|
+| a hunter or a villager falls dead, and Raziel is its enemy | from -40 up it becomes -40; less than that, 5 less |
+| any other monster falls dead, and Raziel is its enemy | 2 more |
+| a hunter or a villager goes: its body, or its unit is unloaded | 1 more |
+
+- When it falls from over 0, all the humans that are loaded turn against him at once and
+  notice him anew.
+- When it rises over 0 again, those that are made from then on are his friends. Those
+  that were his enemies stay so.
+- `wrshp` is not one of them: it attacks him always, and its death counts as that of a vampire.
+
+In the engine: `FrameState::goodwill` (that number less 1), `MonsterBrain::turns_on_him` and
+`killed_by_him`. Units stay loaded here, so only bodies that go give the 1, and hostile humans of a visited
+unit stay hostile. The message `0x100000D` about a death was not followed.
 
 ## 4. The reaction (CONFIRMED, partial)
 

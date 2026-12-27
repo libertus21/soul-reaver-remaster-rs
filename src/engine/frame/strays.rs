@@ -9,6 +9,7 @@ use crate::engine::event_runtime::EventRuntime;
 use crate::engine::live::{LiveId, LiveObject};
 use crate::engine::memory::Thing;
 use crate::engine::monster::MonsterBrain;
+use crate::engine::weapons::Weapon;
 use crate::level::Who;
 
 /// Among the records of a unit, the first number for monsters of other units.
@@ -39,6 +40,8 @@ pub struct Moved {
     what: What,
     part: Part,
     home: Option<Home>,
+    /// What a monster has in its hands.
+    arms: Vec<(LiveObject, Weapon, usize)>,
 }
 
 /// The unit behind a doorway, for a block that he holds.
@@ -130,7 +133,8 @@ impl FrameState {
         let home = self.strays.remove(&id).or(own);
         let part = self.cast.part(id).cloned().unwrap_or_default();
         self.cast.leave(id);
-        Some(Moved { object: self.live.despawn(id).ok()?, what, part, home })
+        let arms = self.disarm(id);
+        Some(Moved { object: self.live.despawn(id).ok()?, what, part, home, arms })
     }
 
     /// Put a block of another unit in this one, `shift` from where it was.
@@ -140,7 +144,7 @@ impl FrameState {
 
     /// Put something of another unit in this one, `shift` from where it was.
     pub fn put(&mut self, moving: Moved, shift: [i32; 3]) -> LiveId {
-        let Moved { mut object, what, mut part, home } = moving;
+        let Moved { mut object, what, mut part, home, arms } = moving;
         let back = home.as_ref().filter(|home| home.unit == self.unit_key()).map(|home| home.slot);
         object.slot = None;
         let (id, seat) = match what {
@@ -162,6 +166,7 @@ impl FrameState {
                 (id, back.is_none().then_some(GUESTS + number))
             }
         };
+        self.rearm(id, arms);
         self.cast.join(back.or(seat), id, part);
         if let Some(home) = home.filter(|_| back.is_none()) {
             self.strays.insert(id, Home { shift: moved(home.shift, shift), seat, ..home });

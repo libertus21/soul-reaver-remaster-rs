@@ -13,6 +13,7 @@ use crate::engine::fading;
 use crate::engine::frame::FrameState;
 use crate::engine::frame::wet::Wave;
 use crate::engine::swim::Breath;
+use crate::engine::flame_thrower;
 use crate::engine::swirl::{self, Swirl};
 use crate::engine::glows::{self, Beam, Glow, Shape, FIRELIGHT};
 use crate::engine::glyphs::Touched;
@@ -715,6 +716,29 @@ impl Flames {
         self.dissolve(assets, name, unit, poses);
         self.stir(assets, name, unit, poses, passed);
         self.swirl(assets, name, unit, poses, frame, passed);
+        if (1..STALE).contains(&passed) {
+            self.spray(assets, name, unit, poses);
+        }
+    }
+
+    /// One frame of the flames that hunters throw.
+    fn spray(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose]) {
+        let Some(Some(common)) = self.common.clone() else { return };
+        let Some(look) = look(&common, 0, 0) else { return };
+        let mut thrown = Vec::new();
+        for (id, hand, slots) in unit.jets() {
+            let Some(from) = bones_of(assets, unit, poses, id).and_then(|bones| bones.get(hand).copied()) else { continue };
+            let light = ONE - i32::from(unit.haze(id));
+            for (far, way, size) in flame_thrower::flames(slots.into_iter()) {
+                let to = crate::engine::monster_fight::ahead(from, way, far as i32);
+                let at = to.map(|axis| axis + (self.roll() & 0xF) as i32);
+                let flame = mote(look, at, [0; 3], size as i32, flame_thrower::LASTS, flame_thrower::COLOUR.map(|part| (i32::from(part) * light >> 12) as u8));
+                thrown.push(flame);
+            }
+        }
+        if let Some(burning) = self.units.get_mut(name) {
+            burning.particles.extend(thrown);
+        }
     }
 
     /// One frame of the light behind who runs in circles, and of what flies to who

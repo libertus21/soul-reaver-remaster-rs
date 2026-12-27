@@ -2199,7 +2199,14 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
     }
 
     for (name, class, position, rotation, offset, actor, monster, switch, (mover, block, weapon, (fixture, hazard, pickup, updraft)), (slot, flags, manner), touch) in spawns {
+        // No record places what is in the hands of a monster.
+        let mut arms = Vec::new();
+        for &(name, hand) in monster.as_ref().map_or(&[][..], crate::engine::frame::arms::carried) {
+            let completion = assets.load(AssetRequest::for_name(name)).map_err(|error| RunError::Asset(error.to_string()))?;
+            arms.extend(completion.asset().and_then(|asset| Some((name, hand, asset.weapon.clone()?))));
+        }
         frame.queue_spawn_monster(name, Some(class), position, offset, actor, monster);
+        frame.furnish_arms(arms);
         frame.furnish_spawn(rotation, switch, mover);
         frame.furnish_block(block);
         frame.furnish_weapon(weapon);

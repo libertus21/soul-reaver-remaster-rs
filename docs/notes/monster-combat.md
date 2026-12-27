@@ -240,6 +240,65 @@ one that is near the enemy. It ends within 300 of it.
   gone and he gets `0x2000`, two fifths of a bar.
 - When he lets go they run on.
 
+## 8c. Striking from far (CONFIRMED)
+
+The monster record's `+0x3C` points to a list of 16-byte records. The combat block's
+`+0x1E` (i8) is the one that a variant uses; `-1` is none.
+
+| Offset | Size | Field |
+|---|---|---|
+| `+0x00` | i16 | speed of what it throws |
+| `+0x02` | u16 | its enemy is nearer than this |
+| `+0x04` | u8 | the frame in which it is thrown |
+| `+0x05` | u8 | the clip of the chain that has this frame |
+| `+0x06` | u8 | the bone it leaves; for flames, a bone of the weapon |
+| `+0x07` | u8 | damage, `0x100` per count |
+| `+0x08` | u8 | kind; `3` throws what is in its hand |
+| `+0x09` | u8 | what it throws |
+| `+0x0B` | u8 | only once |
+| `+0x0C` | i8 | percent chance |
+| `+0x0D` | u8 | clips in the chain |
+| `+0x0E` | u8 × n | the chain: animation records |
+
+| Monster | Record | Reach | Thrown | Chance | Damage |
+|---|---|---|---|---|---|
+| `hunter`, variant 0 | 0 | 4000 | clip 1, frame 11 | 25 | `0x700` |
+| `hunter`, the others | 1 | 4000 | clip 1, frame 5 | 100 | `0xA00` |
+| `morlock` | 0, 1 | 4000 | clip 0, frame 11 | 50 | `0x800`, `0xA00` |
+| `aluka` | 0, 1 | 4500 | clip 0, frame 10 | 50 | `0x800`, `0xA00` |
+| `wrshp` | 0 | 4000 | clip 0, frame 5 | 50 | `0xA00` |
+| `alukabss` | 0 | 1 | clip 0, frame 14 | 100 | `0x2000` |
+
+**When.** Chasing, and with behaviour 10 also in state 13, it goes to state 28 when it
+sees its enemy, the enemy is nearer than the record says, its number of the second is
+under the chance, and nobody it knows of stands nearer in front of it.
+
+**The hunter with flames.** A `hunter` of variant 0 has an `xbow` in its hand and any
+other variant an `fthrow` (`weapons.md` §1b). The second has no attacks and a reach of
+200, so it stands and throws flames as long as it sees its enemy. Its state 28:
+
+1. It plays the first clip once and the second over and over.
+2. At frame 5 of the second the flames start. They go on for 90 frames of 33 ms (the first
+   i32 of what the record's `+0x04` points to), and longer while its enemy is within 1200.
+   It turns to its enemy at its standing rate.
+3. Then, or without an enemy, no more flames come out, but those in the air still fly and
+   burn. When the last one is gone it goes to state 13.
+
+**The jet** is a ring of 16 slots. In every frame of 1/30 s the first slot takes the way in
+which the weapon points now, and all the others are 75 farther. The oldest is dropped, so
+the jet is at most 15 slots, 1125, long. In the second clip its hand swings about 27° to
+each side, and the jet waves after it. The way is read from the second row of the turn of
+the weapon, not from a column, so it is not quite where the model points.
+
+**What it burns.** In every frame, its enemy takes the damage of the record when:
+- the enemy's bone 1 is less than 200 over or under the weapon;
+- the enemy is nearer than 1200 to it;
+- the slot at that distance is not empty, and its way is within `0x50` (7°) of the way
+  from the hunter to the enemy.
+
+Raziel's second without hits after each one still counts. Other enemies catch fire.
+The picture is in `particles.md` §22.
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -247,6 +306,7 @@ one that is near the enemy. It ends within 300 of it.
   the monster has no clip data.
 - `--actor-census` prints them per model.
 - `monster_hurt`: health, the blow and states 8, 9, 16 and 23.
+- `flame_thrower`: state 28 of a hunter with flames, and the jet.
 - `monster_ghost`: states 5 and 19, and how he sucks in a weak `sluagh`.
 - `monster_fight`: the clip that moves the body, the chase, the decision and the
   attack.
@@ -257,7 +317,7 @@ one that is near the enemy. It ends within 300 of it.
   second without further hits.
 - `FrameState::tick_monsters` moves the body: walls stop it, the floor carries
   it within 128 units per step, and it does not walk off an edge.
-- A monster in states 1, 6, 13, 24 or 25 no longer follows the synthetic patrol.
+- A monster in states 1, 6, 13, 24, 25 or 28 no longer follows the synthetic patrol.
 
 **Differences from the original:**
 - An 11th monster at once runs in a straight line. Those that swim or climb find
@@ -276,7 +336,9 @@ one that is near the enemy. It ends within 300 of it.
   clip the monster plays.
 - A push has no effect on Raziel yet: he only loses health.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
-- Projectiles (state 28) and grabs of Raziel (27) are not modelled.
+- Of state 28 only the flames are modelled: bolts and what `morlock`, `aluka` and `wrshp`
+  throw are not. Neither are grabs of Raziel (27).
+- The flames burn only Raziel, and nobody standing in between keeps a hunter from throwing them.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - The way back into an allowed unit is not modelled: it waits.
 - It does not call its allies.

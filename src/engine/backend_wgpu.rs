@@ -96,7 +96,8 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
             let alpha = if plain { 128 } else if mesh.lit { 0 } else { 255 };
             vertices.push(render::TVertex {
                 pos: point,
-                uv: [f32::from(uv[0]) / 255.0, f32::from(uv[1]) / 255.0],
+                // The middle of the texel: at the edge of a page the other side would mix in.
+                uv: uv.map(|side| (f32::from(side) + 0.5) / 256.0),
                 color: u32::from_le_bytes([r, g, b, alpha]),
                 rest: mesh.rest.get(index).copied().unwrap_or_default(),
                 marked,

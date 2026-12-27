@@ -13,7 +13,17 @@ use crate::pose::PoseMatrix;
 use crate::sra::SraAnimation;
 
 const ATTACK_LIST: usize = 0x38;
+const RANGED_LIST: usize = 0x3C;
+const RANGED_STRIDE: usize = 0x10;
 const ANIM_LIST: usize = 0x40;
+/// The bones of its right and left hand.
+const HANDS: usize = 0x23;
+/// The kind of a `hunter`, and where its record has what is its own: how long it throws
+/// flames, in frames of 33 ms.
+pub const HUNTER: u32 = 0x4008;
+/// The kind of a `wrshp`.
+pub const WORSHIPPER: u32 = 0x2008;
+const OWN: usize = 0x04;
 /// What it plays in his grip: caught, struggling, breaking free.
 const GRIP_ACTIONS: [usize; 3] = [4, 14, 15];
 const VARIANT_LIST: usize = 0x30;
@@ -54,6 +64,43 @@ pub struct MonsterAttack {
     pub chain: Vec<usize>,
 }
 
+/// One 16-byte record of a strike from far (`docs/notes/monster-combat.md` §8c).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ranged {
+    /// `+0x02`: its enemy is nearer than this.
+    pub farthest: i64,
+    /// When it is thrown (`+0x05`, `+0x04`).
+    pub opens: ClipFrame,
+    /// `+0x06`: the bone it leaves.
+    pub bone: u8,
+    /// `+0x07`, `0x100` per count.
+    pub damage: i64,
+    /// `+0x0C`: percent chance.
+    pub chance: i8,
+    /// `+0x0E`, count at `+0x0D`: the animation records it plays in a row.
+    pub chain: Vec<usize>,
+}
+
+/// A hand at a key of a clip, in the model's frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hand {
+    pub at: [i32; 3],
+    /// The first two of the first and of the second row of its turn, of 4096.
+    pub turn: [i32; 4],
+}
+
+impl Hand {
+    /// The way a weapon in it points, with the body facing `yaw`: also a monster's facing.
+    pub fn points(&self, yaw: i64) -> i64 {
+        let (sin, cos) = (yaw as f64 / 4096.0 * std::f64::consts::TAU).sin_cos();
+        let [xx, xy, yx, yy] = self.turn.map(f64::from);
+        // The second row of the two turns, which is not the way of an axis: the original
+        // reads it so.
+        let way = [sin * xx + cos * yx, -(sin * xy + cos * yy)];
+        crate::engine::perception::facing_toward([0; 3], [way[0] as i32, way[1] as i32, 0])
+    }
+}
+
 /// The combat block of a variant (its third pointer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonsterCombat {
@@ -79,6 +126,8 @@ pub struct MonsterCombat {
     pub dodge: [i8; 12],
     /// `+0x2C`, count at `+0x1D`: the attacks it chooses from.
     pub attacks: Vec<usize>,
+    /// `+0x1E`: what it strikes with from far.
+    pub ranged: Option<usize>,
 }
 
 /// What the world does to a variant, from `+0x38` (sun), `+0x39` (fire),
@@ -206,6 +255,11 @@ impl MonsterClip {
 pub struct MonsterMoves {
     pub attacks: Vec<MonsterAttack>,
     pub variants: Vec<VariantMoves>,
+    pub ranged: Vec<Ranged>,
+    /// `+0x23` and `+0x24`: the bones of its right and left hand, and where they are at rest.
+    pub hands: [(usize, [i32; 3]); 2],
+    /// What only the model of a hunter has.
+    pub thrower: Option<crate::engine::flame_thrower::Thrower>,
     /// Indexed by animation record; `None` without a readable clip.
     pub clips: Vec<Option<MonsterClip>>,
     /// The spheres that can be hit, where they are in the resting model.
@@ -296,6 +350,21 @@ impl MonsterAttack {
     }
 }
 
+impl Ranged {
+    fn parse(data: &[u8], at: usize) -> Option<Self> {
+        let record = data.get(at..at + RANGED_STRIDE)?;
+        let count = usize::from(record[0x0D]).min(RANGED_STRIDE - 0x0E);
+        Some(Self {
+            farthest: i64::from(u16::from_le_bytes([record[2], record[3]])),
+            opens: (usize::from(record[5]), i64::from(record[4])),
+            bone: record[6],
+            damage: i64::from(record[7]) << 8,
+            chance: record[0x0C] as i8,
+            chain: record[0x0E..][..count].iter().map(|&anim| usize::from(anim)).collect(),
+        })
+    }
+}
+
 impl MonsterMoves {
     /// Parse a monster model. `clips` is the model's `.SRA`; without it every
     /// clip is `None` and the monster stays where it is.
@@ -342,6 +411,9 @@ impl MonsterMoves {
         let attacks = (0..count)
             .map(|index| MonsterAttack::parse(data, list + index * ATTACK_STRIDE))
             .collect::<Option<Vec<_>>>()?;
+        let list = u32_at(data, record + RANGED_LIST)?;
+        let count = variants.iter().filter_map(|variant| variant.combat.as_ref()?.ranged).max().filter(|_| list != 0).map_or(0, |last| last + 1);
+        let ranged: Vec<_> = (0..count).map_while(|index| Ranged::parse(data, list + index * RANGED_STRIDE)).collect();
         let list_of_clips = u32_at(data, record + ANIM_LIST)?;
         let animation = clips;
         let numbers: Vec<_> = (0..usize::from(*data.get(record + 0x2C)?)).map(|index| usize::try_from(*data.get(list_of_clips + index * ANIM_STRIDE + 0x0C)? as i8).ok()).collect();
@@ -361,6 +433,23 @@ impl MonsterMoves {
                 Some((anim, keys.iter().filter_map(|bones| hung_from(bones)).map(|at| at.map(|axis| axis.round() as i32)).collect()))
             })
             .collect();
+        let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
+        let hunter = u32_at(data, record + 0x10).is_some_and(|flags| flags == HUNTER as usize);
+        let thrower = ranged.get(1).filter(|_| hunter).and_then(|flames| {
+            let own = u32_at(data, record + OWN).filter(|&own| own != 0)?;
+            let clip = *numbers.get(*flames.chain.get(flames.opens.0)?)?;
+            let keys = crate::player_moves::bone_keys(model.as_ref()?, animation?, clip?, None)?;
+            let hand = |bones: &Vec<PoseMatrix>| {
+                let hand = bones.get(hands[0].0)?;
+                let [[xx, xy, _], [yx, yy, _], _] = hand.rotation;
+                Some(Hand { at: hand.translation.map(|axis| axis.round() as i32), turn: [xx, xy, yx, yy].map(|part| (part * 4096.0).round() as i32) })
+            };
+            Some(crate::engine::flame_thrower::Thrower {
+                lasts: u32_at(data, own)? as u64 * 33 * 60 / 1000,
+                hands: keys.iter().filter_map(hand).collect(),
+                key_time: i64::from(animation?.divisor_of(clip?).ok()?),
+            })
+        });
         let bleeds = [usize::from(*data.get(record + 0x18)?), usize::from(*data.get(record + 0x22)?)];
         let splinters = u32_at(data, record + SPLINTERS).filter(|&at| at != 0).and_then(|at| Splinters::read(data, at));
         let melchiah = crate::engine::melchiah::Traits::read(data, record);
@@ -380,7 +469,7 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
-        Some(Self { aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
@@ -423,6 +512,16 @@ impl MonsterMoves {
                 attack.distance, attack.height, attack.damage, attack.bone, attack.opens, attack.closes, time / 3
             ));
         }
+        for (index, ranged) in self.ranged.iter().enumerate() {
+            lines.push(format!(
+                "  ranged {index} farthest={} damage=0x{:x} bone={} thrown={:?} chance={} clips={:?}",
+                ranged.farthest, ranged.damage, ranged.bone, ranged.opens, ranged.chance, ranged.chain
+            ));
+        }
+        if let Some(thrower) = &self.thrower {
+            let ways: Vec<_> = thrower.hands.iter().map(|hand| (hand.at, (hand.points(0) + 0x800 & 0xFFF) - 0x800)).collect();
+            lines.push(format!("  flames ticks={} hand={} ways={ways:?}", thrower.lasts, self.hands[0].0));
+        }
         lines
     }
 }
@@ -458,6 +557,7 @@ fn parse_combat(data: &[u8], at: usize) -> Option<MonsterCombat> {
         crowded: i16_at(data, at + 0x14)?,
         dodge: signed(data, at + 0x20)?,
         attacks: attacks.iter().map(|&index| usize::from(index)).collect(),
+        ranged: usize::try_from(*data.get(at + 0x1E)? as i8).ok(),
     })
 }
 

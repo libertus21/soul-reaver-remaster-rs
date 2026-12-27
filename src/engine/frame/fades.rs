@@ -10,6 +10,7 @@ use crate::engine::scene::SceneAssets;
 impl FrameState {
     /// How transparent an object is now, 4096 for all.
     pub fn haze(&self, id: LiveId) -> u16 {
+        let id = self.carrier(id);
         let haze = if let Some(soul) = self.souls.get(&id) {
             soul.haze(&self.realm)
         } else if let Some(brain) = self.monsters.get(&id) {

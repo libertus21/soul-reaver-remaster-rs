@@ -65,6 +65,8 @@ pub struct Hero {
     pub perished: bool,
     /// For the glyphs.
     pub energy: Energy,
+    /// What humans think of him: under 0 they are his enemies.
+    pub goodwill: i16,
 }
 
 /// How a monster is: the health it lost, and whether it is a dead body and has
@@ -147,6 +149,9 @@ impl Memory {
         line("day", &[self.day.into()]);
         line("raziel", &[hero.abilities.into(), hero.deeds.into(), hero.bars, hero.pieces, hero.fed.into(), hero.perished.into()]);
         line("energy", &[hero.energy.now, hero.energy.most]);
+        if hero.goodwill != 0 {
+            line("goodwill", &[hero.goodwill.into()]);
+        }
         for ((unit, event), vars) in &self.far {
             line("far", &[&[(*unit).into(), (*event).into()][..], &vars.map(i64::from)].concat());
         }
@@ -214,13 +219,14 @@ impl Memory {
                 ("raziel", None) => {
                     let [abilities, deeds, bars, pieces, fed, perished] = all(&numbers)?;
                     let (abilities, deeds) = (u32::try_from(abilities).ok()?, u32::try_from(deeds).ok()?);
-                    memory.hero = Hero { abilities, deeds, bars, pieces, fed: fed != 0, perished: perished != 0, energy: memory.hero.energy };
+                    memory.hero = Hero { abilities, deeds, bars, pieces, fed: fed != 0, perished: perished != 0, energy: memory.hero.energy, goodwill: memory.hero.goodwill };
                     whole[1] = true;
                 }
                 ("energy", None) => {
                     let [now, most] = all(&numbers)?;
                     memory.hero.energy = Energy { now, most };
                 }
+                ("goodwill", None) => [memory.hero.goodwill] = all(&numbers)?,
                 ("far", None) => {
                     let [unit, event, vars @ ..] = all::<7, i16>(&numbers)?;
                     memory.far.insert((unit, event), vars);
@@ -300,7 +306,7 @@ mod tests {
             gone: BTreeSet::from([1, 12]),
             things: things.into(),
         };
-        let hero = Hero { abilities: 0x48, deeds: 1 << 13, bars: 2, pieces: 7, fed: true, perished: false, energy: Energy { now: 5, most: 12 } };
+        let hero = Hero { abilities: 0x48, deeds: 1 << 13, bars: 2, pieces: 7, fed: true, perished: false, energy: Energy { now: 5, most: 12 }, goodwill: -41 };
         Memory { ticks: 90_000, day: 4321, hero, far: BTreeMap::from([((-9231, 1), [0, 0, 1, -2, 0])]), units: BTreeMap::from([("under1".into(), unit), ("train1".into(), UnitMemory::default())]) }
     }
 

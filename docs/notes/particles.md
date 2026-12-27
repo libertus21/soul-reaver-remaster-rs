@@ -518,6 +518,18 @@ closing them, green lights wind in to him. They do not need a soul near him.
 `engine::swirl` has them, and `FrameState::sucks_toward` says when they come. Tests: `a_light_winds_in_and_brightens`,
 `they_come_only_while_he_sucks`.
 
+## 22. The flames of a hunter (CONFIRMED)
+
+The jet of a hunter's `fthrow` (`monster-combat.md` §8c) is drawn anew in every frame of
+1/30 s, slot by slot from the weapon outward. Along the jet there is a flame every
+`max(18, far / 8) / 2`, where `far` is how far the slot begins: every 9 near the weapon and
+every 65 at its end. An empty slot takes no place, so the flames behind it close up.
+
+Each flame is the drop of `particle` (model 0, record 0), stands still for 3 frames and
+goes dark. It is 0 to 15 off on each axis, its colour is `E4 93 00` and its size
+`max(37, d / 6)`, with `d` its distance from the weapon. A hunter that comes or goes bit by bit throws
+flames as faint as itself.
+
 ## In the engine
 
 `engine::fading` has the numbers of §18, also that of a glow. `Burner::haze` takes them to the particles, and `FrameState::haze` says which one an object has now. `elsewhere` hides
