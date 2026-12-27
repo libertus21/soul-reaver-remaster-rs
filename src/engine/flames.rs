@@ -764,6 +764,11 @@ impl Flames {
         self.units.entry(name.to_string()).or_default().started.extend(lights);
     }
 
+    /// Raziel, `id`, picks up a weapon: a light in his hand.
+    pub fn grasp(&mut self, name: &str, id: LiveId) {
+        self.units.entry(name.to_string()).or_default().started.push((id, Work::Glows(Glow::grasp()), 0));
+    }
+
     /// The blood of this frame, `passed` frames after the last one.
     fn bleed(&mut self, assets: &mut SceneAssets, name: &str, unit: &FrameState, poses: &[ActorPose], passed: u64) {
         let mut bones = |id: LiveId| {

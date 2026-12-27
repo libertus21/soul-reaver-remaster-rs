@@ -733,6 +733,8 @@ pub struct FrameState {
     wounds: Vec<Wound>,
     /// Whom the wave of a glyph lit up. Only a window shows it.
     touched: Vec<Touched>,
+    /// He has begun to pick up a weapon, and the light of it was not shown yet.
+    grasped: bool,
     music_orders: Vec<(usize, bool)>,
     sound_cues: Vec<Cue>,
     /// What his voices should begin. Only a window takes it.
@@ -1039,6 +1041,7 @@ impl FrameState {
             effect_orders: Vec::new(),
             wounds: Vec::new(),
             touched: Vec::new(),
+            grasped: false,
             music_orders: Vec::new(),
             sound_cues: Vec::new(),
             hum: None,
@@ -1694,6 +1697,7 @@ impl FrameState {
         self.effect_orders.clear();
         self.wounds.clear();
         self.touched.clear();
+        self.grasped = false;
         self.fixtures.clear();
         self.used_fixtures.clear();
         self.hazards.clear();
@@ -2168,6 +2172,11 @@ impl FrameState {
     /// The wounds made since the last call.
     pub fn take_wounds(&mut self) -> Vec<Wound> {
         std::mem::take(&mut self.wounds)
+    }
+
+    /// Raziel, if he has begun to pick up a weapon since the last call.
+    pub fn take_grasp(&mut self) -> Option<LiveId> {
+        self.player.filter(|_| std::mem::take(&mut self.grasped))
     }
 
     /// What may draw blood with its next blow, so the way it moves matters.
@@ -3527,7 +3536,7 @@ impl FrameState {
                 self.player_lift = Lift::start(&moves, class, false, self.climb_plays);
                 self.player_held = Some(id);
                 self.pull_out(id);
-                taken = true;
+                (taken, self.grasped) = (true, true);
             }
         }
         self.carry_weapon();
@@ -9658,6 +9667,7 @@ pub(crate) mod tests {
             tick(&mut frame, index);
         }
         assert_eq!((frame.player_held, frame.skewers.len(), frame.souls.len()), (Some(staff), 0, 0));
+        assert_eq!([frame.take_grasp(), frame.take_grasp()], [Some(player), None], "one light for it");
         for index in 504..700 {
             tick(&mut frame, index);
         }
