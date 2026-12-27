@@ -139,6 +139,10 @@ openings leave. When the follow camera has stayed
 behind a doorway the player came through, the room it stands in is drawn whole.
 The orbit camera shows the unit alone.
 
+When the player goes through, the two rooms change places: what draws the next one, already in memory,
+becomes the loaded one, and the one he left stays to be seen behind him, with the animations of its
+objects as they were (`NextRooms::enter`). Nothing is read again.
+
 Differences from the original:
 
 - Bone 1 is taken at its rest height, not from the animated pose.

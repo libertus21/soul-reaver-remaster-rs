@@ -2338,12 +2338,16 @@ fn walk_through(
     frame: &mut FrameState,
     assets: &mut SceneAssets,
     region: &mut Region,
+    rooms: &mut NextRooms,
     bigfile: &Path,
     door: &Doorway,
 ) -> Result<Option<String>, RunError> {
     let Some(left) = region.cross(frame, assets, bigfile, door)? else { return Ok(None) };
     let unit = &frame.world().level;
-    assets.reload(bigfile, unit).map_err(RunError::scene)?;
+    // Both rooms are in sight while he crosses: the one he left stays.
+    if !rooms.enter(assets, &left, &region::key(&unit.name)) {
+        assets.reload(bigfile, unit).map_err(RunError::scene)?;
+    }
     let [x, y, z] = frame.player_position().unwrap_or([0; 3]);
     let reason = WarpReason::Walk.as_str();
     Ok(Some(format!("warp from={left} to={} player={x},{y},{z} reason={reason}", unit.name)))
@@ -2921,7 +2925,7 @@ fn run_scripted(
             tracker.observe(frame.ticks());
         }
         if let Some(door) = door {
-            let change = walk_through(frame, assets, &mut region, &options.bigfile, door)?;
+            let change = walk_through(frame, assets, &mut region, &mut NextRooms::default(), &options.bigfile, door)?;
             outln!("{}", crossing_line(door, change.as_ref()));
         }
         while region.load_next(frame, assets, &options.bigfile, 1)? {}
@@ -4281,16 +4285,23 @@ impl PlayApp {
     /// do those of the unit he enters, which was already on screen.
     fn walk_through(&mut self, door: &Doorway) -> Result<(), RunError> {
         let player = self.frame.player();
-        let change = walk_through(&mut self.frame, &mut self.assets, &mut self.region, &self.bigfile, door)?;
+        let left = region::key(&self.frame.world().level.name);
+        let change = walk_through(&mut self.frame, &mut self.assets, &mut self.region, &mut self.rooms, &self.bigfile, door)?;
         outln!("{}", crossing_line(door, change.as_ref()));
         if change.is_some() {
-            let known = self.rooms.get_mut(&door.target).map(|look| std::mem::take(&mut look.actors));
+            // With the room of the unit he left are now the animations of this one.
+            let known = self.rooms.get_mut(&left).map(|look| std::mem::take(&mut look.actors));
+            let ready = self.actors_loaded && self.actor_reload_after.is_none();
             if known.is_none() {
                 self.reload_actors();
             }
             let mut actors = known.unwrap_or_default();
             self.actors.move_player(player, &mut actors, self.frame.player());
-            self.actors = actors;
+            let before = std::mem::replace(&mut self.actors, actors);
+            match self.rooms.get_mut(&left) {
+                Some(look) if ready => look.actors = before,
+                _ => self.rooms.forget(&left),
+            }
             self.unit_changed();
             self.reload_vmo_table();
         }

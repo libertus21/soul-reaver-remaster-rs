@@ -10,7 +10,8 @@ use crate::engine::frame::FrameState;
 use crate::engine::region::{Place, Region};
 use crate::engine::lighting::Lights;
 use crate::engine::live::LiveId;
-use crate::engine::scene::{MeshData, RoomShown, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
+use crate::engine::scene::{MeshData, RoomShown, SceneAssets, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
+use crate::render::fit_bounds;
 
 /// A part of the screen: left, top, right and bottom, `0..=65535` across it.
 pub type ScreenPart = [u16; 4];
@@ -37,6 +38,9 @@ pub struct Look {
     pub mesh: SourceMesh,
     pub lights: Option<Lights>,
     pub(super) shown: RoomShown,
+    /// How the scene fits its room and where Raziel begins in it, for when he goes there.
+    pub(super) fit: SceneTransform,
+    pub(super) spawn: Option<[f32; 3]>,
     pub actors: ActorAnimations,
 }
 
@@ -61,9 +65,12 @@ impl NextRooms {
             return Ok(false);
         };
         // A unit whose room cannot be drawn still shows its objects.
-        let mesh = load_room(path, &unit.world().level).map(SourceMesh::from_room).unwrap_or_default();
+        let room = load_room(path, &unit.world().level).ok();
+        let spawn = room.as_ref().and_then(|room| room.spawn);
+        let mesh = room.map(SourceMesh::from_room).unwrap_or_default();
+        let fit = fit_bounds(&mesh.positions).map_or_else(|_| SceneTransform::identity(), |(center, scale)| SceneTransform { center, scale });
         let lights = load_lights(path, &unit.world().level);
-        self.looks.insert(name.to_string(), Look { mesh, lights, shown: RoomShown::default(), actors: actors(unit)? });
+        self.looks.insert(name.to_string(), Look { mesh, lights, shown: RoomShown::default(), fit, spawn, actors: actors(unit)? });
         Ok(true)
     }
 
@@ -73,6 +80,20 @@ impl NextRooms {
 
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Look> {
         self.looks.get_mut(name)
+    }
+
+    /// The player goes into the unit `target`: what draws it goes to `assets`, and
+    /// what draws the one he left stays here. False when `target` is not ready.
+    pub fn enter(&mut self, assets: &mut SceneAssets, left: &str, target: &str) -> bool {
+        let Some(mut look) = self.looks.remove(target).filter(|look| !look.mesh.indices.is_empty()) else { return false };
+        assets.trade(&mut look, target);
+        self.looks.insert(left.to_string(), look);
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn put(&mut self, name: &str, look: Look) {
+        self.looks.insert(name.to_string(), look);
     }
 
     /// Prepare it again.
