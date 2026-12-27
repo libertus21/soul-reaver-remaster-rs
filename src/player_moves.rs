@@ -30,6 +30,10 @@ const STEP_CLIPS: [(usize, u16); 3] = [(123, 0), (124, 4), (2, 8)];
 /// The bones of his two hands, in the order of the mask's bits.
 pub const HAND_BONES: [usize; 2] = [31, 41];
 
+/// The clips of a blow that he takes, a light one and a strong one.
+const FLINCHES: [usize; 2] = [125, 56];
+const FLINCH_BLEND: u8 = 2;
+
 /// The combo of bare hands, standing and on the run.
 pub const STANDING: usize = 0;
 pub const RUNNING: usize = 10;
@@ -221,6 +225,8 @@ pub struct PlayerMoves {
     pub torch: Option<Gait>,
     /// The same two on one that is well: they fail.
     pub missed: [Option<Gait>; 2],
+    /// Reeling from a light blow and from a strong one.
+    pub flinches: [Option<Gait>; 2],
     /// Finishing a monster with the Soul Reaver, and its blade.
     pub reave: Option<Gait>,
     pub blade: Option<Blade>,
@@ -743,13 +749,14 @@ impl PlayerMoves {
         let stab = Gait::of([STAB; 3], LIFT_BLEND, animation).map(|gait| Gait { clips: [STAB, STAB, 0], ..gait });
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
         let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
+        let flinches = FLINCHES.map(|clip| Gait::of([clip; 3], FLINCH_BLEND, animation));
         let reave = u32_at(data, block + GAITS).filter(|&table| table != 0).and_then(|table| Gait::parse(data.get(table + REAVE_GAIT..table + REAVE_GAIT + 8)?, animation));
         let tosses = (1..=3).map(|class| toss(data, block, (class, HAND), model, animation)).collect();
         let force = toss(data, block, (crate::engine::force::CLASS, HAND), model, animation);
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

@@ -338,7 +338,7 @@ The picture is in `particles.md` §22.
 - `actors`: a monster is drawn facing where its AI faces, with the clip its
   state plays, on the monster's own clock. The window reads the clips from the
   `OBJECT` folder beside the archive unless `--sra-dir` names another.
-- A hit goes to Raziel's health (`player-health.md` §3b), with its pause of one
+- A hit goes to Raziel's health (`player-health.md` §3b) and makes him reel (§3c), with its pause of one
   second without further hits.
 - `FrameState::tick_monsters` moves the body: walls stop it, the floor carries
   it within 128 units per step, and it does not walk off an edge.
@@ -359,7 +359,6 @@ The picture is in `particles.md` §22.
   its place and gives up after 4000 ms.
 - The bodies that Raziel hits are the spheres of the resting model, not of the
   clip the monster plays.
-- A push has no effect on Raziel yet: he only loses health.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
 - Grabs of Raziel (27) are not modelled.
 - The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them

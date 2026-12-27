@@ -115,11 +115,39 @@ value at the hit record's `+0x14`, fixed point with `0x1000` per unit.
   HUD's trailing bar).
 - It starts a pause of `+0x50` (1) × `0x1E000` time units: 60 ticks with no
   further hit and no regeneration.
-- The hit clip is `0x38` (56) for damage above `0x1000`, else `0x7D` (125).
-  Not reproduced yet, together with the knock-back (`-16`) the hit state
-  applies.
+- What it does to him besides: §3c.
 - In material it also restarts an effect object (INFERRED: the material-bar
   flash).
+
+### 3c. He reels (CONFIRMED)
+
+A blow that counts sends his whole body to the hit state, out of nearly
+everything else: idle, walk, attack, jump, glide, aiming, sucking in a soul.
+
+- He plays clip 56 for damage above `0x1000`, else 125: once, with 2 frames of
+  interpolation. The next clip comes in with 3.
+- He turns to what struck him, `0x100` in a frame. A bolt counts as itself, not
+  as who threw it.
+- The root travel of the clip carries him. The push that comes with the blow is
+  not used on him, only on monsters.
+- His velocity is cleared and gravity is `-16`. In the air he falls from there,
+  and the fall state takes over.
+- The stick and the buttons to attack and to use do nothing. The crouch button
+  ends it.
+- Holding on to a wall he lets go of it.
+
+What does not send him there:
+
+| Doing | A blow |
+|---|---|
+| finishing a monster, or a power of a glyph | does nothing |
+| using an object, holding a block | waits until he is done |
+| in the water | only takes health |
+
+In the engine it is `frame::flinch`. Ours: picking up a weapon also makes the blow
+wait, at a ledge it only takes health, and nobody reels while a script holds him.
+
+### 3d. Damage from around him
 
 **Environmental damage** (message `0x40006`, and every frame in material while
 a per-instance pointer at `+0x1C8` is set, with amount `0xA000`):
@@ -298,6 +326,5 @@ a shift to the material realm runs.
 
 - The planar portal's script-message alternative (ability bit `0x40`), the
   disabled-instance test and the exact measuring point.
-- The hit clip and knock-back, the `+0x1C8`
-  environmental source.
+- The `+0x1C8` environmental source.
 - The sound of a low bar.
