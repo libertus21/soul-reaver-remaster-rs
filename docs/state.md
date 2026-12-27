@@ -146,7 +146,8 @@ python -B tools/py/progress.py --write
 - [x] Snow, rain and fog ([notes](notes/weather.md))
 - [x] Drops, bubbles and rings on the water ([notes](notes/water.md))
 - [x] The picture turns and burns out when he dies ([notes](notes/player-health.md))
-- [ ] A few kinds of particles, and some colour tables of moving parts
+- [x] The parts of a level that move or change colour ([notes](notes/vmo-table.md))
+- [ ] Small ones that are left, such as a gate that breaks into pieces and a warp gate that fades
 
 ## Sound and music
 

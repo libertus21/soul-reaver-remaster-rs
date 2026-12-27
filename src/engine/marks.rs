@@ -102,6 +102,13 @@ impl Body {
         self.all().find(|(corner, _)| *corner == 0).map(|(corner, bone)| self.away(corner, bone, point))
     }
 
+    /// Where a blow or a fire at `point` shows its light: on the nearest skin when
+    /// it is far from it.
+    pub fn struck(&self, point: [i32; 3], burns: bool) -> [i32; 3] {
+        let far = if burns { BURN / 2 + 1 } else { APART };
+        self.nearest(point).filter(|&(.., away)| away >= far).map_or(point, |(corner, bone, _)| self.in_world(corner, bone))
+    }
+
     fn in_world(&self, corner: usize, bone: usize) -> [i32; 3] {
         self.bones[bone].point(self.corners[corner].map(|side| side as f32)).map(|side| side.round() as i32)
     }
@@ -311,6 +318,15 @@ mod tests {
             skin.blow(&body(), [1000, 10, height], 0x100, RED);
         }
         assert_eq!(shown(&skin).marks.len(), 4, "never more");
+    }
+
+    #[test]
+    fn the_light_of_a_blow_goes_to_the_nearest_skin() {
+        let body = body();
+        assert_eq!(body.struck([1000, 60, 0], false), [1000, 60, 0], "50 away it stays");
+        assert_eq!(body.struck([1000, 61, 0], false), [1000, 10, 0]);
+        assert_eq!(body.struck([1000, 310, 0], true), [1000, 310, 0], "a fire goes 300");
+        assert_eq!(body.struck([1000, 311, 0], true), [1000, 10, 0]);
     }
 
     #[test]

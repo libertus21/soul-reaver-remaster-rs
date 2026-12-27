@@ -34,9 +34,11 @@ The other types, read only as far as how they start:
 |---:|---|
 | 12 | an emitter of the table, its box taken from the object's placement. No object or clip uses it |
 | 17 | the object breaks into pieces (`weapons.md` §10) |
+| 8 | it lets the wave of a glyph go (`glyphs.md` §3). Only Raziel's clips use it |
+| 10, 11 | snow and rain, as the scripts start them (`weather.md`): how much, in percent. No object or clip uses them |
 | 4, 9 | nothing |
 
-Types 19–21 make the pad vibrate (`pad.md` §5). Types 8, 10 and 11 were not followed.
+Types 19–21 make the pad vibrate (`pad.md` §5).
 
 A weapon that burns starts its effects when it is lit and ends them when it
 goes out. `tools/py/effect_census.py` lists the effects of every object, and with
@@ -87,7 +89,9 @@ emitters, `0x30` bytes each:
 | `+0x2E` | i16 | first scale, 4096 is 1.0 |
 
 A frame is 1/30 s. A particle dies at the end of its life or when its scale
-reaches 0. Its colour goes evenly from the first to the last. `+0x20` and `+0x22`
+reaches 0. Particle `i` of the `n` that an emitter makes in a frame, from 0, is not in the picture
+until `1 + i / n` frames after that frame began: by then the picture has the bones where they were when it was
+made, and they come out one after another. The drops of blood, the flashes and the sparks wait one frame. Its colour goes evenly from the first to the last. `+0x20` and `+0x22`
 are copied to the emitter but do not reach its particles.
 
 ## 3. Sprites
@@ -394,6 +398,8 @@ with the distance on the model at rest, so that a mark moves with the skin. The 
 - A blow less than 50 from a mark renews its colour and strength. Otherwise it takes the slot after the last one.
   The first goes in slot 1, and only as many slots as there are marks are looked through from slot 0. So the newest
   is not found until there are four, and two equal blows make two marks.
+- The white flash (§11) is where the blow landed, or at that vertex if it is 51 away or more; for fire, over 300.
+  A blow on one that has lost no health yet does not flash.
 - The vertices have a colour too. Nearer than 100 it goes over to that of the mark by
   `min(256, (100 - distance) * lost * 2 / 100)` of 256. If the nearest vertex is 51 away or more, the same
   is done again from that vertex. This picture only uses the colour of vertex 0, which the whole body takes.
@@ -593,13 +599,8 @@ A temporary probe put the human before him and pressed the button.
 
 ## Limits
 
-- Types 8, 10 to 12 and 19 to 21 are missing. 17
-  only works for weapons.
+- Type 17 only works for weapons. The object `skgate` starts with it, and one clip of `walbose` uses it.
 - The effects of `PRTHSTR.SRA` on the Soul Reaver were not seen, because no level places it.
-- A free emitter spreads its particles over the way its bone went since the last frame.
-  Here they start around where the bone is now.
-- The flash of a wound jumps to the nearest point of that skin when it is more than 50 away.
-  Here it stays at what struck.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
 - Melchiah and Zephon do nothing while Raziel is in the spectral realm. In the original Melchiah may.

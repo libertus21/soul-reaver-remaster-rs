@@ -355,12 +355,17 @@ struct Particle {
     fade: i32,
     fades: i32,
     life: i32,
+    /// How many frames ago it was made, and what part of a frame it waits for
+    /// those of its emitter that go before it.
+    age: i32,
+    late: i32,
 }
 
 impl Particle {
     /// One frame; `false` once it is gone. `moved` is how far its bone went.
     fn step(&mut self, moved: Option<[i32; 3]>) -> bool {
         self.was = self.at;
+        self.age = self.age.saturating_add(1);
         if let (Some((_, _, torch)), Some(mut moved)) = (self.rides, moved) {
             if torch {
                 moved = moved.map(|way| way * 0x6E / 0x80);
@@ -378,6 +383,13 @@ impl Particle {
         self.speed = [0, 1, 2].map(|axis| self.speed[axis] + self.gain[axis]);
         self.at = [0, 1, 2].map(|axis| self.at[axis] + self.speed[axis]);
         self.life > 0 && self.scale > 0
+    }
+
+    /// Whether the picture of `tick` has it: not before the bones are where they
+    /// were when it was made.
+    fn is_out(&self, tick: u64) -> bool {
+        let time = self.age.saturating_mul(2) + 1 + (tick % 2) as i32;
+        i64::from(time) * i64::from(ONE) >= i64::from(ONE + self.late) * 2
     }
 
     /// Where the picture of `tick` has it. The even tick of a frame is halfway to
@@ -412,6 +424,8 @@ fn mote(look: Look, at: [i32; 3], speed: [i32; 3], size: i32, life: i32, colour:
         fade: 0,
         fades: ONE / life,
         life,
+        age: 0,
+        late: 0,
     }
 }
 
@@ -892,7 +906,7 @@ impl Flames {
         let was = std::mem::replace(&mut burning.strikers, now);
         let burned = std::mem::take(&mut burning.alight);
         let mut skins = std::mem::take(&mut burning.skins);
-        let mut fresh = Vec::new();
+        let (mut fresh, mut flashes) = (Vec::new(), Vec::new());
         let Some(Some(common)) = self.common.clone() else { return };
         let (mut spilt, mut running) = (Vec::new(), Vec::new());
         for wound in wounds {
@@ -912,7 +926,7 @@ impl Flames {
             };
             fresh.extend(wound.on.map(|on| (on, at, wound.burns)));
             if wound.blood.flashes() {
-                spilt.extend(look(&common, 0, 0).map(|look| mote(look, at, [0; 3], 0x60, 8, [0xFF; 3])));
+                flashes.push((wound.on.or(wound.still.then_some(wound.by)), at, wound.burns));
             }
             self.spill(&common, at, way, drops, wound.blood, &mut spilt);
         }
@@ -952,6 +966,19 @@ impl Flames {
                     }
                 }
             }
+        }
+        for (on, at, burns) in flashes {
+            let marked = on.and_then(|id| Some((id, unit.monster(id).filter(|brain| brain.is_marked())?)));
+            // Without any health lost, a blow does not flash on one that keeps marks.
+            if marked.is_some_and(|(_, brain)| !burns && brain.wear().0 <= 0) {
+                continue;
+            }
+            let body = marked.and_then(|(id, _)| {
+                let object = unit.live().get(id).ok().filter(|object| object.visible)?;
+                assets.skin(object, poses.iter().find(|pose| pose.actor == id))
+            });
+            let at = body.map_or(at, |body| body.struck(at, burns));
+            spilt.extend(look(&common, 0, 0).map(|look| mote(look, at, [0; 3], 0x60, 8, [0xFF; 3])));
         }
         for (id, at, burns) in fresh {
             let Some(brain) = unit.monster(id).filter(|brain| brain.is_marked()) else { continue };
@@ -1130,7 +1157,7 @@ impl Flames {
             },
             _ => [emitter.spread; 3],
         };
-        for _ in 0..count {
+        for number in 0..count {
             let mut at = [0, 1, 2].map(|axis| {
                 bone[axis] + emitter.offset[axis] - emitter.spread / 2 + ((self.roll() & 0x7F) as i32 * (reach[axis] * 32) >> 12)
             });
@@ -1164,6 +1191,8 @@ impl Flames {
                 fade: burner.haze,
                 fades: (ONE - burner.haze) / emitter.life,
                 life: emitter.life,
+                age: 0,
+                late: number * ONE / count,
             });
         }
     }
@@ -1182,7 +1211,7 @@ impl Flames {
     /// The light without a texture of a unit in the picture of `tick`.
     pub fn beams(&self, name: &str, tick: u64, shift: [i32; 3], part: Option<ScreenPart>) -> impl Iterator<Item = Beam> + '_ {
         let burning = || self.units.get(name).into_iter();
-        let streaks = burning().flat_map(|burning| &burning.particles).filter_map(move |particle| {
+        let streaks = burning().flat_map(|burning| &burning.particles).filter(move |particle| particle.is_out(tick)).filter_map(move |particle| {
             let from = particle.shown(tick);
             let to = particle.streak.map(|way| [0, 1, 2].map(|axis| from[axis] + way[axis] as f32))?;
             Some(Shape::Line { ends: [from, to], colours: particle.colours })
@@ -1223,7 +1252,7 @@ impl Flames {
 
     /// The particles of a unit as the picture of `tick` shows them.
     pub fn sprites(&self, name: &str, tick: u64, shift: [i32; 3], part: Option<ScreenPart>) -> impl Iterator<Item = Sprite> + '_ {
-        let squares = self.units.get(name).into_iter().flat_map(|burning| &burning.particles).filter(|particle| particle.streak.is_none());
+        let squares = self.units.get(name).into_iter().flat_map(|burning| &burning.particles).filter(move |particle| particle.streak.is_none() && particle.is_out(tick));
         let moved = move |at: [f32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis] as f32);
         let squares = squares.map(move |particle| Sprite {
             at: moved(particle.shown(tick)),
@@ -1463,7 +1492,21 @@ mod tests {
         let beams: Vec<_> = flames.beams("a", 201, [5, 0, 0], None).collect();
         let (first, colours) = (flames.units["a"].particles[0], [[0xF0, 0x40, 0], [0; 3]]);
         let ends = [first.at, [0, 1, 2].map(|axis| first.at[axis] + first.speed[axis])].map(|[x, y, z]| [x + 5, y, z].map(|side| side as f32));
-        assert_eq!((beams.len(), beams[0].shape), (flames.units["a"].particles.len(), Shape::Line { ends, colours }));
+        assert_eq!((beams.len(), beams[0].shape), (flames.units["a"].particles.len() - 1, Shape::Line { ends, colours }));
+    }
+
+    #[test]
+    fn those_of_one_frame_come_out_one_after_another() {
+        let mut fire = emitters(&model(&[[TABLE, 1, 0, 0]], 1), &common());
+        fire[0].count = 4;
+        let (_, burner) = burner(fire, [1000, 0, 500]);
+        let mut flames = Flames::default();
+        flames.units.entry("a".into()).or_default().frame = 99;
+        flames.advance("a", 100, 0, &[burner]);
+        let seen = |flames: &Flames, tick| flames.sprites("a", tick, [0; 3], None).count();
+        assert_eq!([200, 201].map(|tick| seen(&flames, tick)), [0, 1], "not before its bone is there");
+        flames.advance("a", 101, 0, &[]);
+        assert_eq!([202, 203].map(|tick| seen(&flames, tick)), [3, 4]);
     }
 
     #[test]

@@ -75,5 +75,3 @@ HH:MM` begins a game at another hour.
 - The swimming of the `aluka` is missing, and with it what the hour does to them.
 - In the spectral realm the original keeps the light of objects of the moment of the
   shift. Here it goes on with the clock.
-- The other colour tables of the moving parts of a level (VMO) are not drawn at any
-  hour.
