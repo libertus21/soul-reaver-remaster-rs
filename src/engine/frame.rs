@@ -7381,8 +7381,9 @@ pub(crate) mod tests {
         let mut frame = FrameState::new(world_with_floor(0, 0));
         tick(&mut frame, 0);
         frame.obey_scene(crate::engine::scenes::PlayerOrder::Perish);
-        assert_eq!((frame.player_health(), frame.realm.player_plane()), (50_000, crate::engine::realm::Plane::Spectral));
+        run(&mut frame, 1, 132);
         assert_ne!(frame.player_view().done & super::PlayerView::PERISHED, 0);
+        assert_eq!((frame.player_health(), frame.realm.player_plane()), (50_000, crate::engine::realm::Plane::Spectral));
     }
 
     #[test]

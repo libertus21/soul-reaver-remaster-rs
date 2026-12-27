@@ -159,8 +159,16 @@ A script does the same at once, in any realm, with `player.6E`.
 It is always `under1`, before the Elder God, at the `raziel` of that unit: the place
 where a new game begins. There is no checkpoint.
 - The game stands still. The other units go away, snow and rain stop.
-- A turning picture covers the screen until `under1` is there, for 66 steps of its
-  clock at least.
+- The last picture turns and burns out until `under1` is there, for 66 steps of a
+  clock at least. That clock has 30 steps in a second: 2.2 s.
+- Each time the screen is drawn:
+  - the last picture is drawn as it is;
+  - it is drawn again over that, turned clockwise and grown, with `16 / 255` of its
+    colours added. `t` ms after his death the turn is `t / 4096` of half a turn
+    and the size `1 + t / 8192`. The shape of the screen is not corrected, and
+    corners that it does not reach get nothing;
+  - what is on the screen now is the last picture of the next time.
+- So the light parts are white long before the end, and black stays black.
 - He stands at the start and the picture comes out of black in 32 frames.
 - He keeps his abilities and has the `50000` of health.
 - The scripts of `under1` do the rest. After the first death (`game.9B == 15`) the Elder
@@ -171,7 +179,12 @@ where a new game begins. There is no checkpoint.
   `under1` and `FrameState::wake` puts him there. The unit where he died is kept as
   any other that he leaves.
 - The way he looks is that of the `raziel` record (INFERRED).
-- Ours: the picture goes to black in 33 frames instead of the turning picture (66 ticks).
+- `engine::turning` turns the picture, once for each tick, for 132 ticks. The original
+  does it once for each picture it shows, so its speed of burning out is that of
+  the screen: ours is that of 60 in a second.
+- The display is part of the picture that turns, and the scaling is smooth (INFERRED).
+- What dying changes is done at the end, when nothing of it is seen. The game cannot
+  be paused meanwhile (ours).
 - Without `under1` in the archive he wakes where he died.
 
 ## 4. Units named `under*` (CONFIRMED)

@@ -4917,6 +4917,9 @@ impl PlayApp {
 
     /// Hold the game under its menu.
     fn pause(&mut self) {
+        if self.frame.turned().is_some() {
+            return;
+        }
         self.set_mode(self.mode);
         self.let_go();
         let can_save = !self.frame.in_scene();
@@ -5454,6 +5457,7 @@ impl ApplicationHandler for PlayApp {
                 scene.gate = next_rooms::gate_cut(self.region.places(), &scene.camera.mvp, &self.assets.transform());
                 if let Some(backend) = &mut self.backend {
                     backend.set_black(self.frame.fade().black());
+                    backend.set_turned(self.frame.turned());
                     let tick = self.frame.ticks();
                     let text = match (&self.cutscene, &self.spoken) {
                         _ if !self.subtitles || !self.settings.subtitles => "",
