@@ -17,7 +17,7 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 71%** `███████░░░` · **1:1 with the original: 54%** `█████░░░░░`
+**Playable: 72%** `███████░░░` · **1:1 with the original: 55%** `█████░░░░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
@@ -31,10 +31,10 @@ Soul Reaver 1:
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
-| [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 90% | 86% | 13 · 1 · 1 |
+| [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 96% | 93% | 14 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 109 lines** | | **71%** | **54%** | 59 · 37 · 13 |
+| **All 109 lines** | | **72%** | **55%** | 60 · 37 · 12 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
@@ -78,9 +78,8 @@ The most important things, from the most to the least urgent:
 3. Blocks that lock in their place, and some orders of the scripts.
 4. The patrol of monsters that have not seen Raziel (ours is invented), and vampires that
    swim after him.
-5. Small effects, such as the marks of fire on a skin that burns.
-6. Some sounds that the code plays, and the reverb of the sound effects.
-7. The map, the photo mode, and the films.
+5. Some sounds that the code plays, and the reverb of the sound effects.
+6. The map, the photo mode, and the films.
 
 The whole list is in [docs/state.md](docs/state.md), and the technical limits in
 [docs/known-limits.md](docs/known-limits.md).

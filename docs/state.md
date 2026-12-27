@@ -137,7 +137,7 @@ python -B tools/py/progress.py --write
 ## Effects and light
 
 - [x] Fire, smoke, sparks, streaks, glows, rings, bolts and flashes ([notes](notes/particles.md))
-- [x] Blood, and the marks of blows on the skin
+- [x] Blood, and the marks of blows and fire on the skin
 - [x] The trails of light of his blows
 - [x] Glass, water and light that are seen through ([notes](notes/transparent-faces.md))
 - [~] Light on Raziel, the monsters and the objects ([notes](notes/object-lighting.md))
@@ -150,7 +150,7 @@ python -B tools/py/progress.py --write
 - [x] The parts of a level that move or change colour ([notes](notes/vmo-table.md))
 - [x] The spiral that covers a warp gate while its room changes ([notes](notes/warp-level-selection.md))
 - [x] Textures that move on objects, such as fountains and that spiral ([notes](notes/object-textures.md))
-- [ ] The light over the picture when the glyphs open, and the marks of fire on a skin that burns
+- [x] The light over the picture while the glyphs open ([notes](notes/glyphs.md))
 
 ## Sound and music
 

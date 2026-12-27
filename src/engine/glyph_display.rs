@@ -44,17 +44,23 @@ const SHEETS: [&str; 2] = ["TEX/34002.DDS", "TEX/34003.DDS"];
 const PICTURES: [(usize, [f32; 2]); 7] =
     [(1, [127.0, 127.0]), (0, [127.0, 0.0]), (1, [0.0, 0.0]), (0, [0.0, 127.0]), (1, [127.0, 0.0]), (1, [0.0, 127.0]), (0, [0.0, 0.0])];
 
-/// What the game's data says of the ring: how big one is, and the colours in the
-/// corners of each.
+/// Light over the whole picture while the ring grows: a grey of 255 at its
+/// start, which counts twice.
+const SHEET: i64 = 0x18;
+const SHEET_PARTS: i64 = 4;
+
+/// What the game's data says of the ring: how big one is, how much it grows for
+/// each part that the sheet loses, and the colours in the corners of each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skin {
     size: i64,
+    clears: i64,
     colours: [[[u8; 3]; 4]; 8],
 }
 
 impl Default for Skin {
     fn default() -> Self {
-        Self { size: 31, colours: [[[0x80; 3]; 4]; 8] }
+        Self { size: 31, clears: 170, colours: [[[0x80; 3]; 4]; 8] }
     }
 }
 
@@ -62,12 +68,13 @@ impl Skin {
     pub fn read(bytes: &[u8]) -> Option<Self> {
         let (data, _) = object::object_view(bytes)?;
         let block = u32::from_le_bytes(data.get(TUNING..TUNING + 4)?.try_into().ok()?) as usize;
-        let size = i64::from(i16::from_le_bytes(data.get(block..block + 2)?.try_into().ok()?));
+        let number = |at: usize| Some(i64::from(i16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?)));
+        let (size, clears) = (number(block)?, number(block + 2)?.max(1));
         let table = data.get(block + COLOURS..block + COLOURS + 8 * 16)?;
         let colours = std::array::from_fn(|power| {
             std::array::from_fn(|corner| std::array::from_fn(|part| table[16 * power + 4 * corner + part]))
         });
-        Some(Self { size, colours })
+        Some(Self { size, clears, colours })
     }
 }
 
@@ -109,6 +116,15 @@ fn icons(ring: &Ring, grown: i64, skin: &Skin, has: [Has; 7]) -> Vec<Icon> {
             Icon { at, half: half as f32, picture: Some((SHEETS[sheet], from)), colours }
         })
         .collect()
+}
+
+/// How much light the sheet adds to the picture; 1 is white. A ring that has not
+/// grown yet is not drawn.
+fn sheet(grown: i64, skin: &Skin) -> f32 {
+    if grown == 0 {
+        return 0.0;
+    }
+    ((SHEET - grown / skin.clears) / SHEET_PARTS).max(0) as f32 * 2.0 / 255.0
 }
 
 /// The energy: how far from the left side it is, and what it says.
@@ -177,6 +193,12 @@ impl GlyphDisplay {
         ring.map_or(Vec::new(), |ring| icons(ring, frame.ring().map_or(self.grown, |ring| ring.grown), skin, has))
     }
 
+    /// The light over the picture, while the ring is there.
+    pub fn sheet(&self, frame: &FrameState, skin: &Skin) -> f32 {
+        let grown = frame.ring().map(|ring| ring.grown).or(self.ring.map(|_| self.grown));
+        grown.map_or(0.0, |grown| sheet(grown, skin))
+    }
+
     pub fn counter(&self, frame: &FrameState) -> Option<Counter> {
         let energy = frame.energy();
         let cost = self.ring.map(|ring| format!("{}/", glyphs::cost(ring.slot))).unwrap_or_default();
@@ -206,6 +228,12 @@ mod tests {
         assert!(shown[..6].iter().all(|icon| icon.half < 15.0 && icon.at[1] < front.at[1]));
         assert_eq!((shown[0].picture, shown[1].colours, shown[2].colours), (None, DARK, [[0x80; 3]; 4]));
         assert!(icons(&ring, 0, &Skin::default(), has).iter().all(|icon| icon.half == 0.0));
+    }
+
+    #[test]
+    fn the_sheet_is_gone_when_the_ring_is_whole() {
+        let greys = [0, 0x200, 0x400, 0x800, 0xC00, ONE].map(|grown| (sheet(grown, &Skin::default()) * 255.0 / 2.0).round() as i32);
+        assert_eq!(greys, [0, 5, 4, 3, 1, 0]);
     }
 
     #[test]
