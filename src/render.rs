@@ -1633,7 +1633,8 @@ struct VOut {
     @location(0) world: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
-    @location(3) view_depth: f32,
+    // 1 without fog, 0 for its colour alone. It goes evenly from corner to corner.
+    @location(3) clear: f32,
     @location(4) screen: vec3<f32>,
     @location(5) rest: vec3<f32>,
     @location(6) @interpolate(flat) marked: u32,
@@ -1654,6 +1655,21 @@ struct Uniforms {
 @group(1) @binding(2) var tex_s: texture_2d<f32>;
 @group(1) @binding(3) var samp: sampler;
 
+// How far a point is from the eye: the sides of the view are as long in the
+// first two rows of the matrix as it makes the picture larger.
+fn from_the_eye(clip: vec4<f32>) -> f32 {
+    let wide = length(vec3<f32>(u.mvp[0].x, u.mvp[1].x, u.mvp[2].x));
+    let high = length(vec3<f32>(u.mvp[0].y, u.mvp[1].y, u.mvp[2].y));
+    return length(vec3<f32>(clip.x / wide, clip.y / high, clip.w));
+}
+
+fn clear_of_fog(far: f32) -> f32 {
+    if (u.fog_params.z > 0.5 && u.fog_params.y > u.fog_params.x) {
+        return clamp((u.fog_params.y - far) / (u.fog_params.y - u.fog_params.x), 0.0, 1.0);
+    }
+    return 1.0;
+}
+
 @vertex
 fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>, @location(3) rest: vec3<f32>, @location(4) marked: u32) -> VOut {
     var out: VOut;
@@ -1663,7 +1679,7 @@ fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) colo
     out.world = pos;
     out.uv = uv;
     out.color = color;
-    out.view_depth = out.clip.w;
+    out.clear = clear_of_fog(from_the_eye(out.clip));
     out.screen = out.clip.xyw;
     return out;
 }
@@ -1734,11 +1750,7 @@ fn shade(in: VOut) -> vec4<f32> {
         lit = clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0));
         lit = select(1.055 * pow(lit, vec3<f32>(1.0 / 2.4)) - 0.055, lit * 12.92, lit <= vec3<f32>(0.0031308));
     }
-    var fog = 1.0;
-    if (u.fog_params.z > 0.5 && u.fog_params.y > u.fog_params.x) {
-        fog = clamp((u.fog_params.y - in.view_depth) / (u.fog_params.y - u.fog_params.x), 0.0, 1.0);
-    }
-    return vec4<f32>(lit, fog);
+    return vec4<f32>(lit, in.clear);
 }
 
 fn solid(in: VOut) -> vec4<f32> {
@@ -1768,14 +1780,12 @@ fn fs_faint(in: VOut) -> @location(0) vec4<f32> {
     return vec4<f32>(face.rgb, 1.0) * (1.0 - f32(in.marked >> 16u) / 4096.0);
 }
 
-// The fog takes the light of a face that only adds.
+// The fog also colours a face that only adds light.
 @fragment
 fn fs_mixed(in: VOut) -> @location(0) vec4<f32> {
-    let face = shade(in);
+    let face = solid(in);
     if (textureSample(tex_d, samp, in.uv).a < 0.5 || cut_by_gate(in.screen)) { discard; }
-    var colour = face.rgb * face.a;
-    if (cover > 0.0) { colour = mix(u.fog_color.rgb, face.rgb, face.a); }
-    return vec4<f32>(colour * light, cover);
+    return vec4<f32>(face.rgb * light, cover);
 }
 "#;
 
