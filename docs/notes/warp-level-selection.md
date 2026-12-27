@@ -196,7 +196,6 @@ Limits:
 - The levels have the surface up to 6 units before or behind the opening. Here it is drawn 8 before it, so that the grey
   does not hide it. How the original's depth settles that was not seen.
 - In the original the surface only goes on while the camera sees the opening. Here it always does.
-- The spiral has 12 and 18 frames of texture that do not move here, as in the other objects that have them.
 - Part 7 is not closed: he holds the gate then, and does not walk.
 
 ## UNKNOWN (explicit)

@@ -72,6 +72,8 @@ pub struct SourceMesh {
     /// [`morph_room`] from the room's material/spectral colour lists. Empty
     /// when the room authors no colour lists; the shader then draws white.
     pub colors: Vec<[u8; 3]>,
+    /// The faces of an object whose texture moves; each has three vertices.
+    pub moving: Arc<Vec<object::MovingFace>>,
 }
 
 impl SourceMesh {
@@ -97,6 +99,7 @@ impl SourceMesh {
             material_indices,
             pages: room.pages,
             colors: Vec::new(),
+            moving: Arc::default(),
         }
     }
 
@@ -112,7 +115,27 @@ impl SourceMesh {
                 .collect(),
             pages: mesh.pages,
             colors: Vec::new(),
+            moving: mesh.moving,
         }
+    }
+
+    /// It with the textures its faces have `count` frames of 1/30 s after the
+    /// game began.
+    pub(crate) fn moved(mut self, count: u32) -> Self {
+        for moving in self.moving.iter() {
+            let corners = 3 * moving.face..3 * moving.face + 3;
+            let (Some(record), Some(uvs)) = (moving.at(count), self.uvs.get_mut(corners.clone())) else { continue };
+            uvs.copy_from_slice(&record.uvs);
+            let page = record.paint();
+            let known = self.pages.iter().position(|&known| known == page).unwrap_or_else(|| {
+                self.pages.push(page);
+                self.pages.len() - 1
+            });
+            if let Some(materials) = self.material_indices.get_mut(corners) {
+                materials.fill(known as u16 + 2);
+            }
+        }
+        self
     }
 }
 
@@ -458,6 +481,8 @@ pub struct SceneAssets {
     skins: HashMap<LiveId, Skin>,
     debris: Vec<Debris>,
     glow: Option<Glow>,
+    /// The frames of 1/30 s since the game began, for the textures that move.
+    count: u32,
 }
 
 /// What comes between the name of an object and the number of one of its models.
@@ -512,6 +537,7 @@ impl SceneAssets {
                 skins: HashMap::new(),
             debris: Vec::new(),
                 glow: None,
+                count: 0,
             },
             bank,
         ))
@@ -604,6 +630,11 @@ impl SceneAssets {
     /// The light of a torch in the unit, for the next scenes.
     pub fn set_glow(&mut self, glow: Option<Glow>) {
         self.glow = glow;
+    }
+
+    /// The frames of 1/30 s since the game began, for the next scenes.
+    pub fn set_count(&mut self, count: u32) {
+        self.count = count;
     }
 
     /// What broke and still has pieces, for the next scenes.
@@ -886,7 +917,7 @@ impl SceneAssets {
                                     crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
                                     mesh
                                 })
-                                .map(|mesh| remap_mesh(&mesh, &mut material_pages, &mut page_indices))
+                                .map(|mesh| remap_mesh(&mesh.moved(self.count), &mut material_pages, &mut page_indices))
                                 .unwrap_or_default()
                         }
                     };
@@ -935,7 +966,7 @@ impl SceneAssets {
                 mesh
             });
             let Some(mesh) = posed.or_else(|| {
-                let mut mesh = self.object_mesh(&wreck.object.name)?;
+                let mut mesh = self.object_mesh(&wreck.object.name)?.moved(self.count);
                 crate::pose::turn_placed(mesh.positions.iter_mut(), wreck.object.rotation);
                 Some(mesh)
             }) else {
@@ -983,7 +1014,7 @@ impl SceneAssets {
         let mesh = self.resolver.as_mut().and_then(|resolver| {
             resolver.posed_textured_with_poses(name, yaw_binary, animation)
         })?;
-        Some(SourceMesh::from_textured(mesh))
+        Some(SourceMesh::from_textured(mesh).moved(self.count))
     }
 
     /// See [`ModelResolver::bones_of`].
@@ -1097,6 +1128,7 @@ impl SceneAssets {
             skins: HashMap::new(),
             debris: Vec::new(),
             glow: None,
+            count: 0,
         }
     }
 }
@@ -1372,6 +1404,8 @@ pub(crate) fn remap_mesh(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use crate::object;
     use crate::engine::daytime::Daytime;
     use super::{
         ActorPose, CameraView, Fog, MeshHandle, PlayerFacing, RenderScene, SceneAssets,
@@ -1393,6 +1427,7 @@ mod tests {
             material_indices: vec![1, 1, 1, 2],
             pages: vec![page],
             colors: Vec::new(),
+            moving: Arc::default(),
         }
     }
 
@@ -1415,6 +1450,35 @@ mod tests {
         live.spawn(object("raziel__player", [0, 0, 0]));
         live.spawn(object("monster_wallcr", [20, 0, 0]));
         live
+    }
+
+    #[test]
+    fn a_texture_that_moves_changes_with_the_frames() {
+        let record = |page: u16| object::TextureRef { uvs: [[page as u8; 2]; 3], page, texture_word: page, ..object::TextureRef::default() };
+        let moving = object::MovingFace { face: 1, frames: vec![record(7), record(9)], speed: 5 };
+        let fountain = SourceMesh {
+            positions: vec![[0.0; 3]; 6],
+            uvs: vec![[0; 2]; 6],
+            indices: (0..6).collect(),
+            material_indices: vec![2; 6],
+            pages: vec![7],
+            moving: Arc::new(vec![moving]),
+            ..SourceMesh::default()
+        };
+        let mut assets = SceneAssets::for_test(mesh(1), &[("ftain", fountain)]);
+        let mut live = LiveArena::new();
+        live.spawn(object("ftain", [0; 3]));
+        let mut face = |count: u32| {
+            assets.set_count(count);
+            let scene = assets.build(&live, CameraView::identity());
+            let mesh = scene.mesh(scene.items[1].mesh).expect("the fountain");
+            let page = |vertex: usize| scene.material_pages[usize::from(mesh.material_indices[vertex]) - 1];
+            assert_eq!((page(0), mesh.uvs[0]), (Some(7), [0; 2]), "the face that does not move");
+            (page(3), mesh.uvs[3], page(5))
+        };
+        assert_eq!(face(4), (Some(7), [7; 2], Some(7)));
+        assert_eq!(face(5), (Some(9), [9; 2], Some(9)));
+        assert_eq!(face(10), (Some(7), [7; 2], Some(7)));
     }
 
     #[test]

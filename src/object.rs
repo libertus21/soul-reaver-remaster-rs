@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::bigfile;
 use crate::bone_hierarchy::BoneHierarchy;
@@ -105,7 +106,7 @@ impl TextureRef {
 
     /// The page list entry of an object's face. One with holes adds its light
     /// when the lowest bits of its last byte are 1.
-    fn paint(&self) -> u16 {
+    pub(crate) fn paint(&self) -> u16 {
         let word = self.texture_word;
         let paint = match word {
             _ if word & ADDED != 0 || (word & HOLES != 0 && self.colour >> 24 & 3 == 1) => Paint::Added,
@@ -115,6 +116,46 @@ impl TextureRef {
         paint.entry(word)
     }
 }
+
+/// A face whose texture moves. Every `speed` frames of 1/30 s it shows the next
+/// of its records, and after the last the first again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovingFace {
+    /// Its place in the list of faces.
+    pub face: usize,
+    pub frames: Vec<TextureRef>,
+    pub speed: u32,
+}
+
+impl MovingFace {
+    /// What it shows `count` frames after the game began.
+    pub fn at(&self, count: u32) -> Option<TextureRef> {
+        self.frames.get((count / self.speed.max(1)) as usize % self.frames.len().max(1)).copied()
+    }
+}
+
+/// The faces that move in the model at `model`. Each row of its table names the
+/// record of a face, and what the face shows comes after that record.
+fn moving_faces(data: &[u8], model: usize, polygons: &[Polygon], textures: &[Option<TextureRef>]) -> Vec<MovingFace> {
+    let Some(table) = read_u32(data, model + MOVING_AT).filter(|&at| at != 0) else { return Vec::new() };
+    let table = table as usize;
+    let rows = read_u32(data, table).unwrap_or(0).min(MAX_MOVING) as usize;
+    let mut moving = Vec::new();
+    for row in (0..rows).map(|row| table + 4 + row * MOVING_STRIDE) {
+        let (Some(shown), Some(count), Some(speed)) = (read_u32(data, row), read_u32(data, row + 4), read_u32(data, row + 8)) else { break };
+        let first = shown as usize + MATERIAL_STRIDE;
+        let records = (count as usize).checked_mul(MATERIAL_STRIDE).and_then(|size| data.get(first..first.checked_add(size)?));
+        let Some(records) = records.filter(|records| !records.is_empty()) else { continue };
+        let frames: Vec<TextureRef> = records.as_chunks().0.iter().map(TextureRef::from_record).collect();
+        let faces = polygons.iter().zip(textures).enumerate().filter(|(_, (polygon, texture))| texture.is_some() && polygon.3 == shown);
+        moving.extend(faces.map(|(face, _)| MovingFace { face, frames: frames.clone(), speed }));
+    }
+    moving
+}
+
+const MOVING_AT: usize = 0x20;
+const MOVING_STRIDE: usize = 12;
+const MAX_MOVING: u32 = 4096;
 
 /// One 24-byte bone record. Vertex positions stay in this bone's local frame
 /// until [`rest_positions`] adds the accumulated chain of `local` translations.
@@ -152,6 +193,7 @@ pub struct ObjectModel {
     /// `None`. `materials` still holds the distinct raw records.
     pub textures: Vec<Option<TextureRef>>,
     pub materials: Vec<[u8; MATERIAL_STRIDE]>, pub bones: Vec<Bone>,
+    pub moving: Arc<Vec<MovingFace>>,
     pub counts: Counts, pub report: ObjectReport,
 }
 
@@ -341,8 +383,9 @@ pub fn parse_object(bytes: &[u8]) -> Result<ObjectModel, ObjectError> {
         record.copy_from_slice(&data[at..at + MATERIAL_STRIDE]);
         record
     }).collect();
+    let moving = Arc::new(moving_faces(data, model_at, &polygons, &textures));
     Ok(ObjectModel {
-        name, prototype, class_flags, vertices, polygons, textures, bones, materials,
+        moving, name, prototype, class_flags, vertices, polygons, textures, bones, materials,
         counts: Counts { vertices: vertex_count, polygons: polygon_count, materials: offsets.len() as u32 },
         report: ObjectReport {
             vertex_start, vertex_count, vertex_end, polygon_start, polygon_count,
@@ -654,6 +697,7 @@ pub struct TexturedMesh {
     pub material_indices: Vec<u8>,
     /// Pages and how their faces are drawn ([`Paint::of`]).
     pub pages: Vec<u16>,
+    pub moving: Arc<Vec<MovingFace>>,
 }
 
 /// 1-based material index for `page`: flat is 1, then a stable page list.
@@ -684,7 +728,7 @@ pub fn textured_mesh_with_positions(
     model: &ObjectModel,
     positions: &[[f32; 3]],
 ) -> TexturedMesh {
-    let mut out = TexturedMesh::default();
+    let mut out = TexturedMesh { moving: model.moving.clone(), ..TexturedMesh::default() };
     for ((corners, _, _, _), texture) in model.polygons.iter().zip(&model.textures) {
         let base = out.positions.len() as u32;
         let material = texture.map_or(1, |record| page_material(&mut out.pages, record.paint()));
@@ -1242,6 +1286,32 @@ mod tests {
         );
         assert_eq!(parsed.textures[1], None, "the untextured face has no record");
         assert_eq!(&parsed.materials[0][0..4], &raw[0..4], "raw records stay exposed");
+    }
+
+    #[test]
+    fn a_face_that_moves_shows_the_records_after_its_own_in_turn() {
+        let mut bytes = model();
+        let base = level::data_base(1);
+        let own = parse_object(&bytes).expect("model").polygons[0].3;
+        let table = bytes.len() - base;
+        bytes[base + 120 + MOVING_AT..][..4].copy_from_slice(&(table as u32).to_le_bytes());
+        let shown = table as u32 + 28;
+        for word in [2, own, 0, 1, shown, 2, 3] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for page in [7u8, 8, 9] {
+            bytes.extend_from_slice(&[page, 1, page, 0x08, 2, 2, 0, 0, 3, 3, 0, 0, 0x80, 0x80, 0x80, 0x34]);
+        }
+        assert!(parse_object(&bytes).expect("no face has it").moving.is_empty(), "a row without frames and one without a face");
+        let first = parse_object(&bytes).expect("model").report.polygon_start;
+        bytes[base + first + 8..][..4].copy_from_slice(&shown.to_le_bytes());
+        // Its records are in the list of the materials.
+        bytes[base + 120 + 0x30..][..4].copy_from_slice(&shown.to_le_bytes());
+        let parsed = parse_object(&bytes).expect("model");
+        assert_eq!(parsed.moving.len(), 1);
+        let page = |count| parsed.moving[0].at(count).expect("a record").page;
+        assert_eq!([0, 2, 3, 5, 6, 9].map(page), [8, 8, 9, 9, 8, 9]);
+        assert_eq!(textured_mesh(&parsed).moving, parsed.moving);
     }
 
     #[test]

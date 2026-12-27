@@ -255,6 +255,36 @@ A page index at or past the header count is a loud `SlotIndexOutOfRange` naming
 both numbers; `empty`/`zero` slots stay refused. Without `--textures`, every
 existing arm keeps its prior output and exit code.
 
+## 5.2 Textures that move
+
+CONFIRMED in the remaster's code. The word at `+0x20` of a model is the offset of a table, 0 without one: a `u32` count
+and then rows of 12 bytes.
+
+| Offset | What |
+|---|---|
+| `+0x00` | offset of a face record (§1), the one that the face points at |
+| `+0x04` | how many frames it has |
+| `+0x08` | how many frames of 1/30 s each one stays |
+
+The frames are face records too, right after that one. Each time an object is drawn, every row copies one of them over the
+record of its face: number `(count / stay) % frames`. So a frame can change the page, the corners and the way it is drawn.
+
+- `count` is the number of frames of 1/30 s since the game began, the same for all objects. All fountains go together.
+- An object can have a count of its own, which a script starts, stops or sets (`Instance 0x21`). No script that
+  `event_attributes.py` reads does; it fails on two units.
+- 70 models have a table. Most are the squares of particles (two faces, 51 frames each). The rest: `wrpface` (18 faces of
+  12 frames, 18 of 18), `ftain` (10 of 16, 5 of 40), `walboss` (15 of 100), `beams` (24 of 5), `flamef` (8 of 5), `eyeglo`
+  (1 of 16), `otorch` (15 of 4, which stay 3, 5 or 7), the second model of `hunter` (34 of 5, which stay 25), the third of
+  `skinner` (2 of 4), `htflame` and `waterfx`. `tools/py/moving_textures.py` lists them.
+
+In code: `MovingFace` and `moving_faces` in `src/object.rs`, `SourceMesh::moved` in `src/engine/scene.rs`.
+
+Limits:
+
+- The two orders of a script for a count of its own are not carried out.
+- The particles choose their texture on their own (`particles.md`), not by this table.
+- The level editor shows the record of the face itself.
+
 ## 6. UNKNOWN (explicit)
 
 1. Meaning of texture-word bits 11 and 12 (13 to 15: `transparent-faces.md`).

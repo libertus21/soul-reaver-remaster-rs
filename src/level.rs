@@ -3729,6 +3729,7 @@ mod tests {
                 indices: vec![0, 1, 2],
                 material_indices: vec![2, 2, 2],
                 pages: vec![9],
+                ..crate::object::TexturedMesh::default()
             })
         };
         let (_, mesh) = read_entry_room_mesh_textured(&path, 0, true, Some(&mut source))

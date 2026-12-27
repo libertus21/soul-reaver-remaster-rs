@@ -217,7 +217,7 @@ mod tests {
             indices: vec![0, 1, 2],
             material_indices: vec![1, 2, 2],
             pages: vec![page],
-            colors: Vec::new(),
+            ..SourceMesh::default()
         };
         let mut whole = part(7);
         join(&mut whole, &part(9), [10.0, 0.0, 5.0]);

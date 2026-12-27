@@ -485,7 +485,7 @@ pub(super) fn marker() -> SourceMesh {
         (0..8).map(|corner| std::array::from_fn(|axis| if corner >> axis & 1 == 0 { -MARKER } else { MARKER })).collect();
     let quads = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
     let indices = quads.iter().flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]).collect();
-    SourceMesh { uvs: vec![[0; 2]; 8], material_indices: vec![1; 8], pages: Vec::new(), positions, indices, colors: Vec::new() }
+    SourceMesh { uvs: vec![[0; 2]; 8], material_indices: vec![1; 8], pages: Vec::new(), positions, indices, ..SourceMesh::default() }
 }
 
 #[cfg(test)]
