@@ -57,7 +57,7 @@ Window, `huba10`: the light follows him on the second lap and winds into the dia
 ## Limits
 
 - The light behind him and its end on the second lap are in `particles.md` §12. The
-  camera and the sound of the second lap are not done.
+  camera of the second lap is not done. Its sound is in `sounds.md` §5.
 - A lap that crosses into the next level starts over; the original moves his places
   with him.
 - The whole puzzles of these levels were not solved from start to end.

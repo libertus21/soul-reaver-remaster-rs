@@ -141,12 +141,27 @@ Water and fire have none. Stone and sunlight have theirs from their clips: these
 |---|---|---|---|---|---|
 | 0 | `51`, a loop | -100 | 120 to 0 | 90 frames | stone, clip `113` at key 59 |
 | 1 | `353`, a loop | 0 | 80 to 0 | 90 frames | sunlight, clip `206` at key 1 |
-| 2 | `8` | -260 | 90 | none: it plays to its end | weapon blows, with the first weapon |
-| 3 | `418` | -200 | 95 | none: it plays to its end | weapon blows, with the second weapon |
+| 2 | `8` | -260 | 90 | none: it plays to its end | blows with the Soul Reaver of the spectral realm |
+| 3 | `418` | -200 | 95 | none: it plays to its end | blows with the Soul Reaver of fire |
 
-`engine::hum` has the rows and the first two. The last two are not played yet. Other
-moves of his use the same two voices, with sounds `0x0C`, `0x1E` and `0x33`: INFERRED, the
-bolt that he gathers, the glide and a blow of a boss. They are not in.
+The clips of the blows have both of the last two, and the kind of the blade picks one. That of the
+material realm has none.
+
+**What he does** (CONFIRMED) also sounds on his first voice:
+
+| When | Sound | Pitch | Volume | How long | Reach |
+|---|---|---|---|---|---|
+| he gathers a force bolt with bare hands | `0x0C`, a loop | -100 to 0 | 40 to 90 | 45 frames, then it stays until the throw is over or he gives up | 10000 |
+| the same with the Soul Reaver | `0x0C`, a loop | -100 to 0 | 50 to 85 | the same | 10000 |
+| he slides down a slope too steep to stand on | `0x1E`, a loop | 0 | 60 | until he stands; it does not follow him | 3500 |
+| Dumah stamps and Raziel cannot move | `0x33` | -200 | 120 | 60 frames; it does not follow him | 3500 |
+| he has gone twice around something | `0x30` | 100 | 100 | to its end | 3500 |
+
+The numbers of the bare hands are in his data block, from `+0x38`: `i16` pitch from and to,
+`i16` volume from and to, and at `+0x40` an `i32` time: 6144, where 4096 is a
+second.
+
+`engine::hum` has all of these but the last, which is a sound of §5's first table in the engine.
 
 Other sounds of the code wait for what they belong to: the gliding wind, a soul
 being drunk, the death of a monster whose soul flies away, and the voices of each

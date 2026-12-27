@@ -105,6 +105,11 @@ impl Cue {
         Self::new(0x179, -200, 90, 15500, at)
     }
 
+    /// Raziel has gone around something twice.
+    pub const fn rounds(at: [i32; 3]) -> Self {
+        Self::new(0x30, 100, 100, 3500, at)
+    }
+
     /// Raziel shifts between the realms: heard everywhere.
     pub const fn shift(at: [i32; 3]) -> Self {
         Self::new(0x1d9, 0, 127, 32767, at)
@@ -273,11 +278,15 @@ impl Soundscape {
         if due > 0 {
             self.noises.settle(&mut self.speakers);
         }
-        if let Some(slot) = main.take_hum() {
-            self.hum.begin(slot);
-        }
+        let start = main.take_hum();
         match main.player_position() {
-            Some(at) => (0..due).for_each(|_| self.hum.tick(at, &self.listener, &mut self.speakers)),
+            Some(at) => {
+                self.hum.hold(main.sounding(), at, &self.listener, &mut self.speakers);
+                if let Some(start) = start {
+                    self.hum.begin(start);
+                }
+                (0..due).for_each(|_| self.hum.tick(at, &self.listener, &mut self.speakers));
+            }
             None => self.hum.silence(&mut self.speakers),
         }
         if self.speakers.sounding() {
@@ -362,7 +371,7 @@ impl Soundscape {
             let his = frame.player() == Some(pose.actor);
             let unlit = his && !frame.torch_in_hand();
             for event in pose.events.iter().filter(|event| his && event.kind == CLIP_COMMAND) {
-                self.hum.command(&event.data, at, &self.listener, &mut self.speakers);
+                self.hum.command(&event.data, frame.blade(), at, &self.listener, &mut self.speakers);
             }
             for (sound, volume, pitch, reach) in pose.events.iter().filter_map(|event| clip_sound(event, unlit)) {
                 if let Some(heard) = self.listener.hears(at, reach, volume, pitch) {

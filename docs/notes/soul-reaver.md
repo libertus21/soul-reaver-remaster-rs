@@ -188,7 +188,7 @@ frames where the bolt stopped, with a ring across its way.
 - He keeps the idle clips of his bare hands.
 - The pieces take the pose of the body as it was drawn; without `OBJECT/` they take
   the rest pose.
-- It makes no sound. Its light does not shine on the room in the original either: only a torch and
+- By itself it makes no sound; its blows and the bolt that he gathers do ([sounds](sounds.md) §5). Its light does not shine on the room in the original either: only a torch and
   the egg of `cathy55` do ([torch-light](torch-light.md)).
 - Eggs (`eggsac`, `wcegg`) cannot be used until something in the game allows it; that
   is not read.
