@@ -23,6 +23,10 @@ const UNNAMED: [u8; 3] = [0x80, 0x40, 0];
 /// fade once the fire is out.
 pub const FIRELIGHT: [u8; 3] = [0x60, 0x49, 0];
 const AFTERGLOW: i32 = 0x40;
+/// In Raziel's hand as he picks up a weapon: the bone, half its size, the colour and
+/// the frames.
+const HAND: usize = 0x29;
+const GRASP: ([i32; 2], [u8; 3], i32) = ([0x4B; 2], [0xFF, 0x54, 0], 10);
 /// The sides of an oval and of a ring.
 const SIDES: usize = 16;
 const RING_SIDES: usize = 32;
@@ -117,6 +121,13 @@ impl Glow {
     /// The glow that a creature of the spectral realm has about one bone.
     pub fn about(bone: usize, half: [i32; 2]) -> Self {
         Self { bone, count: 1, half, ..Self::along([0; 2], 0) }
+    }
+
+    /// The light in Raziel's hand as he picks up a weapon. It neither comes nor goes
+    /// bit by bit.
+    pub fn grasp() -> Self {
+        let (half, colour, lasts) = GRASP;
+        Self { colours: vec![colour], lasts: Some(lasts), ..Self::about(HAND, half) }
     }
 
     /// The same glow in one colour.
@@ -364,6 +375,15 @@ mod tests {
         let glow = Glow::touching([2, 0], 0x80, [0, 0, 200]);
         assert_eq!((glow.bone, glow.skip, glow.lasts), (0, 2, Some(70)));
         assert_eq!([0, 5, 10, 50, 60, 70].map(|frame| glow.strength(frame * FRAME)), [0, 2048, ONE, ONE, 2048, 0]);
+    }
+
+    #[test]
+    fn the_light_of_a_grasp_is_whole_from_first_to_last() {
+        let glow = Glow::grasp();
+        assert_eq!((glow.bone, glow.lasts), (41, Some(10)));
+        assert_eq!([0, 5, 10].map(|frame| glow.strength(frame * FRAME)), [ONE; 3]);
+        let bones = [[10, 20, 30]; 42];
+        assert!(matches!(glow.shapes(&bones, 0, None)[..], [Shape::Oval { half: [75.0, 75.0], colour: [0xFF, 0x54, 0], .. }]));
     }
 
     #[test]

@@ -5335,6 +5335,9 @@ impl ApplicationHandler for PlayApp {
                 for (name, unit) in own.chain(others) {
                     self.flames.wound(&name, unit.take_wounds());
                     self.flames.light_up(&name, unit.take_touched());
+                    if let Some(player) = unit.take_grasp() {
+                        self.flames.grasp(&name, player);
+                    }
                     for (id, number) in unit.take_effect_orders() {
                         self.flames.start_listed(&self.assets, &name, unit, id, number);
                     }

@@ -493,6 +493,13 @@ along it, for 5, 20 and 20 frames; at 28 a cloud comes out along it.
 Bolts 36 to 38 and emitters 223 to 225 are blue. With the Soul Reaver of fire (kind 6) red and blue change places in both of their colours.
 `tools/py/carried_effects.py` lists all this.
 
+## 20. The light of a grasp (CONFIRMED)
+
+As Raziel begins to pick up a weapon ([weapons](weapons.md)), his bone 41, in the hand, gets
+a glow like those of §5: half its size 75 × 75, colour `FF 54 00`, for 10 frames. It neither comes
+nor goes bit by bit. The end of the clip would put it out too. Pulling a weapon out of a wall
+has another state, without it. `Glow::grasp` is the light, `FrameState::take_grasp` starts it.
+
 ## In the engine
 
 `engine::fading` has the numbers of §18, also that of a glow. `Burner::haze` takes them to the particles, and `FrameState::haze` says which one an object has now. `elsewhere` hides
