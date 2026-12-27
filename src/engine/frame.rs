@@ -120,6 +120,16 @@ enum PlayerJump {
     Glide { target: i64, ticks: u32, lean: i8 },
 }
 
+/// He slides down a slope that he cannot stand on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Slide {
+    /// He went onto it with his back to the way down.
+    back: bool,
+    /// How fast he falls, per 1/30 s frame, and where the slope takes him in this tick.
+    velocity: i64,
+    step: [i32; 2],
+}
+
 /// A placed record's flag: the object is not made with the unit, a script makes
 /// it (only used for souls).
 const WAITS: u32 = 8;
@@ -163,6 +173,12 @@ pub struct PlayerView {
     pub at: Option<[i32; 3]>,
     /// The buttons he holds, as scripts read them.
     pub word: i32,
+}
+
+/// How far a slope takes him in one tick, seen from above, when he falls that fast.
+fn slide_step(down: [f32; 2], falls: i64) -> [i32; 2] {
+    let speed = falls.max(LEAST_SLIDE) as f32 / 2.0;
+    down.map(|part| (part * speed).round() as i32)
 }
 
 impl PlayerView {
@@ -332,9 +348,12 @@ pub const PLAYER_SPEED_UNITS_PER_TICK: i32 = 30;
 /// Without a window nobody takes them.
 const MAX_SOUND_ORDERS: usize = 256;
 
-/// How far a slope over 45 degrees carries him per tick. The original slides him
-/// too; its speed is UNKNOWN.
-const SLIDE_PER_TICK: f32 = 45.0;
+/// How fast he goes down a slope over 45 degrees at least, straight down and per
+/// 1/30 s frame: the slope turns it into its own way (`player-physics.md`).
+const LEAST_SLIDE: i64 = 48;
+/// The clips of a slide, with his face down the slope and with his back to it.
+const SLIDE_CLIPS: [usize; 2] = [73, 77];
+const SLIDE_BLEND: u8 = 6;
 /// The part of 4096 by which the normal of a floor points up, at least, for him
 /// to stand on it: 45 degrees.
 const USUAL_FOOTING: i16 = 0xB50;
@@ -839,6 +858,7 @@ pub struct FrameState {
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
+    player_slide: Option<Slide>,
     /// The blocks here that belong to other units, and what lies behind the
     /// doorways around the one that he holds, as it stood there.
     strays: BTreeMap<LiveId, strays::Home>,
@@ -1078,6 +1098,7 @@ impl FrameState {
             player_rests: None,
             blocks: BTreeMap::new(),
             player_hold: None,
+            player_slide: None,
             strays: BTreeMap::new(),
             sides: None,
             stride: Stride::Still,
@@ -1984,6 +2005,9 @@ impl FrameState {
             let clip = if gait.looping { PlayerClip::looped(gait.clips[0], gait.blend) } else { PlayerClip::once(gait.clips[0], gait.blend) };
             return Some(PlayerClip { serial: hang.play().serial(), sections: Some(gait.clips), ..clip });
         }
+        if let Some(slide) = &self.player_slide {
+            return Some(PlayerClip::looped(SLIDE_CLIPS[usize::from(slide.back)], SLIDE_BLEND));
+        }
         if let Some(lift) = &self.player_lift {
             let clip = PlayerClip::once(lift.gait.clips[0], lift.gait.blend);
             return Some(PlayerClip { serial: lift.play.serial(), torso: true, ..clip });
@@ -2664,14 +2688,60 @@ impl FrameState {
 
     /// What he does that sounds as long as it lasts.
     pub fn sounding(&self) -> Option<hum::Held> {
-        let slides = || self.player_swim.is_none() && self.puppet.is_none() && self.downhill().is_some();
-        self.player_toss.as_ref().and(self.player_gathers).or_else(|| slides().then_some(hum::Held::Slide))
+        self.player_toss.as_ref().and(self.player_gathers).or_else(|| self.player_slide.map(|_| hum::Held::Slide))
     }
 
     /// The way down of a slope that he cannot stand on.
     fn downhill(&self) -> Option<[f32; 2]> {
-        let at = self.player_position().filter(|_| self.player_grounded && self.player_jump.is_none())?;
+        let stands = self.player_grounded && matches!(self.player_jump, None | Some(PlayerJump::Prepare { .. }));
+        let at = self.player_position().filter(|_| stands)?;
         self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP], self.footing)
+    }
+
+    /// The first push of the slope already puts him on a floor that he can stand on:
+    /// he is moved there and does not slide.
+    fn stands_after(&self, down: [f32; 2]) -> bool {
+        let Some(mut at) = self.player_position() else { return false };
+        at[HORIZONTAL_A] += (down[0] * LEAST_SLIDE as f32).round() as i32;
+        at[HORIZONTAL_B] += (down[1] * LEAST_SLIDE as f32).round() as i32;
+        let floor = self.world.collision.ground_height(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP] + MAX_STEP_UP_UNITS);
+        floor.filter(|height| at[UP] - height <= PLAYER_PROBE_DOWN)
+            .is_some_and(|height| self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], height, self.footing).is_none())
+    }
+
+    /// A slope over 45 degrees, or what a script says, takes him: he can do nothing
+    /// until he is off it. `last` is his slide of the tick before.
+    fn tick_slide(&mut self, last: Option<Slide>) -> bool {
+        let busy = self.puppet.is_some()
+            || self.player_look.is_some()
+            || self.player_rite.is_some()
+            || self.player_stab.is_some()
+            || self.player_toss.is_some()
+            || self.player_devour.is_some()
+            || self.player_grip.is_some()
+            || self.player_use.is_some()
+            || self.player_lift.is_some()
+            || self.player_hold.is_some()
+            || self.gate.is_some();
+        let Some(down) = self.downhill().filter(|_| !busy) else { return false };
+        if last.is_none() && self.stands_after(down) {
+            return false;
+        }
+        let mut slide = last.unwrap_or_else(|| {
+            let way = pose::binary_yaw_from_direction(down[0], down[1]).map_or(0, |yaw| yaw.round() as i64);
+            let back = angle_diff(self.player_facing.unwrap_or(way), way).abs() >= 0x400;
+            self.player_facing = Some((way + if back { 0x800 } else { 0 }) & 0xfff);
+            self.player_jump = None;
+            self.player_swing = None;
+            self.player_crouching = false;
+            Slide { back, velocity: 0, step: [0; 2] }
+        });
+        // Off the end of the slope he falls on as fast as this.
+        self.player_vertical_velocity = slide.velocity;
+        slide.velocity = crate::engine::player_physics::integrate(slide.velocity, GRAVITY).1;
+        slide.step = slide_step(down, -slide.velocity);
+        self.player_slide = Some(slide);
+        true
     }
 
     /// Who runs around something with a light behind.
@@ -5550,6 +5620,7 @@ impl FrameState {
             return;
         };
         self.player_before = self.player_carried.take().or(self.player_position());
+        let slide = self.player_slide.take();
         self.player_shine.pulse = self.player_shine.pulse.and_then(Pulse::later);
         self.stats.direct_player_ticks = self.stats.direct_player_ticks.saturating_add(1);
 
@@ -5601,14 +5672,17 @@ impl FrameState {
             self.carry_weapon();
             return;
         }
-        self.tick_look();
-        if self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() {
+        let slides = self.tick_slide(slide);
+        if !slides {
+            self.tick_look();
+        }
+        if !slides && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip()) {
             self.player_moving = false;
             return;
         }
-        let used = self.tick_use(player);
-        self.action_taken = used.is_none() && self.tick_lift();
-        let busy = used.is_some();
+        let used = if slides { None } else { self.tick_use(player) };
+        self.action_taken = !slides && used.is_none() && self.tick_lift();
+        let busy = slides || used.is_some();
         let [right, forward] = if busy { [0; 2] } else { self.current_input.stick() };
         let axis_held = right != 0 || forward != 0;
         if axis_held {
@@ -5728,17 +5802,18 @@ impl FrameState {
             Some(PlayerJump::Air { speed, angle, .. }) => {
                 Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
             }
-            None if self.player_crouching || stood_up_by_stick => None,
+            None if slides || self.player_crouching || stood_up_by_stick => None,
             None => self.stride_step(self.aim([right, forward])),
         };
-        if self.player_jump.is_some() || led.is_some() || swung.is_some() || self.player_crouching || stood_up_by_stick {
+        if self.player_jump.is_some() || led.is_some() || swung.is_some() || slides || self.player_crouching || stood_up_by_stick {
             self.stride = Stride::Still;
         }
-        // A slope over 45 degrees, or what a script says, carries him down faster than he climbs.
-        let planned = match self.downhill() {
+        // The slope also takes him along while he does something else there.
+        let slid = self.player_slide.map(|slide| slide.step);
+        let planned = match slid.or_else(|| self.downhill().map(|down| slide_step(down, 0))) {
             Some(down) => {
                 let step = planned.unwrap_or([0; 2]);
-                Some([0, 1].map(|axis| step[axis] + (down[axis] * SLIDE_PER_TICK).round() as i32))
+                Some([0, 1].map(|axis| step[axis] + down[axis]))
             }
             None => planned,
         };
@@ -5781,9 +5856,10 @@ impl FrameState {
         }
         // A lunge is not a walk: the legs and the monsters tell them apart.
         self.player_moving = swung.is_none()
+            && !slides
             && matches!(horizontal_delta, Some([dx, dy]) if dx != 0 || dy != 0);
         let idle = self.player_grounded && !self.player_moving && self.player_jump.is_none() && !busy;
-        let idle = idle && swung.is_none() && !self.player_crouching && self.puppet.is_none() && !self.player_health.dying();
+        let idle = idle && !slides && swung.is_none() && !self.player_crouching && self.puppet.is_none() && !self.player_health.dying();
         self.player_idle = if idle && !axis_held { self.player_idle.saturating_add(1) } else { 0 };
         if matches!(self.player_jump, None | Some(PlayerJump::Glide { .. })) {
             // On the ground and gliding the model faces Raziel's facing angle.
@@ -7119,6 +7195,67 @@ pub(crate) mod tests {
         let (steep, sound) = slope(2800);
         assert_eq!(sound, Some(crate::engine::hum::Held::Slide));
         assert!(steep[0] < 950, "54 degrees: he slides, {steep:?}");
+    }
+
+    #[test]
+    fn he_slides_with_his_face_or_his_back_to_the_way_down_and_faster_and_faster() {
+        let slide = |facing: i64| {
+            let mut world = world_with_raziel();
+            let vertices = [[0, -9000, 0], [6000, -9000, 8400], [6000, 9000, 8400], [0, 9000, 0], [-9000, -9000, 0], [-9000, 9000, 0]];
+            world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 0, 3], [4, 3, 5]]);
+            let mut frame = FrameState::new(world);
+            frame.set_player_sight_point([0, 0, 400]);
+            frame.place_player([5500, 0, 7700]);
+            frame.player_facing = Some(facing);
+            // Nothing that he wants to do is heard.
+            frame.queue_input(InputEvent::press(InputButton::Jump));
+            frame.queue_input(InputEvent::press(InputButton::Right));
+            let mut ways = vec![frame.player_position().expect("a player")[0]];
+            let mut clips = Vec::new();
+            let mut turned = None;
+            for index in 0..400 {
+                tick(&mut frame, index);
+                let at = frame.player_position().expect("a player");
+                if frame.player_slide.is_none() && index > 1 {
+                    return (ways, clips, turned, at);
+                }
+                assert!(frame.player_grounded && frame.player_jump.is_none(), "{index}: {at:?}");
+                clips.extend(frame.player_clip().map(|clip| clip.clip));
+                ways.push(at[0]);
+                turned = frame.player_facing;
+            }
+            panic!("he never got off it: {ways:?}");
+        };
+        let down = crate::pose::binary_yaw_from_direction(-1.0, 0.0).expect("a way").round() as i64;
+        for (facing, clip, turned) in [(down + 0x300, 73, down), (down - 0x700, 77, down + 0x800)] {
+            let (ways, clips, facing, end) = slide(facing & 0xfff);
+            assert!(clips[2..].iter().all(|one| *one == clip), "{clips:?}");
+            assert_eq!(facing.map(|facing| facing & 0xfff), Some(turned & 0xfff));
+            // 54 degrees: 48 a frame straight down are 11 across in a tick.
+            assert_eq!(ways[4] - ways[3], -11, "{ways:?}");
+            assert!(ways[ways.len() - 2] - ways[ways.len() - 1] > 30, "{ways:?}");
+            // Off it he can walk again, and does.
+            assert!(end[0] <= 30, "{end:?}");
+        }
+    }
+
+    #[test]
+    fn at_the_foot_of_a_slope_he_is_put_back_on_the_floor_and_does_not_slide() {
+        for (from, slides) in [(15, false), (60, true)] {
+            let mut world = world_with_raziel();
+            let vertices = [[0, -9000, 0], [6000, -9000, 8400], [6000, 9000, 8400], [0, 9000, 0], [-9000, -9000, 0], [-9000, 9000, 0]];
+            world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 0, 3], [4, 3, 5]]);
+            let mut frame = FrameState::new(world);
+            frame.set_player_sight_point([0, 0, 400]);
+            frame.place_player([from, 0, from * 7 / 5]);
+            let mut slid = false;
+            for index in 0..20 {
+                tick(&mut frame, index);
+                slid |= frame.player_slide.is_some();
+            }
+            let at = frame.player_position().expect("a player");
+            assert_eq!((slid, at[0] <= 0, at[2]), (slides, true, 0), "{from}: {at:?}");
+        }
     }
 
     #[test]

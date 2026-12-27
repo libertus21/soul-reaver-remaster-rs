@@ -308,11 +308,21 @@ A floor holds him from its front only, so he does not stand on the back of a cei
 A jump has no probe, so the ground that rose over it in one tick lifts it
 (`CollisionMesh::risen_ground`). Without it the slope before him counted as a ceiling:
 it ended every running jump uphill, and he fell under the slope.
-Slopes over 45 degrees slide him down; the speed (90 units per frame) is ours.
-The original's (CONFIRMED, not in the engine yet) is 48 a frame along the slope, or the speed that
-he falls with if that is more. It is a state of its own: he falls with a gravity of 16, turns to
-the way down with clip `73`, or with his back to it with clip `77`, and has a sound
-([sounds](sounds.md) §5). Faces over 60 degrees are walls. When he comes down on
+**Slides.** Slopes over 45 degrees slide him down (CONFIRMED). It is a state of its own:
+
+- He starts from rest and falls with a gravity of 16. Each frame he is moved by that speed,
+  or by 48 if it is less, straight down and then flattened onto the slope. On a slope of angle
+  `a` the 48 are `48 sin a` along it, `48 sin a cos a` seen from above.
+- On entering he turns to the way down with clip `73`, or, if that is a quarter turn or
+  more behind him, away from it with clip `77`. Both loop, with a blend of 6.
+- He hears no button until he is off the slope: he stands on the first floor that is less
+  steep, or falls on where the floor ends.
+- When the first 48 already put him on a floor that he can stand on, he is only moved there: no
+  slide begins.
+- It has a sound ([sounds](sounds.md) §5).
+
+In the engine it is `FrameState::tick_slide`. A scene, or something he was already doing with his
+hands, goes on there; the slope takes him along with the 48 (ours). Faces over 60 degrees are walls. When he comes down on
 one, his feet slide along it to the floor at its foot (`CollisionMesh::slid_off`), at
 the speed he falls with; that is ours, how the original does it was not read. Without
 it he went through the raised middle of `stone11`. `tower11` has a two-sided
