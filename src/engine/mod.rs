@@ -101,6 +101,7 @@ pub mod settings;
 pub mod title;
 pub mod title_view;
 /// The camera that follows Raziel.
+pub mod camera_feelers;
 pub mod follow_camera;
 pub mod flames;
 pub mod weather;

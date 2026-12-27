@@ -21,8 +21,8 @@ lets go ([notes](notes/ledges.md)).
 
 ## Camera behind Raziel, steering
 
-`W` goes away from the camera, the mouse or the right stick of a pad turns it; how it keeps off
-walls is ours ([notes](notes/follow-camera.md)).
+`W` goes away from the camera, the mouse or the right stick of a pad turns it. It slides
+round what comes between it and him, and with no room it goes to another side ([notes](notes/follow-camera.md)).
 
 ## Raziel against walls, steps and slopes
 

@@ -184,6 +184,7 @@ impl FrameState {
         self.beyond.clear();
         self.switches_beyond.clear();
         self.walls_beyond = Default::default();
+        self.sight_beyond = Default::default();
         if let Some(used) = &mut self.player_use {
             used.beyond = match used.beyond.take() {
                 None => Some(left.to_ascii_lowercase()),
