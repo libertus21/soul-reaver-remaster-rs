@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::engine::dissolve::{Dissolving, Pulse};
+use crate::engine::dissolve::{Dissolving, Pulse, Sieve};
 use crate::engine::torchlight::under;
 use crate::engine::live::LiveId;
 
@@ -153,6 +153,8 @@ pub struct Shine {
     pub dissolving: Option<Dissolving>,
     /// The ring of light of a heartbeat on it.
     pub pulse: Option<Pulse>,
+    /// The bars that it goes through.
+    pub sieve: Option<Sieve>,
 }
 
 /// What is left of each colour of a charred body, of 255.
@@ -173,7 +175,7 @@ pub fn char(colour: [u8; 3]) -> [u8; 3] {
 
 impl Default for Shine {
     fn default() -> Self {
-        Self { groups: [0; 2], floor: true, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None }
+        Self { groups: [0; 2], floor: true, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None, sieve: None }
     }
 }
 

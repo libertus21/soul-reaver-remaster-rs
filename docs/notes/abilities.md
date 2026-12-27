@@ -21,7 +21,7 @@ From `tools/py/ability_grants.py`:
 
 | Unit | `n` | Bit | Used for |
 |---|---|---|---|
-| `skinnr9` | 0 | `0x1` | tested by the idle state at a ledge in spectral (not decoded) |
+| `skinnr9` | 0 | `0x1` | **going through bars** in the spectral realm (`bars.md`) |
 | `cathy55` | 1 | `0x2` | **climbing walls** (`wall-climbing.md`) |
 | `boss2` | 2 | `0x4` | **the force bolt** (`force.md`) |
 | `pillars1` | 3 | `0x8` | **the Soul Reaver**, which opens the doors `srdoor` (`soul-reaver.md`) |
@@ -48,4 +48,4 @@ script gives them: he takes them from the object (`player-health.md` §5b).
 - A [saved game](saved-games.md) keeps the abilities. Starting in a later
   level (`--unit`) begins with none; `--abilities <HEX>` gives him some, to try things.
   With a glyph's bit he also gets energy, as much as the six glyphs give (32).
-- Only bits `0x2`, `0x10` and `0x20` change what Raziel can do here.
+- Bits that no table above names change nothing here.
