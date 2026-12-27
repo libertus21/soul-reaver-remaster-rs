@@ -65,14 +65,53 @@ The move state's entry picks the animation from input:
 Keyboard input is always full magnitude, so the engine's move state is anim
 `2`, loop, 11 frames.
 
-## 3a. Held objects (CONFIRMED layout, not used yet)
+## 3a. With something in hand (CONFIRMED)
 
-With an object in hand (a held-object type `1..=4`), the idle, move and other
-states read 8-byte records from the player data block (the attribute block's
-second-level table): `[0..2]` animation per section, `[3]` interpolation
-frames, `[4]` mode, `[5]` alpha, `+6` `u16` start frame, one row per type.
-For example, idle-with-object plays `55` on the legs and `127/126/98/137` on
-the torso. The engine has no held objects yet.
+The player data block points (`block +0x18`) to groups of four 8-byte rows, laid
+out as the gait records of §3c. Each group is for one clip of his legs, and each row
+for what he holds: class 1 (staff, spear), class 2 (torch), class 3 (heavy), and the Soul
+Reaver or any other class. His legs keep the clip they have with nothing in hand. His
+chest and head take the ones of the row:
+
+| Group | Legs | Chest: 1, 2, 3, Reaver | Head | When |
+|---|---:|---|---:|---|
+| code | 0 | 50, 84, 98, 117 | 0 | idle, 3 frames, loop |
+| `+0x000` | 26 | 150, 26, 154, 26 | 26 | crouch of a running jump |
+| `+0x020` | 27 | 151, 27, 155, 27 | 27 | running take-off |
+| `+0x040` | 28 | 152, 28, 156, 28 | 28 | what follows it |
+| `+0x080` | 34 | 162, 34, 158, 34 | 34 | crouch of a standing jump |
+| `+0x0A0` | 35 | 163, 35, 159, 35 | 35 | standing take-off |
+| `+0x0C0` | 36 | 164, 36, 160, 36 | 36 | fall |
+| `+0x100` | 38 | 166, 172, 175, 38 | 38 | crouch of a high jump |
+| `+0x120` | 39 | 167, 39, 176, 39 | 39 | high take-off |
+| `+0x140` | 40 | 168, 40, 177, 40 | 40 | what follows it |
+| `+0x180` | 42 | 182, 183, 184, 42 | 0 | start of a walk |
+| `+0x1A0` | 1 | 227, 1, 98, 1 | 0 | sneaking |
+| `+0x1C0` | 74 | 171, 171, 170, 74 | 74 | walking crouched |
+| `+0x1E0` | 123 | 50, 84, 98, 123 | 0 | slow gait |
+| `+0x200` | 124 | 217, 124, 216, 124 | 124 | medium gait |
+| `+0x220` | 2 | 33, 86, 131, 119 | 2 | full gait |
+| `+0x240` | 3 | 105, 105, 221, 3 | 3, 3, 69, 3 | going down to the crouch |
+| `+0x260` | 4 | 174, 172, 173, 4 | 0 | crouched |
+| `+0x280` | 4 | 83, 222, 99, 4 | 0 | laying it down |
+| `+0x2A0` | 55 | 127, 126, 98, 137 | 0 | facing an enemy |
+| `+0x2C0` | 32 | 198, 199, 210, 32 | 70 | end of a walk |
+| `+0x2E0` | 25 | 198, 199, 210, 25 | 70 | the other end |
+| `+0x300`.. | 140, 141, 142 | 191, 188, 185, 140.. | same | not identified |
+
+The groups `+0x060`, `+0x0E0` and `+0x160` (legs 29, 37 and 41) are read by no state.
+The turn on the spot has no row, so his arms are bare in it.
+
+In the engine:
+- `player_moves::armed` reads them into a map from the clip of his legs, one for each
+  class. `FrameState::in_hand` gives the one of what he holds, `player_clip` applies it to
+  walking, jumping and crouching, and `ActorAnimation` to the clips of the motion map (idle
+  and falling off an edge).
+- When he takes or loses something and his legs go on, only his chest blends, in 3
+  frames.
+- Idle with something in hand he does not make the small move of every 900 frames.
+- The blends of the rows are not read. They are the ones of bare hands, but for class 3 in
+  the crouch of a running jump (1 frame and not 0).
 
 ## 3b. Landing (CONFIRMED)
 
@@ -155,8 +194,7 @@ the magnitude of the stick:
   gaits and sneaking use the standing one. Walking crouched with empty hands
   he does not strike.
 - **Monsters** do not hear him in either ([monster-perception](monster-perception.md)).
-- With something in hand each has a row by its class, `+0x1A0` for sneaking and
-  `+0x1C0` for walking crouched. Not used yet: he keeps the bare clips.
+- With something in hand his chest has other clips (§3a).
 
 With an enemy near, the same button faces it ([facing-an-enemy](facing-an-enemy.md)).
 

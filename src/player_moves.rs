@@ -5,6 +5,7 @@
 //! hit is in the clips of `RAZIEL.SRA`, not in the records.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::bone_hierarchy::BoneHierarchy;
 use crate::engine::glyphs::RiteStep;
@@ -229,6 +230,8 @@ pub struct PlayerMoves {
     pub missed: [Option<Gait>; 2],
     /// Facing an enemy.
     pub stances: Option<Stances>,
+    /// His chest and head with a weapon of class 1, 2 or 3 or with the Soul Reaver.
+    pub armed: [Arc<Armed>; 4],
     /// Reeling from a light blow and from a strong one.
     pub flinches: [Option<Gait>; 2],
     /// Finishing a monster with the Soul Reaver, and its blade.
@@ -376,25 +379,41 @@ pub struct Stances {
     pub walks: [Gait; 4],
     /// Jumping to his right, back and to his left.
     pub dodges: [Gait; 3],
-    /// The clips of his three sections while he stands so with a weapon of class 1,
-    /// 2 or 3 or with the Soul Reaver.
-    pub armed: [Option<[usize; 3]>; 4],
 }
 
-/// `block + 0x18`: his rows with something in hand, and the ones of the stance.
-const ARMED_ROWS: usize = 0x18;
-const ARMED_STANCE: usize = 0x2A0;
+/// The clip of his legs while he stands facing an enemy.
+pub const STANCE: usize = 55;
 
-fn stances(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Stances> {
+/// By the clip of his legs, the ones of his chest and his head with something in
+/// hand (`docs/notes/raziel-animation.md` §3a).
+pub type Armed = BTreeMap<usize, [usize; 2]>;
+
+/// `block + 0x18`: groups of four rows, one of each class. Each is laid out as a
+/// gait record.
+const ARMED_ROWS: usize = 0x18;
+const ARMED_GROUPS: usize = 27;
+/// His chest when he stands idle, which is in the code.
+const ARMED_IDLE: [usize; 4] = [50, 84, 98, 117];
+
+fn armed(data: &[u8], block: usize) -> [Arc<Armed>; 4] {
+    let rows = u32_at(data, block + ARMED_ROWS).filter(|&rows| rows != 0);
+    [0, 1, 2, 3].map(|class| {
+        let mut clips = Armed::from([(0, [ARMED_IDLE[class], 0])]);
+        for group in 0..ARMED_GROUPS {
+            if let Some(row) = rows.and_then(|rows| data.get(rows + 0x20 * group + 8 * class..)?.get(..3)) {
+                // The crouch comes before what he plays when he lays a thing down.
+                clips.entry(usize::from(row[0])).or_insert([row[1], row[2]].map(usize::from));
+            }
+        }
+        Arc::new(clips)
+    })
+}
+
+fn stances(animation: &SraAnimation) -> Option<Stances> {
     let gait = |clip: usize, blend: u8, looping: bool| Some(Gait { looping, ..Gait::of([clip; 3], blend, animation)? });
     let walk = |clip: usize| gait(clip, 4, true);
     let dodge = |clip: usize| gait(clip, 0, false);
-    let rows = u32_at(data, block + ARMED_ROWS).filter(|&rows| rows != 0);
-    let armed = [0, 1, 2, 3].map(|class| {
-        let row = data.get(rows? + ARMED_STANCE + 8 * class..)?.get(..3)?;
-        Some([row[0], row[1], row[2]].map(usize::from))
-    });
-    Some(Stances { stand: gait(55, 6, true)?, walks: [walk(12)?, walk(15)?, walk(13)?, walk(14)?], dodges: [dodge(93)?, dodge(91)?, dodge(92)?], armed })
+    Some(Stances { stand: gait(STANCE, 6, true)?, walks: [walk(12)?, walk(15)?, walk(13)?, walk(14)?], dodges: [dodge(93)?, dodge(91)?, dodge(92)?] })
 }
 
 /// The soul suck state (`docs/notes/souls.md` §3). His upper body plays
@@ -783,14 +802,14 @@ impl PlayerMoves {
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
         let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
         let flinches = FLINCHES.map(|clip| Gait::of([clip; 3], FLINCH_BLEND, animation));
-        let stances = stances(data, block, animation);
+        let (stances, armed) = (stances(animation), armed(data, block));
         let reave = u32_at(data, block + GAITS).filter(|&table| table != 0).and_then(|table| Gait::parse(data.get(table + REAVE_GAIT..table + REAVE_GAIT + 8)?, animation));
         let tosses = (1..=3).map(|class| toss(data, block, (class, HAND), model, animation)).collect();
         let force = toss(data, block, (crate::engine::force::CLASS, HAND), model, animation);
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, stances, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

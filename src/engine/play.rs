@@ -4617,6 +4617,7 @@ impl PlayApp {
         let borrowed = self.borrowed_animation();
         self.actors.lend_player(player, borrowed);
         self.actors.follow_player(player, tick, self.frame.player_clip().map(Into::into), self.frame.player_footing());
+        self.actors.arm_player(player, self.frame.in_hand());
         let mut poses = self.actors.poses(
             self.frame.live(),
             tick,

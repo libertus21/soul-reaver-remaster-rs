@@ -2059,6 +2059,18 @@ impl FrameState {
         std::mem::take(&mut self.shocks)
     }
 
+    /// The clips of his chest and his head for what he has in his hand.
+    pub fn in_hand(&self) -> Option<&Arc<crate::player_moves::Armed>> {
+        let class = self.held_weapon().map(|weapon| usize::from(weapon.class)).or(self.blade().map(|_| 4))?;
+        self.player_moves.armed.get(class.min(4).checked_sub(1)?)
+    }
+
+    /// A clip of walking, jumping or crouching with what he has in his hand.
+    fn with_hand(&self, clip: PlayerClip) -> PlayerClip {
+        let row = self.in_hand().and_then(|armed| armed.get(&clip.clip));
+        PlayerClip { sections: row.map(|&[chest, head]| [clip.clip, chest, head]).or(clip.sections), ..clip }
+    }
+
     pub fn player_clip(&self) -> Option<PlayerClip> {
         if self.player_health.dying() {
             // The dying state: clip 214 with 3 interpolation frames, once.
@@ -2088,7 +2100,7 @@ impl FrameState {
         }
         if self.player_crouching {
             // The crouch state's hold: clip 4, 8 interpolation frames, loop.
-            return Some(PlayerClip::looped(4, 8));
+            return Some(self.with_hand(PlayerClip::looped(4, 8)));
         }
         if let Some(hold) = &self.player_hold {
             let serial = hold.serial;
@@ -2116,14 +2128,14 @@ impl FrameState {
             return swing.clip(&self.player_moves);
         }
         if let Some(clip) = self.stride_clip() {
-            return Some(clip);
+            return Some(self.with_hand(clip));
         }
         if self.fidgets() {
             return Some(PlayerClip { leave_frames: 3, ..PlayerClip::once(FIDGET_CLIP, FIDGET_BLEND as u8) });
         }
         match self.player_jump? {
-            PlayerJump::Prepare { kind, .. } => Some(kind.crouch_clip()),
-            PlayerJump::Air { .. } => self.player_air_clip,
+            PlayerJump::Prepare { kind, .. } => Some(self.with_hand(kind.crouch_clip())),
+            PlayerJump::Air { .. } => self.player_air_clip.map(|clip| self.with_hand(clip)),
             PlayerJump::Glide { ticks, lean, .. } => Some(if ticks < GLIDE_OPEN_TICKS {
                 PlayerClip::once(16, 5)
             } else {
@@ -2176,7 +2188,7 @@ impl FrameState {
     /// He has stood idle for so long that he moves a little.
     fn fidgets(&self) -> bool {
         let length = self.player_moves.fidget_ticks;
-        self.player_idle >= FIDGET_EVERY && self.player_idle % FIDGET_EVERY < length
+        self.player_idle >= FIDGET_EVERY && self.in_hand().is_none() && self.player_idle % FIDGET_EVERY < length
     }
 
     pub fn stats(&self) -> FrameStats {
@@ -9248,6 +9260,36 @@ pub(crate) mod tests {
         });
         assert!(surfaced.is_some(), "a held kick takes him up");
         assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pelvis()[2]), Some(-SURFACE_DEPTH));
+    }
+
+    #[test]
+    fn a_weapon_changes_the_clips_of_his_chest_and_not_of_his_legs() {
+        let row = |rows: &[(usize, [usize; 2])]| std::sync::Arc::new(rows.iter().copied().collect());
+        let armed = [row(&[]), row(&[(4, [172, 0]), (34, [150, 34])]), row(&[]), row(&[(4, [9, 9])])];
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        frame.set_player_moves(super::PlayerMoves { armed, fidget_ticks: 40, ..Default::default() });
+        tick(&mut frame, 0);
+        let sections = |frame: &FrameState| frame.player_clip().and_then(|clip| clip.sections);
+        frame.player_crouching = true;
+        assert_eq!((sections(&frame), frame.in_hand().is_some()), (None, false), "bare hands");
+        let object = frame.live.get(frame.player.expect("player")).expect("live").clone();
+        let held = frame.live.spawn(object);
+        frame.weapons.insert(held, crate::engine::weapons::Weapon { class: 2, ..torch_weapon(true) });
+        frame.player_held = Some(held);
+        assert_eq!(sections(&frame), Some([4, 172, 0]));
+        frame.player_crouching = false;
+        frame.player_jump = Some(super::PlayerJump::Prepare { kind: super::JumpKind::Standing, ticks: 0, angle: 0 });
+        assert_eq!(sections(&frame), Some([34, 150, 34]));
+        // And he does not stretch with something in his hand.
+        frame.player_jump = None;
+        frame.player_idle = super::FIDGET_EVERY;
+        assert_eq!(frame.player_clip(), None);
+        frame.player_held = None;
+        assert!(frame.player_clip().is_some());
+        // Any class past the third takes the last row.
+        frame.weapons.get_mut(&held).expect("held").class = 8;
+        (frame.player_held, frame.player_crouching) = (Some(held), true);
+        assert_eq!(sections(&frame), Some([4, 9, 9]));
     }
 
     #[test]

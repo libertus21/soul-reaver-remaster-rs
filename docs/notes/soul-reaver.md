@@ -193,7 +193,6 @@ frames where the bolt stopped, with a ring across its way.
 - While he aims, the original also hums, shakes the pad more and more, and tells the
   things around him; not done. In the water a bolt of fire passes through things there;
   not done.
-- He keeps the idle clips of his bare hands.
 - The pieces take the pose of the body as it was drawn; without `OBJECT/` they take
   the rest pose.
 - By itself it makes no sound; its blows and the bolt that he gathers do ([sounds](sounds.md) §5). Its light does not shine on the room in the original either: only a torch and

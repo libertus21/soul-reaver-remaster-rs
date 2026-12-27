@@ -33,8 +33,8 @@ It begins from standing, walking, running and sneaking, and after a blow.
   the rest of the way to the enemy. While the same clip goes on, his way follows the
   stick by `0x40` in a frame. A new clip starts right in the way of the stick.
 - With a weapon his chest plays another clip than his legs: the row at `+0x2A0` of
-  the table at `block +0x18`, by class. They are 127, 126, 98 and, with the Soul
-  Reaver, 137.
+  the table at `block +0x18`, by class (`raziel-animation.md` §3a). They are 127, 126, 98
+  and, with the Soul Reaver, 137.
 - He makes no sound for the monsters.
 
 ## 3. The jump button
