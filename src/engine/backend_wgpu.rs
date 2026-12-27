@@ -47,6 +47,8 @@ pub(crate) struct MergedMesh {
     pub(crate) beams: Vec<(Option<ScreenPart>, u32, u32)>,
     /// The same for the shadows on the floor.
     pub(crate) shadows: Vec<(Option<ScreenPart>, u32, u32)>,
+    /// The same for the openings to other rooms.
+    pub(crate) openings: Vec<(Option<ScreenPart>, u32, u32)>,
     /// The marks on skins that the vertices name.
     pub(crate) marks: Vec<Mark>,
 }
@@ -143,6 +145,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
     let sprites = merge_sprites(scene, &mut vertices, &mut indices);
     let beams = merge_beams(scene, &mut vertices, &mut indices);
     let shadows = merge_shadows(scene, &mut vertices, &mut indices);
+    let openings = merge_openings(scene, &mut vertices, &mut indices);
     MergedMesh {
         vertices,
         indices,
@@ -151,6 +154,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
         sprites,
         beams,
         shadows,
+        openings,
         marks,
     }
 }
@@ -200,6 +204,18 @@ fn merge_shadows(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indic
     scene.shadows.iter().map(add).collect()
 }
 
+/// Add the openings to other rooms, the nearest first.
+fn merge_openings(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indices: &mut Vec<u32>) -> Vec<(Option<ScreenPart>, u32, u32)> {
+    let add = |air: &crate::engine::next_rooms::RoomAir| {
+        let (base, start) = (vertices.len() as u32, indices.len() as u32);
+        let corners = air.opening.iter().flatten();
+        vertices.extend(corners.map(|at| render::TVertex { pos: scene.transform.apply(at.map(|side| side as f32)), ..render::TVertex::default() }));
+        indices.extend(base..vertices.len() as u32);
+        (Some(air.part), start, vertices.len() as u32 - base)
+    };
+    scene.airs.iter().filter(|air| !air.opening.is_empty()).map(add).collect()
+}
+
 /// Add the particles as squares that face the camera, or lie flat.
 fn merge_sprites(
     scene: &RenderScene,
@@ -233,6 +249,22 @@ fn merge_sprites(
         }
     }
     ranges
+}
+
+/// What the shaders read of the picture and of one air.
+fn uniform_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> (wgpu::Buffer, wgpu::BindGroup) {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("engine mvp"),
+        size: UNIFORM_BYTES,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("engine uniform"),
+        layout,
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+    });
+    (buffer, group)
 }
 
 /// The particles: the texture times the colour, less in the fog, added to the
@@ -338,6 +370,14 @@ const BEAM_PAINT: &str = r#"
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb * (1.0 + in.uv.y) * mix(1.0, clear_of_fog(in.depth), in.uv.x), 0.0);
+}
+"#;
+
+/// What paints an opening: the colour behind the room that shows in it.
+const FILL_PAINT: &str = r#"
+@fragment
+fn fs(in: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(u.fog_color.rgb, 0.0);
 }
 "#;
 
@@ -558,7 +598,10 @@ pub struct WgpuBackend {
     turned: Option<u32>,
     turning: Option<Turning>,
     /// For what no warp gate cuts, the room it stands in and the one behind.
-    uniforms: [(wgpu::Buffer, wgpu::BindGroup); 3],
+    /// Three for each air: a room whole, and the two sides of a warp gate.
+    uniforms: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    uniform_layout: wgpu::BindGroupLayout,
+    fill_pipeline: wgpu::RenderPipeline,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     depth_view: wgpu::TextureView,
@@ -590,20 +633,6 @@ impl WgpuBackend {
 
         let uniform_layout =
             render::textured_uniform_layout(&device, "engine uniform layout");
-        let uniforms = [(); 3].map(|()| {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("engine mvp"),
-                size: UNIFORM_BYTES,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("engine uniform"),
-                layout: &uniform_layout,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
-            });
-            (buffer, group)
-        });
 
         let texture_layout = render::textured_texture_layout(&device, "engine texture layout");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -626,6 +655,7 @@ impl WgpuBackend {
             let (light, cover) = mixing(paint);
             faces(Faces::Mixed { light, cover }, "engine mixed faces")
         });
+        let fill_pipeline = sprite_pipeline(&device, shown, &layouts[..1], FILL_PAINT, wgpu::BlendFactor::Zero);
         let shadow_pipeline = sprite_pipeline(&device, shown, &layouts[..1], SHADOW_PAINT, wgpu::BlendFactor::OneMinusSrcAlpha);
         let beam_pipeline = sprite_pipeline(&device, shown, &layouts[..1], BEAM_PAINT, wgpu::BlendFactor::One);
         let sprite_pipeline = sprite_pipeline(&device, shown, &layouts, SPRITE_PAINT, wgpu::BlendFactor::One);
@@ -670,7 +700,9 @@ impl WgpuBackend {
             black_over: false,
             turned: None,
             turning: None,
-            uniforms,
+            uniforms: Vec::new(),
+            uniform_layout,
+            fill_pipeline,
             texture_layout,
             sampler,
             depth_view,
@@ -861,22 +893,22 @@ impl WgpuBackend {
         let format = shown_format(&self.config);
         let mut uniform = [0u8; UNIFORM_BYTES as usize];
         uniform[..64].copy_from_slice(&render::mat_bytes(&scene.camera.mvp));
-        let [r, g, b] = scene
-            .background
-            .map(|byte| linear_channel(byte, format) as f32);
-        for (slot, value) in [r, g, b, 1.0].iter().enumerate() {
-            uniform[64 + slot * 4..][..4].copy_from_slice(&value.to_le_bytes());
-        }
-        for (slot, value) in scene.fog_params().iter().enumerate() {
-            uniform[80 + slot * 4..][..4].copy_from_slice(&value.to_le_bytes());
-        }
         for (slot, mark) in merged.marks.iter().enumerate() {
             let ([x, y, z], [r, g, b]) = (mark.at, mark.colour);
             for (part, value) in [x, y, z, mark.reach, r, g, b, mark.strength].iter().enumerate() {
                 uniform[render::MARKS_AT + slot * 32 + part * 4..][..4].copy_from_slice(&value.to_le_bytes());
             }
         }
-        for ((buffer, _), side) in self.uniforms.iter().zip([0.0f32, 1.0, -1.0]) {
+        let airs: Vec<_> = std::iter::once((scene.background, scene.fog)).chain(scene.airs.iter().map(|air| (air.back, air.fog))).collect();
+        while self.uniforms.len() < 3 * airs.len() {
+            self.uniforms.push(uniform_group(&self.device, &self.uniform_layout));
+        }
+        let all = airs.iter().flat_map(|air| [0.0f32, 1.0, -1.0].map(|side| (air, side)));
+        for ((buffer, _), ((back, fog), side)) in self.uniforms.iter().zip(all) {
+            let [r, g, b] = back.map(|byte| linear_channel(byte, format) as f32);
+            for (slot, value) in [r, g, b, 1.0].into_iter().chain(scene.fog_params(*fog)).enumerate() {
+                uniform[64 + slot * 4..][..4].copy_from_slice(&value.to_le_bytes());
+            }
             if let Some(gate) = &scene.gate {
                 let [x, y, z] = gate.sides[0];
                 let rest = gate.sides[1..].iter().map(|side| [side[0], side[1], side[2], 0.0]);
@@ -893,6 +925,8 @@ impl WgpuBackend {
             (Some(gate), Some(part)) if gate.part == *part => 2,
             _ => 0,
         };
+        // What shows in a part of the screen is in the air of the room there.
+        let air = |part: &Option<ScreenPart>| 3 * part.and_then(|part| scene.airs.iter().position(|air| air.part == part)).map_or(0, |air| air + 1);
         let vertex_bytes: &[u8] = bytemuck::cast_slice(&merged.vertices);
         upload_buffer(
             &self.device,
@@ -965,8 +999,16 @@ impl WgpuBackend {
             }
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for (part, start, count) in &merged.openings {
+                pass.set_bind_group(0, &self.uniforms[air(part)].1, &[]);
+                let [x, y, width, height] =
+                    scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
+                pass.set_scissor_rect(x, y, width, height);
+                pass.set_pipeline(&self.fill_pipeline);
+                pass.draw_indexed(*start..*start + *count, 0, 0..1);
+            }
             for (part, material, start, count) in &merged.ranges {
-                pass.set_bind_group(0, &self.uniforms[cut(part)].1, &[]);
+                pass.set_bind_group(0, &self.uniforms[air(part) + cut(part)].1, &[]);
                 let (paint, holes) = painted(scene, *material);
                 if paint != Paint::Solid {
                     continue;
@@ -1005,7 +1047,7 @@ impl WgpuBackend {
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             // They lie on the solid floor, under all that is seen through.
             for (part, start, count) in &merged.shadows {
-                pass.set_bind_group(0, &self.uniforms[0].1, &[]);
+                pass.set_bind_group(0, &self.uniforms[air(part)].1, &[]);
                 let [x, y, width, height] =
                     scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
                 pass.set_scissor_rect(x, y, width, height);
@@ -1015,7 +1057,7 @@ impl WgpuBackend {
             let faint = merged.faint.iter().map(|range| (&self.faint_pipeline, range));
             let mixed = mixed.into_iter().map(|(paint, range)| (&self.mixed_pipelines[paint as usize - 1], range));
             for (pipeline, (part, material, start, count)) in faint.chain(mixed) {
-                pass.set_bind_group(0, &self.uniforms[cut(part)].1, &[]);
+                pass.set_bind_group(0, &self.uniforms[air(part) + cut(part)].1, &[]);
                 let [x, y, width, height] =
                     scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
                 pass.set_scissor_rect(x, y, width, height);
@@ -1023,8 +1065,8 @@ impl WgpuBackend {
                 pass.set_bind_group(1, self.material(scene, *material), &[]);
                 pass.draw_indexed(*start..*start + *count, 0, 0..1);
             }
-            pass.set_bind_group(0, &self.uniforms[0].1, &[]);
             for (part, page, start, count) in &merged.sprites {
+                pass.set_bind_group(0, &self.uniforms[air(part)].1, &[]);
                 let [x, y, width, height] =
                     scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
                 pass.set_scissor_rect(x, y, width, height);
@@ -1033,6 +1075,7 @@ impl WgpuBackend {
                 pass.draw_indexed(*start..*start + *count, 0, 0..1);
             }
             for (part, start, count) in &merged.beams {
+                pass.set_bind_group(0, &self.uniforms[air(part)].1, &[]);
                 let [x, y, width, height] =
                     scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
                 pass.set_scissor_rect(x, y, width, height);
@@ -1186,6 +1229,7 @@ mod tests {
             shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
+            airs: Vec::new(),
         }
     }
 

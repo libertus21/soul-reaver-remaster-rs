@@ -66,5 +66,4 @@ window prints the orders in its `realm` line.
   it is 0 here.
 - Two effects of objects (types 10 and 11) also set snow and rain. No object starts with
   them, and clips that ask for them were not looked for.
-- The fog of a unit seen through a doorway is the one of the player's unit, as before.
 - Not compared with a capture of the original.

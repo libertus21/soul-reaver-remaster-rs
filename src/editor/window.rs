@@ -102,6 +102,7 @@ impl App {
             shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
+            airs: Vec::new(),
         };
         let scene = match &mut self.editor.open {
             None => &empty,

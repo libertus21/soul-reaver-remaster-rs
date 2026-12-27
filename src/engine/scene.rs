@@ -332,6 +332,8 @@ pub struct RenderScene {
     pub flash: [f32; 3],
     /// The warp gate that shows another room.
     pub gate: Option<crate::engine::next_rooms::GateCut>,
+    /// The air of the rooms seen through doorways.
+    pub airs: Vec<crate::engine::next_rooms::RoomAir>,
 }
 
 impl RenderScene {
@@ -368,8 +370,8 @@ impl RenderScene {
     /// Uniform fog values: `near` and `far` in render units, an enable flag and
     /// one unused slot. The flag is `0.0` when there is no fog, so the shader
     /// keeps the factor at `1.0` regardless of depth.
-    pub fn fog_params(&self) -> [f32; 4] {
-        match self.fog {
+    pub fn fog_params(&self, fog: Option<Fog>) -> [f32; 4] {
+        match fog {
             Some(fog) => [
                 fog.near * self.transform.scale,
                 fog.far * self.transform.scale,
@@ -1055,6 +1057,7 @@ impl SceneAssets {
             shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
+            airs: Vec::new(),
         }
     }
 
