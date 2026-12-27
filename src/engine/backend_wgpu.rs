@@ -323,6 +323,12 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// How a material goes into the picture, and whether it has holes.
+fn painted(scene: &RenderScene, material: u16) -> (Paint, bool) {
+    let entry = scene.material_pages.get(usize::from(material) - 1).copied().flatten().unwrap_or(0);
+    (Paint::of(entry), entry & HOLES != 0)
+}
+
 /// Where a corner of a room's face is on its page. The corners that are farthest
 /// right and lowest are stored two texels before the edge of the picture.
 fn to_the_edge(uvs: &[[u8; 2]], index: usize) -> [f32; 2] {
@@ -332,12 +338,6 @@ fn to_the_edge(uvs: &[[u8; 2]], index: usize) -> [f32; 2] {
         let (side, last) = (face[index - first][axis], face.iter().map(|corner| corner[axis]).max());
         f32::from(side) + if Some(side) == last { 2.0 } else { 0.0 }
     })
-}
-
-/// How a material goes into the picture, and whether it has holes.
-fn painted(scene: &RenderScene, material: u16) -> (Paint, bool) {
-    let entry = scene.material_pages.get(usize::from(material) - 1).copied().flatten().unwrap_or(0);
-    (Paint::of(entry), entry & HOLES != 0)
 }
 
 /// The faces that mix with what is behind them, in the order to draw them.
