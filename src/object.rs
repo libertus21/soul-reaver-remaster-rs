@@ -412,6 +412,15 @@ pub fn header_flags(bytes: &[u8]) -> u32 {
     object_view(bytes).and_then(|(data, _)| read_u32(data, 0)).unwrap_or(0)
 }
 
+/// How far the first model of an object reaches from its place.
+fn model_radius(bytes: &[u8]) -> Option<i16> {
+    let (data, _) = object_view(bytes)?;
+    let model = read_u32(data, read_u32(data, 0x0C)? as usize)? as usize;
+    Some(i16::from_le_bytes(data.get(model + 0x24..model + 0x26)?.try_into().ok()?))
+}
+
+/// The class flag of an object that is kept on the floor.
+const ON_FLOOR: u32 = 0x200;
 /// The class flags of an object that is not drawn until a script shows it, and
 /// of one whose clips are only for others.
 pub const UNDRAWN: u32 = 0x80;
@@ -764,6 +773,16 @@ impl ModelResolver {
             corners: model.vertices.iter().map(|(at, _)| at.map(i32::from)).collect(),
             rest: rest_positions(model).into_iter().map(|at| at.map(|side| side as f32)).collect(),
         })
+    }
+
+    /// How big the model of `name` says it is, whether its place is on the floor,
+    /// and the bone of each of its faces: the first of those of its corners.
+    pub fn seams(&mut self, name: &str) -> Option<crate::engine::shatter::Seams> {
+        let bytes = self.read_bytes(name)?;
+        let model = self.model(name)?;
+        let bone_of = |corner: u16| model.bones.iter().position(|bone| bone.last_vertex != u16::MAX && (bone.first_vertex..=bone.last_vertex).contains(&corner));
+        let faces = model.polygons.iter().map(|(corners, ..)| corners.iter().filter_map(|&corner| bone_of(corner)).min().unwrap_or_default());
+        Some(crate::engine::shatter::Seams { bones: Vec::new(), faces: faces.collect(), radius: model_radius(&bytes).unwrap_or_default().into(), stands: header_flags(&bytes) & ON_FLOOR != 0 })
     }
 
     /// Bone count of `name`'s archived model, or `None` when it does not resolve.

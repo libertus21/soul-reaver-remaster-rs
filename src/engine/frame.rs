@@ -2933,6 +2933,13 @@ impl FrameState {
                     }
                 }
             }
+            CastOrder::Effect(number) if self.touches.get(&id).is_some_and(|touch| touch.breaks.contains(&number)) => {
+                // Its pieces fly, but only the script takes it away.
+                let splinters = self.touches.get(&id).and_then(|touch| touch.splinters).unwrap_or(Splinters::PLAIN);
+                if let Ok(object) = self.live.get(id) {
+                    self.wrecks.push(Wreck { id, object: object.clone(), splinters, age: 0 });
+                }
+            }
             CastOrder::Effect(number) => {
                 if self.effect_orders.len() < MAX_SOUND_ORDERS {
                     self.effect_orders.push((id, number));
@@ -8503,6 +8510,20 @@ pub(crate) mod tests {
         assert_eq!((frame.wrecks().len(), frame.wrecks()[0].splinters), (1, super::Splinters::PLAIN));
         tick(&mut frame, 1);
         assert!(frame.live.get(bell).is_err() && frame.cast.who(5).is_none());
+    }
+
+    #[test]
+    fn an_effect_breaks_a_gate_that_stays_until_a_script_hides_it() {
+        use crate::engine::cast::{CastOrder, Manner};
+        let mut frame = with_block_on(0, &[(0, -5000, 5000, -5000, 5000)]).0;
+        let gate = frame.live.spawn(frame.live.get(frame.player.expect("player")).expect("live").clone());
+        frame.cast.enter(5, gate, 0, Manner::default());
+        frame.touches.insert(gate, super::Touch { breaks: vec![1], ..Default::default() });
+        frame.direct(5, CastOrder::Effect(0));
+        assert_eq!((frame.wrecks().len(), frame.take_effect_orders()), (0, vec![(gate, 0)]));
+        frame.direct(5, CastOrder::Effect(1));
+        assert_eq!((frame.wrecks().len(), frame.take_effect_orders()), (1, vec![]));
+        assert!(frame.live.get(gate).is_ok_and(|object| object.visible));
     }
 
     #[test]
