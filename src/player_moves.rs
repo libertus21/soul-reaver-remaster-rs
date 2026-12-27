@@ -265,6 +265,9 @@ impl Gait {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SwimTuning {
     pub fall_damping: i64,
+    /// The water rocks him: how much of a circle in a frame, and how far.
+    pub water_frequency: i64,
+    pub water_amplitude: i64,
     pub under_deceleration: i64,
     pub under_kick_velocity: i64,
     pub under_kick_accel: i64,
@@ -314,6 +317,8 @@ fn swims(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Swims> {
     };
     let tuning = SwimTuning {
         fall_damping: word(0)?,
+        water_frequency: word(1)?,
+        water_amplitude: word(2)?,
         under_deceleration: word(3)?,
         under_kick_velocity: word(4)?,
         under_kick_accel: word(5)?,

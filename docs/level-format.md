@@ -109,7 +109,7 @@ Header fields are dwords, often called "slots" (slot `k` is byte `4k`).
 | `0x40` | | spectral back colour `r, g, b, pad` | CONFIRMED |
 | `0x44` | | material fog `u16 far, u16 near` | CONFIRMED |
 | `0x48` | | spectral fog `u16 far, u16 near` | CONFIRMED |
-| `0x4C` | | water fog `far, near` (not used by this engine) | CONFIRMED |
+| `0x4C` | | water fog `far, near`, which the original never reads | CONFIRMED |
 | `0x78` | `0x1E` | placed-object count (equals the room's count) | CONFIRMED |
 | `0x7C` | `0x1F` | pointer to the placed objects, the same as the room's (364 of 364 units that have any) | CONFIRMED |
 | `0x98` | `0x26` | pointer to the unit's own NUL-terminated name | CONFIRMED |

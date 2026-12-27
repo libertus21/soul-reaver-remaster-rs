@@ -17,7 +17,7 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 68%** `██████░░░░` · **1:1 with the original: 50%** `█████░░░░░`
+**Playable: 69%** `██████░░░░` · **1:1 with the original: 51%** `█████░░░░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
@@ -31,10 +31,10 @@ Soul Reaver 1:
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
-| [Effects and light](docs/state.md#effects-and-light) | `███████░░░` | 79% | 75% | 9 · 1 · 2 |
+| [Effects and light](docs/state.md#effects-and-light) | `████████░░` | 86% | 81% | 9 · 1 · 1 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 106 lines** | | **68%** | **50%** | 54 · 37 · 15 |
+| **All 105 lines** | | **69%** | **51%** | 54 · 37 · 14 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
@@ -78,7 +78,7 @@ The most important things, from the most to the least urgent:
 3. Blocks that lock in their place, and some orders of the scripts.
 4. The patrol of monsters that have not seen Raziel (ours is invented), and vampires that
    swim after him.
-5. Some effects, such as the colour of the picture under water.
+5. A few kinds of particles, and some colours of the moving parts of the levels.
 6. Some sounds that the code plays, and the reverb of the sound effects.
 7. The map, the photo mode, and the films.
 
