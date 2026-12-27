@@ -2281,8 +2281,9 @@ impl FrameState {
         let charred = monster.is_some_and(MonsterBrain::charred);
         let stone = monster.map_or(0, MonsterBrain::stone);
         let dissolving = monster.and_then(MonsterBrain::dissolving);
+        let sieve = monster.and_then(MonsterBrain::sieve);
         let faint = self.haze(id);
-        Shine { charred, stone, faint, dissolving, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
+        Shine { charred, stone, faint, dissolving, sieve, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
     /// Take the player out of a script's hands.
@@ -3107,7 +3108,7 @@ impl FrameState {
             let body = spheres.flatten().unwrap_or_default();
             let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
             if let Some([bars, _]) = bars {
-                lair::feels_bars(brain, gates.iter().chain([bars]), object.position, act.step, body);
+                lair::feels_bars(brain, &gates, bars, object.position, act.step, body);
             }
             if act.step != [0; 2] {
                 let ghost = brain.is_ghost() == Some(true);

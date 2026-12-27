@@ -4,6 +4,7 @@
 
 use super::FrameState;
 use crate::engine::collision::{Body, CollisionMesh};
+use crate::engine::dissolve::Sieve;
 use crate::engine::live::LiveId;
 use crate::engine::kain::WEAPON;
 use crate::engine::melchiah::GATE;
@@ -58,17 +59,34 @@ impl FrameState {
     }
 }
 
-/// Tell him whether he is among bars, or runs into them.
-pub(super) fn feels_bars<'a>(brain: &mut MonsterBrain, mut bars: impl Iterator<Item = &'a CollisionMesh>, at: [i32; 3], step: [i32; 2], body: Body) {
+/// Tell him whether he is among bars or in a gate, or runs into them.
+pub(super) fn feels_bars(brain: &mut MonsterBrain, gates: &[CollisionMesh], bars: &CollisionMesh, at: [i32; 3], step: [i32; 2], body: Body) {
     let ghost = brain.is_ghost() == Some(true);
     let step = if ghost && step == [0; 2] { [1, 0] } else { step };
     let to = [at[0] + step[0], at[1] + step[1], at[2]];
-    let touches = to != at && bars.any(|bars| stops(bars, at, to, body));
+    let gate = to != at && blocked(gates, at, to, body);
+    let touches = gate || to != at && stops(bars, at, to, body);
     if ghost {
         brain.among_bars(touches);
     } else if touches {
-        brain.meets_bars();
+        brain.meets_bars(at, if gate { None } else { ahead(bars, at, step, body) });
     }
+}
+
+/// The face that he runs into: the first one ahead of his middle, or else the least
+/// aside.
+fn ahead(walls: &CollisionMesh, at: [i32; 3], step: [i32; 2], body: Body) -> Option<Sieve> {
+    let from = [at[0], at[1], at[2] + (body.from + body.to) / 2];
+    let [x, y] = step.map(f64::from);
+    let part = f64::from(2 * body.radius) / x.hypot(y).max(1.0) + 1.0;
+    let turns = (0..=8).flat_map(|turn| [turn, -turn]).map(|turn| f64::from(turn) * std::f64::consts::PI / 16.0);
+    turns.into_iter().find_map(|turn| {
+        let (sin, cos) = turn.sin_cos();
+        let way = [(x * cos - y * sin) * part, (x * sin + y * cos) * part, 0.0];
+        let to = [0, 1, 2].map(|axis| from[axis] + way[axis].round() as i32);
+        let (along, normal) = walls.line_face(from, to)?;
+        Sieve::facing(normal, [0, 1, 2].map(|axis| from[axis] + (way[axis] * along).round() as i32))
+    })
 }
 
 /// Whether one of the gates is in the way.
