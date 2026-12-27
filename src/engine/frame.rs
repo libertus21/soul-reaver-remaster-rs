@@ -365,7 +365,8 @@ const SLIDE_BLEND: u8 = 6;
 /// The part of 4096 by which the normal of a floor points up, at least, for him
 /// to stand on it: 45 degrees.
 const USUAL_FOOTING: i16 = 0xB50;
-/// How far under the lowest floor of a unit a fall has left it.
+/// How far under the lowest point of a unit a fall has left it. A chasm may go on
+/// far under the last floor: scripts wait for him there, or a doorway.
 const LOST_BELOW: i32 = 2000;
 
 /// How far objects show in a unit that does not say how far its fog is.
@@ -872,7 +873,7 @@ pub struct FrameState {
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
     /// The walls there that are near him, in the coordinates of his unit.
     walls_beyond: CollisionMesh,
-    /// What of the units around could be between him and his camera.
+    /// What of the units around could be between him and his camera, or make him slide.
     sight_beyond: CollisionMesh,
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
@@ -4134,7 +4135,7 @@ impl FrameState {
         let ahead = [at[0] + travel[0], at[1] + travel[1], at[UP]];
         let [x, y, _] = if ahead == at || self.world.collision.line_clear(at, ahead) { ahead } else { at };
         let through = [x, y, at[UP] + travel[UP]];
-        let (to, stands) = self.world.collision.slid_off(at, through).unwrap_or((through, false));
+        let (to, stands) = self.world.collision.slid_off(at, through, false).unwrap_or((through, false));
         let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).filter(|&floor| floor >= to[UP]);
         object.position = to;
         match floor.or(stands.then_some(to[UP])) {
@@ -6145,7 +6146,9 @@ impl FrameState {
         // What is too steep to stand on carries him down beside it.
         let through = [position[0], position[1], step.vertical];
         let falls = !step.grounded && step.vertical < stood[UP] && !self.world.is_shaft();
-        if let Some((at, stands)) = falls.then(|| self.world.collision.slid_off(stood, through)).flatten() {
+        // At a doorway it may be a face of the next unit.
+        let slid = || self.world.collision.slid_off(stood, through, false).or_else(|| self.sight_beyond.slid_off(stood, through, true));
+        if let Some((at, stands)) = falls.then(slid).flatten() {
             (step.vertical, step.grounded) = (at[UP], stands);
             step.velocity = if stands { 0 } else { step.velocity };
             if let Ok(object) = self.live.get_mut(player) {
@@ -6200,10 +6203,10 @@ impl FrameState {
         }
     }
 
-    /// What of the units around his camera keeps off.
+    /// What of the units around his camera keeps off, and he slides down.
     pub fn tell_sight_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
         self.sight_beyond = CollisionMesh::default();
-        if let Some(at) = self.player_position().filter(|_| self.follows.is_some()) {
+        if let Some(at) = self.player_position() {
             around.iter().for_each(|(mesh, shift)| self.sight_beyond.take_sight(mesh, *shift, at, SIGHT_REACH));
         }
     }
@@ -6442,7 +6445,7 @@ impl FrameState {
             }
             return;
         }
-        let lost = self.world.collision.lowest().is_some_and(|floor| object.position[UP] < floor - LOST_BELOW);
+        let lost = self.world.collision.bounds().is_some_and(|bounds| object.position[UP] < bounds.min[UP] - LOST_BELOW);
         if let Some(stood) = self.player_stood.filter(|_| lost && !self.world.is_shaft()) {
             object.position = stood;
             (self.player_vertical_velocity, self.player_jump, self.player_air_clip) = (0, None, None);
@@ -7371,6 +7374,27 @@ pub(crate) mod tests {
         assert_eq!(frame.player_rescues(), 1);
         let at = frame.player_position().expect("a player");
         assert!((200..=300).contains(&at[0]) && at[2] == 0, "{at:?}");
+    }
+
+    #[test]
+    fn a_fall_down_a_chasm_goes_on_to_its_bottom() {
+        let mut world = world_with_raziel();
+        // A floor, and a wall that goes far down under its edge.
+        let vertices = [[-300, -300, 0], [300, -300, 0], [300, 300, 0], [-300, 300, 0], [4000, -300, -9000], [4000, 300, -9000], [4000, 0, 0]];
+        world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 5, 6]]);
+        let mut frame = FrameState::new(world);
+        frame.place_player([0, 0, 0]);
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        let mut deepest = 0;
+        for index in 0..400 {
+            tick(&mut frame, index);
+            if frame.player_rescues() > 0 {
+                break;
+            }
+            deepest = frame.player_position().expect("a player")[2].min(deepest);
+        }
+        assert_eq!(frame.player_rescues(), 1);
+        assert!(deepest < -10_000, "{deepest}");
     }
 
     #[test]

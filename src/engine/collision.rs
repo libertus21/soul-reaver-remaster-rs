@@ -521,11 +521,6 @@ impl CollisionMesh {
     /// This is a diagnostic split. Ground detection uses every near-horizontal
     /// surface, because the winding sign is the only normal-direction source and
     /// a plane supports a body from either side.
-    /// The height of the lowest point that can hold a body.
-    pub fn lowest(&self) -> Option<i32> {
-        self.surfaces.iter().flat_map(|floor| floor.vertices).map(|point| point[UP]).min()
-    }
-
     pub fn floor_count(&self) -> usize {
         self.up_facing
     }
@@ -664,13 +659,18 @@ impl CollisionMesh {
     /// Where feet that go through the air from `from` to `to` end when a face
     /// too steep to stand on is in between: they slide along it, or stand (`true`)
     /// on the floor at its foot or in the corner that holds them. `None` when no
-    /// such face is there.
-    pub fn slid_off(&self, from: [i32; 3], to: [i32; 3]) -> Option<([i32; 3], bool)> {
+    /// such face is there. With `fronts`, one that he comes to from behind is not.
+    pub fn slid_off(&self, from: [i32; 3], to: [i32; 3], fronts: bool) -> Option<([i32; 3], bool)> {
         let mut start = from;
         start[UP] = start[UP].saturating_add(MAX_STEP_UP_UNITS);
         let mut end = to;
         for turn in 0..MAX_SLIDE_ITERATIONS {
-            let Some((part, normal)) = self.line_face(start, end) else {
+            let met = if fronts {
+                self.line_meets(start, end, false).map(|(part, [a, b, c], _)| (part, face_normal(a, b, c)))
+            } else {
+                self.line_face(start, end)
+            };
+            let Some((part, normal)) = met else {
                 return (turn > 0).then_some((end, false));
             };
             let met = [0, 1, 2].map(|axis| f64::from(start[axis]) + part * f64::from(end[axis] - start[axis]));
@@ -1996,13 +1996,17 @@ mod tests {
         let vertices = [[0, -500, 0], [100, -500, 300], [100, 500, 300], [0, 500, 0], [-500, -500, 0], [-500, 500, 0]];
         let mesh = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 0, 3], [4, 3, 5]]);
         assert_eq!((mesh.wall_count(), mesh.floor_count()), (2, 2));
-        assert_eq!(mesh.slid_off([50, 0, 400], [50, 0, 200]), None, "still over it");
-        let (at, stands) = mesh.slid_off([50, 10, 160], [50, 10, 90]).expect("it is in the way");
+        assert_eq!(mesh.slid_off([50, 0, 400], [50, 0, 200], false), None, "still over it");
+        let (at, stands) = mesh.slid_off([50, 10, 160], [50, 10, 90], false).expect("it is in the way");
         assert!((28..=30).contains(&at[0]) && at[1..] == [10, 90] && !stands, "{at:?}");
-        let (at, stands) = mesh.slid_off(at, [at[0], 10, -60]).expect("the floor is at its foot");
+        let (at, stands) = mesh.slid_off(at, [at[0], 10, -60], false).expect("the floor is at its foot");
         assert!((-20..=0).contains(&at[0]) && at[2] == 0 && stands, "{at:?}");
+        // Of the next unit only its front counts.
+        let back = CollisionMesh::from_room_triangles(&vertices, &[[4, 3, 0], [4, 5, 3]]);
+        let ways = [&mesh, &back].map(|mesh| mesh.slid_off([50, 10, 160], [50, 10, 90], true).is_some());
+        assert!(ways[0] != ways[1], "{ways:?}");
         // Pushed into it from beside, he does not go through either.
-        let (at, _) = mesh.slid_off([28, 0, 90], [60, 0, 60]).expect("it is in the way");
+        let (at, _) = mesh.slid_off([28, 0, 90], [60, 0, 60], false).expect("it is in the way");
         assert!((18..=20).contains(&at[0]), "{at:?}");
     }
 

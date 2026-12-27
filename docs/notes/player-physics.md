@@ -406,12 +406,20 @@ what is behind them, so he walks up kerbs and steps. Ceilings stop him at 515.
 `engine::collision::Body` reads this from the model; monsters use their own.
 
 **Falls out of a level.** Nothing lies under the floors of a unit. When he is
-2000 units under the lowest one, the engine puts him back where he last stood.
-This is ours: what the original does is UNKNOWN. A headless run prints
-`raziel fell out=N`.
+2000 units under the lowest point of its walls and floors, the engine puts him
+back where he last stood. This is ours: what the original does is UNKNOWN. A
+headless run prints `raziel fell out=N`.
+
+It has to be the lowest point and not the lowest floor. In `cathy15` a scene
+lets go of him far under the last floor, to fall on through the doorway at the
+bottom of the shaft to `cathy8`. In `cliff1` a script kills him under its last
+marker, deep in the chasm.
+
+Where two units meet, a wall that leans may go on in the next one. Its faces make
+him slide too, when he comes to them from the front (`stone2` to `stone1`).
 
 `tools/py/roam_levels.py` walks him at random through every level to find such
-places. With seed 1 and 900 ticks these are left, and none is reached so in the game:
+places. With seeds 1 and 2 and 900 ticks these are left, and none is reached so in the game:
 
 | Level | Why he falls |
 |---|---|
