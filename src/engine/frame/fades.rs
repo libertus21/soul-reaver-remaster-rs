@@ -11,6 +11,9 @@ impl FrameState {
     /// How transparent an object is now, 4096 for all.
     pub fn haze(&self, id: LiveId) -> u16 {
         let id = self.carrier(id);
+        if Some(id) == self.surface_of_gate() {
+            return self.gate_surface().unwrap_or(fading::ALL as u16);
+        }
         let haze = if let Some(soul) = self.souls.get(&id) {
             soul.haze(&self.realm)
         } else if let Some(brain) = self.monsters.get(&id) {

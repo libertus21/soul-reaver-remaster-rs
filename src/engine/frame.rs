@@ -1001,6 +1001,8 @@ pub struct FrameState {
     gate: Option<gate::Gate>,
     /// A script has switched on the warp gate of this unit.
     gate_awake: bool,
+    /// Somebody has seen this unit through a gate.
+    gate_seen: bool,
     guest_damage: i64,
     guest_holds: u64,
     guest_drains: i64,
@@ -1198,6 +1200,7 @@ impl FrameState {
             player_deeds: 0,
             gate: None,
             gate_awake: false,
+            gate_seen: false,
             guest_damage: 0,
             guest_holds: 0,
             guest_drains: 0,
@@ -1466,6 +1469,7 @@ impl FrameState {
         std::mem::swap(&mut self.world, &mut next.world);
         self.through_gate(next);
         std::mem::swap(&mut self.gate_awake, &mut next.gate_awake);
+        std::mem::swap(&mut self.gate_seen, &mut next.gate_seen);
         std::mem::swap(&mut self.live, &mut next.live);
         std::mem::swap(&mut self.tracker, &mut next.tracker);
         std::mem::swap(&mut self.events, &mut next.events);
@@ -2765,7 +2769,7 @@ impl FrameState {
             || self.player_lift.is_some()
             || self.player_hold.is_some()
             || self.player_shove.is_some()
-            || self.gate.is_some();
+            || self.gate().is_some();
         let Some(down) = self.downhill().filter(|_| !busy) else { return false };
         if last.is_none() && self.stands_after(down) {
             return false;
@@ -2833,7 +2837,7 @@ impl FrameState {
         if self.player_swing.is_some() {
             doing |= PlayerView::STRIKES;
         }
-        if self.gate.is_some() {
+        if self.gate().is_some() {
             doing |= PlayerView::WARPS;
         }
         let mut done = self.player_deeds;
@@ -4871,6 +4875,7 @@ impl FrameState {
         if self.guest_view.is_none() && self.tick_index % 2 == 0 {
             self.abroad.stage.air.tick(self.realm.settled());
         }
+        self.tick_gate_surface();
         // The scripts begin when everything they name is there.
         if self.spawn_queue.is_empty()
             && let Some(mut events) = self.event_runtime.take()
@@ -4882,7 +4887,7 @@ impl FrameState {
             self.gate_awake = events.gate_awake();
             self.hint = events.hint();
             self.script_place = events.to_use();
-            self.set_terrain(events.terrain());
+            self.set_terrain(&self.with_gate(events.terrain()));
             self.raise_water(events.water_rise());
             self.world.morph.moments = events.moments();
             self.world.level.water = events.take_water().or(self.world.level.water);
@@ -5361,7 +5366,7 @@ impl FrameState {
             self.leave_gate();
             return None;
         }
-        if self.gate.is_some() {
+        if self.gate().is_some() {
             return self.tick_gate(player);
         }
         // Holding a block comes first, as in the original.
@@ -5679,12 +5684,14 @@ impl FrameState {
         let view = self.view;
         let veiled = self.veiled();
         let visitors: std::collections::BTreeSet<LiveId> = self.cast.visitors().map(|(id, _)| id).collect();
+        let surface = self.surface_of_gate().filter(|_| self.gate_surface().is_some());
         for id in self.live.order().to_vec() {
             let Ok(position) = self.live.get(id).map(|object| object.position) else {
                 continue;
             };
             let by = self.carrier(id);
             let hidden = self.interaction.hides(by) || self.cast.undrawn(by) || by != id && self.cast.away(by) || self.elsewhere(by) || veiled.contains(&Some(id));
+            let hidden = hidden && surface != Some(id);
             let radius = if visitors.contains(&id) { self.visitor_sight.max(view.radius) } else { view.radius };
             let visible = within_radius(view.eye, position, radius) && !hidden;
             if let Ok(object) = self.live.get_mut(id) {
@@ -8311,13 +8318,14 @@ pub(crate) mod tests {
     }
 
     /// Raziel at the gate of `under3`, looking through it.
-    fn at_gate() -> FrameState {
+    fn at_gate(awake: bool) -> FrameState {
         let mut world = portal_world("under3", [0, 100, 0]);
         let both = [record("raziel", [0, 0, 0]), record("warpg", [0, 100, 0])];
         let both = both.iter().map(crate::engine::placed::PlacedObject::from_record).collect();
         world.placed = crate::engine::placed::PlacedDb::from_records(both);
         world.doorways = vec![crate::engine::doorway::Doorway { warp: true, target: "warpgate".into(), ..Default::default() }];
         let mut frame = FrameState::new(world);
+        frame.gate_awake = awake;
         tick(&mut frame, 0);
         frame.queue_input(InputEvent::press(InputButton::Action));
         tick(&mut frame, 1);
@@ -8328,37 +8336,64 @@ pub(crate) mod tests {
     #[test]
     fn a_gate_shows_the_next_room_and_the_stick_turns_it() {
         use super::gate::Beyond;
-        let mut frame = at_gate();
+        let mut frame = at_gate(true);
         assert_eq!(frame.player_position().map(|at| [at[0], at[1]]), Some([0, 100]), "in its middle");
         assert_ne!(frame.player_view().doing & super::PlayerView::WARPS, 0);
-        run(&mut frame, 2, 40);
+        assert_eq!(frame.gate_surface(), Some(0x1000), "its surface begins to come");
+        run(&mut frame, 2, 15);
+        assert!(frame.gate_surface().is_some_and(|clear| (0x700..0x900).contains(&clear)));
+        run(&mut frame, 17, 25);
+        assert_eq!(frame.gate_surface(), Some(0), "it hides the gate while the room is loaded");
         assert_eq!((frame.gate_target(), frame.world().doorways[0].target.as_str()), (Some("clfpil3"), "clfpil3"));
         frame.look_through_gate(Beyond::Asleep);
         run(&mut frame, 42, 40);
+        assert_eq!((frame.gate_surface(), frame.gate_grey()), (None, Some(40)), "a room that is off is grey");
         frame.queue_input(InputEvent::press(InputButton::Left));
         tick(&mut frame, 82);
         frame.queue_input(InputEvent::release(InputButton::Left));
-        assert_eq!(frame.world().doorways[0].target, "warpgate", "nothing behind it while it turns");
+        assert_eq!(frame.world().doorways[0].target, "clfpil3", "the old room goes under the surface");
         run(&mut frame, 83, 40);
-        assert_eq!(frame.gate_target(), Some("chrono17"), "over the room he is in");
+        assert_eq!((frame.gate_target(), frame.gate_grey()), (Some("chrono17"), None), "over the room he is in");
         frame.queue_input(InputEvent::press(InputButton::Action));
         tick(&mut frame, 123);
-        assert!(frame.gate().is_none() && frame.world().doorways[0].target == "warpgate", "he lets go");
+        frame.queue_input(InputEvent::release(InputButton::Action));
+        assert!(frame.gate().is_none(), "he lets go");
+        assert_eq!(frame.gate_surface(), Some(0), "and it goes on alone");
+        frame.look_through_gate(Beyond::Awake);
+        run(&mut frame, 124, 80);
+        assert!(frame.gate_surface().is_some_and(|clear| clear > 0) && frame.world().doorways[0].target == "warpgate");
+        run(&mut frame, 204, 30);
+        assert!(frame.gate_surface().is_none() && frame.gate.is_none());
+    }
+
+    #[test]
+    fn a_gate_that_is_off_lets_go_of_him() {
+        let frame = at_gate(false);
+        assert!(frame.gate().is_none() && frame.gate_surface().is_none());
+    }
+
+    #[test]
+    fn a_gate_shows_its_lights_once_it_is_on() {
+        let mut frame = at_gate(false);
+        let parts = [1, 2, 6].map(|id| TerrainGroup::new(id, TerrainGroup::HIDDEN));
+        let shown = |frame: &FrameState| frame.with_gate(&parts).iter().map(|part| part.flags & TerrainGroup::HIDDEN == 0).collect::<Vec<_>>();
+        assert_eq!(shown(&frame), [false; 3]);
+        frame.seen_through_gate();
+        assert_eq!(shown(&frame), [false, true, true], "or when it is seen through another");
     }
 
     #[test]
     fn he_walks_through_a_gate_only_when_both_are_on() {
         use super::gate::Beyond;
-        for (here, there, goes) in [(true, Beyond::Awake, true), (false, Beyond::Awake, false), (true, Beyond::Asleep, false)] {
-            let mut frame = at_gate();
+        for (there, goes) in [(Beyond::Awake, true), (Beyond::Asleep, false)] {
+            let mut frame = at_gate(true);
             run(&mut frame, 2, 40);
             frame.look_through_gate(there);
             run(&mut frame, 42, 40);
-            frame.gate_awake = here;
             let before = frame.player_position();
             frame.queue_input(InputEvent::press(InputButton::Forward));
             tick(&mut frame, 82);
-            assert_eq!(frame.gate_refused(), !goes, "{here} {there:?}");
+            assert_eq!(frame.gate_refused(), !goes, "{there:?}");
             run(&mut frame, 83, 20);
             assert_eq!(frame.player_position() != before, goes);
             assert!(!frame.gate_refused(), "told once");

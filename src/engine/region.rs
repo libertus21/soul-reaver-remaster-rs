@@ -248,6 +248,9 @@ impl Region {
         self.pass_throws(main);
         self.pass_sent(main);
         if let Some(room) = main.gate_target() {
+            if let Some(unit) = self.units.get_mut(room) {
+                unit.seen_through_gate();
+            }
             main.look_through_gate(match self.units.get(room) {
                 None => Beyond::Unknown,
                 Some(unit) if unit.gate_awake() => Beyond::Awake,

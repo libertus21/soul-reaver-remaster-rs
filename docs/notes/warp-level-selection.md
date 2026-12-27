@@ -154,15 +154,15 @@ said otherwise.
   looking the way it does, in a state of his own: bit 31 of `player.13`. The room
   behind the gate is then the next one of the ring.
 - Left and right, held, go to the previous and the next room. The room he is in
-  is skipped. The old view goes and the new one comes in 15 frames each; until
-  then no button turns the gate again.
+  is skipped. Until the new room is seen whole no button turns the gate again.
+- All of it needs the gate he stands at to be on. At one that is off he is put on
+  the mark, with the sound, and nothing more happens. That he is free again at once is INFERRED.
 - The action button and crouch let go of the gate.
-- Forward walks through, clip 123, for up to 75 frames. Both gates have to be on:
-  the one he stands at and the one he goes to. A gate is on once the script of
+- Forward walks through, clip 123, for up to 75 frames, when the gate behind is on too.
+  A gate is on once the script of
   its room has run its scene, which leaves variable 0 of event 1 at 1; all 14
-  rooms have that variable. That it is the same thing as the flag the code tests
-  is INFERRED.
-- Forward at a closed gate says line `0xEF`, once in a game.
+  rooms have that variable, and it is the one the code tests.
+- Forward when the gate behind is off says line `0xEF`, once in a game.
 - Going to `under3` from the material realm shifts him to the spectral one.
 - Sounds: `0x16F` taking the gate, `0x183` turning it, `0x182` letting go.
 - Both rooms lie in the same place, so the gate is a cut: inside its opening only
@@ -171,7 +171,33 @@ said otherwise.
   `warpgate,1` and `warpgate,2` are the other way round, but its faces are not.
 - A gate that shows no room does nothing to who walks through it.
 
-Not done: the surface that fades over the opening while the room changes.
+## The surface of a gate
+
+CONFIRMED. `wrpface` is a model after all: a flat spiral, 1294 by 1294, that stands in the opening. Its flag `0x80`
+hides it. While a room changes the code shows it, with a number from 4096 (not seen) to 0 (solid), as for a ghost
+(`particles.md` §17):
+
+1. It comes over the old room in 15 frames, from 4096 to 0.
+2. It stays solid until the new unit is loaded.
+3. It goes in 15 frames, from 0 to 4096, and is hidden again.
+
+- Taking a gate begins with 1, over nothing. Turning it does too, over the room that was seen.
+- Letting go does not stop it. Once the room is seen whole the surface comes again, and goes with nothing behind it.
+- **A room whose own gate is off** is hidden by a sheet of one grey over the opening, a unit before it: 40 of 255 when the
+  room is seen whole, and darker as the surface is more solid.
+- The gate shows the parts 2 and 6 of its level while it is on, and those of the room behind, on or off. Part 7, a wall
+  that is not drawn, closes the opening while the room behind is off.
+
+In code: `Surface`, `gate_surface` and `gate_grey` in `src/engine/frame/gate.rs`, `gate_sheet` in
+`src/engine/next_rooms.rs`.
+
+Limits:
+
+- The levels have the surface up to 6 units before or behind the opening. Here it is drawn 8 before it, so that the grey
+  does not hide it. How the original's depth settles that was not seen.
+- In the original the surface only goes on while the camera sees the opening. Here it always does.
+- The spiral has 12 and 18 frames of texture that do not move here, as in the other objects that have them.
+- Part 7 is not closed: he holds the gate then, and does not walk.
 
 ## UNKNOWN (explicit)
 

@@ -45,7 +45,7 @@ impl FrameState {
         let asked = self.current_input.is_pressed(InputButton::Glyphs);
         let Some(mut ring) = self.ring.take() else {
             let still = self.player_toss.is_none() && self.free() || self.player_swim.is_some();
-            let ready = still && self.player_rite.is_none() && self.gate.is_none() && self.puppet.is_none() && !self.frozen;
+            let ready = still && self.player_rite.is_none() && self.gate().is_none() && self.puppet.is_none() && !self.frozen;
             if asked && ready && !self.player_health.dying() {
                 self.ring = Some(Ring::open());
                 self.cue([Cue::ring_opens(at)]);
