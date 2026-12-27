@@ -70,6 +70,8 @@ objects keep a black one.
 - Without a floor, or after `67 = 0`, it moves a sixteenth of the way to `0x30`
   each frame.
 - The light of a torch nearby is added to what it moves to (`torch-light.md`).
+- A frame is 1/30 s. Every object of the loaded units has its back colour moved, seen or not, and Raziel
+  takes his with him through a doorway.
 
 ## 4. The light of a vertex
 
@@ -135,6 +137,5 @@ has its own.
   for its floor, and which others do was not seen. A monster looks when it comes and when it falls (INFERRED).
 - A realm shift mixes the light directions in a straight line. The original turns
   them when they are far apart.
-- The back colour moves each drawn frame, not each game frame.
-- Objects of the units seen through a doorway take the first group of their own
-  level, and their back colour does not follow the floor bit by bit.
+- The back colour moves only while the object is drawn. After a pause it catches up, as if it had been
+  over the same floor. One of another unit begins with the colour of its floor, not black.

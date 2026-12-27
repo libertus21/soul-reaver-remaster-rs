@@ -3,6 +3,7 @@
 //! The pieces are a function of the wreck and its age, so nothing of them has
 //! to be kept.
 
+use crate::engine::lighting::Shine;
 use crate::engine::live::{LiveId, LiveObject};
 use crate::engine::next_rooms::ScreenPart;
 use crate::engine::scene::{ActorPose, MeshData};
@@ -96,6 +97,8 @@ pub struct Debris {
     pub part: Option<ScreenPart>,
     /// How a body was posed when it broke.
     pub pose: Option<ActorPose>,
+    /// How it is lit.
+    pub shine: Shine,
 }
 
 struct Chance(u32);
