@@ -294,6 +294,12 @@ impl RenderScene {
         self.material_pages.len()
     }
 
+    /// Put a mesh in it whose corners are where they go.
+    pub fn add(&mut self, mesh: MeshData) {
+        self.items.push(DrawItem { mesh: MeshHandle(self.meshes.len() as u32), world: [0; 3], visible: true, class: RenderClass::Unclassified.code(), part: None });
+        self.meshes.push(mesh);
+    }
+
     /// Visible draw items in scene order.
     pub fn visible_items(&self) -> impl Iterator<Item = &DrawItem> + '_ {
         self.items.iter().filter(|item| item.visible)

@@ -148,7 +148,8 @@ python -B tools/py/progress.py --write
 - [x] The picture turns and burns out when he dies ([notes](notes/player-health.md))
 - [x] Bodies, gates and urns that break into pieces ([notes](notes/weapons.md))
 - [x] The parts of a level that move or change colour ([notes](notes/vmo-table.md))
-- [ ] Small ones that are left, such as a warp gate that fades while its room changes
+- [x] The spiral that covers a warp gate while its room changes ([notes](notes/warp-level-selection.md))
+- [ ] Textures that move on objects, such as fountains and that spiral
 
 ## Sound and music
 

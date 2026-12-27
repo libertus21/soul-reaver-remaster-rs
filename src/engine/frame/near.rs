@@ -54,7 +54,7 @@ impl FrameState {
     /// (`docs/notes/advice.md`): what a script waits for goes first.
     pub fn to_use(&self) -> Option<[i32; 3]> {
         let at = self.player_position()?;
-        if !self.free() || self.gate.is_some() || self.puppet.is_some() || self.player_health.dying() {
+        if !self.free() || self.gate().is_some() || self.puppet.is_some() || self.player_health.dying() {
             return None;
         }
         // Heavy things keep his hands from blocks and switches.
@@ -124,13 +124,14 @@ impl FrameState {
 
     /// Remember what he is doing now.
     pub(super) fn note_deeds(&mut self) {
+        let warps = self.gate().is_some();
         let mut note = |bit, does: bool| self.player_deeds |= if does { bit } else { 0 };
         note(BLOCK, self.player_hold.is_some_and(|hold| !hold.struck));
         note(ROLL, self.player_hold.is_some_and(|hold| hold.struck));
         if let Some(switch) = self.player_use.as_ref().filter(|used| used.beyond.is_none()).and_then(|used| self.switches.get(&used.target())) {
             note(if switch.is_door() { DOOR } else { SWITCH }, true);
         }
-        note(GATE, self.gate.is_some());
+        note(GATE, warps);
         note(WEAPON, self.player_lift.as_ref().is_some_and(|lift| !lift.dropping));
         note(MONSTER, self.player_swing.is_some());
         note(STUNNED, self.player_grip.is_some());

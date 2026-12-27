@@ -10,7 +10,7 @@ use crate::engine::frame::FrameState;
 use crate::engine::region::{Place, Region};
 use crate::engine::lighting::Lights;
 use crate::engine::live::LiveId;
-use crate::engine::scene::{RoomShown, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
+use crate::engine::scene::{MeshData, RoomShown, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
 
 /// A part of the screen: left, top, right and bottom, `0..=65535` across it.
 pub type ScreenPart = [u16; 4];
@@ -179,6 +179,29 @@ pub fn gate_cut(places: &[Place], mvp: &[[f32; 4]; 4], transform: &SceneTransfor
     })
 }
 
+/// A sheet of one grey over the opening of the gate the camera looks through, a
+/// little on its side.
+pub fn gate_sheet(places: &[Place], mvp: &[[f32; 4]; 4], transform: &SceneTransform, grey: u8) -> Option<MeshData> {
+    let door = places.iter().filter_map(|place| place.doors.first().filter(|door| door.warp && place.doors.len() == 1)).find(|door| opening(&door.faces, mvp, transform).is_some())?;
+    let mut sheet = MeshData { plain_from: Some(0), ..MeshData::default() };
+    for face in &door.faces {
+        let [a, b, c] = face.map(|corner| corner.map(|value| value as f32));
+        let less = |to: [f32; 3]| [0, 1, 2].map(|axis| to[axis] - a[axis]);
+        let across = cross(less(b), less(c));
+        let long = dot(across, across).sqrt();
+        if long == 0.0 {
+            continue;
+        }
+        for corner in [a, b, c] {
+            sheet.indices.push(sheet.positions.len() as u32);
+            sheet.positions.push([0, 1, 2].map(|axis| corner[axis] + across[axis] / long));
+            sheet.colors.push([grey; 3]);
+            sheet.material_indices.push(1);
+        }
+    }
+    Some(sheet)
+}
+
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -282,8 +305,16 @@ mod tests {
         assert!(beyond([0, 11, 0]) && beyond([1, 20, -3]));
         assert!(!beyond([0, 9, 0]), "before it");
         assert!(!beyond([3, 11, 0]) && !beyond([0, 20, 5]), "beside it");
-        let plain = Doorway { warp: false, ..door };
+        let plain = Doorway { warp: false, ..door.clone() };
         assert!(super::gate_cut(&place(plain), &mvp, &transform).is_none());
+        // The grey of a closed room lies before the opening, so nothing cuts it.
+        let sheet = super::gate_sheet(&place(door), &mvp, &transform, 40).expect("in view");
+        assert_eq!((sheet.positions.len(), sheet.colors[0]), (6, [40; 3]));
+        for at in &sheet.positions {
+            let at = transform.apply(*at);
+            let on = [0, 1, 3].map(|row| (0..3).map(|axis| mvp[axis][row] * at[axis]).sum::<f32>() + mvp[3][row]);
+            assert!(super::dot([cut.plane[0], cut.plane[1], cut.plane[2]], on) < cut.plane[3], "{at:?}");
+        }
     }
 
     #[test]

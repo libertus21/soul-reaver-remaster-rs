@@ -117,7 +117,7 @@ pointer. That is a **link**, not a placed-object behaviour field.
   a link target is `warpgate`, the warp index is written into the level slot
   instead of an ordinary destination name. This is the mechanism already
   documented in `warp-level-selection`. (CONFIRMED)
-- `wrpface` appears once in read-only data and has **no code reference**; it is
+- `wrpface` appears once in read-only data, in the table of models that the code keeps (see `warp-level-selection.md`); it is
   data, not a comparison key. (CONFIRMED)
 
 ## 3. The object tracker: the real per-object runtime
@@ -218,7 +218,7 @@ animation; no dedicated game handler was located.
 | `walbos`, `alklens`, `astat`, `wallcr`, `aluka`, `ronin`, `sluagh`, `vwraith` | Boss/special flag | Generic actor update | CONFIRMED flag; AI UNKNOWN |
 | `skinner`, `vlgra`, `vlgrb`, `vlgrc` | Actor roster | Generic actor update | CONFIRMED classification; AI UNKNOWN |
 | `warpgate` (link target) | Warp index in the level slot; load-by-name | Warp selection UI | CONFIRMED |
-| `warpg`, `wrpface` | Warp-unit markers; no model container | None (not tracked) | CONFIRMED marker; see 5 |
+| `warpg`, `wrpface` | Warp-unit markers; `wrpface` has a model, the surface of the gate (`warp-level-selection.md`) | None (not tracked) | CONFIRMED marker; see 5 |
 | `campath` | Path node; no model container | None on the node itself | CONFIRMED; consumer INFERRED |
 | `marker` | Marker; no model container | None | CONFIRMED |
 | `splob` | Effect placeholder; no model container | None | CONFIRMED (prior note); role INFERRED |
@@ -232,16 +232,15 @@ No row is keyed by `+0x26`, by `type` or by the render class.
 
 ### 5.1 `warpg` and `wrpface`
 
-- Both are placed objects of type 7 and 12. They have no model container in the
-  OBJECT archive (the prior `object-models` finding lists the three names
-  without containers; `warpg`/`wrpface` belong to the no-container marker
-  family).
+- Both are placed objects of type 7 and 12. **Corrected:** both have a container in
+  the archive. That of `wrpface` is the surface that covers a gate while its room
+  changes (`warp-level-selection.md`).
 - The engine never spawns them into the 48-slot tracker: the spawner is reached
   with names that resolve to model containers, and these do not.
 - The warp handler is reached through the **link/level path**: the 14 warp
   units carry `warpgate` link records; the link resolver compares the literal
-  `warpgate` and writes the warp index into the level slot. `wrpface` is data
-  with no code reference.
+  `warpgate` and writes the warp index into the level slot. The code finds
+  `wrpface` by its model and shows and hides it.
 - Conclusion: `warpg`/`wrpface` are **load-time warp markers**, not per-frame
   actors. They reach the warp system as markers for the level/link path, not
   through an object dispatch. **CONFIRMED.**

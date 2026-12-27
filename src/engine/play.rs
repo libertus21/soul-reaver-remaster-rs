@@ -5472,6 +5472,10 @@ impl ApplicationHandler for PlayApp {
                 self.let_fall(&mut scene, window.inner_size().into());
                 scene.flash = flash;
                 scene.gate = next_rooms::gate_cut(self.region.places(), &scene.camera.mvp, &self.assets.transform());
+                let sheet = self.frame.gate_grey().and_then(|grey| next_rooms::gate_sheet(self.region.places(), &scene.camera.mvp, &self.assets.transform(), grey));
+                if let Some(sheet) = sheet {
+                    scene.add(sheet);
+                }
                 if let Some(backend) = &mut self.backend {
                     backend.set_black(self.frame.fade().black());
                     backend.set_turned(self.frame.turned());

@@ -41,6 +41,19 @@ impl Doorway {
         self.warp && self.target == WARP_GATE
     }
 
+    /// `point` moved straight to `ahead` units before the opening. `None` when
+    /// `seen_from` is not on the inner side.
+    pub fn before(&self, point: [i32; 3], seen_from: [i32; 3], ahead: f64) -> Option<[i32; 3]> {
+        let [a, b, c] = self.faces.first()?.map(|corner| corner.map(f64::from));
+        let normal = cross(sub(b, a), sub(c, a));
+        let long = dot(normal, normal).sqrt();
+        let far = |point: [i32; 3]| dot(normal, sub(point.map(f64::from), a)) / long;
+        (far(seen_from) > 0.0).then(|| {
+            let step = (ahead - far(point)) / long;
+            std::array::from_fn(|axis| (f64::from(point[axis]) + normal[axis] * step).round() as i32)
+        })
+    }
+
     /// Whether going `from`..`to` leaves the unit here: in front of a face
     /// before, behind it after, and through the triangle.
     pub fn crossed(&self, from: [i32; 3], to: [i32; 3]) -> bool {
@@ -153,6 +166,12 @@ mod tests {
         assert!(!door.crossed([90, 150, 20], [110, 150, 20]), "beside the opening");
         assert!(!door.crossed([80, 50, 20], [100, 50, 20]), "not past it yet");
         assert!(!door.crossed([90, 50, 20], [90, 50, 20]), "standing still");
+    }
+
+    #[test]
+    fn what_stands_in_an_opening_moves_before_it() {
+        assert_eq!(door().before([103, 50, 20], [40, 0, 0], 8.0), Some([92, 50, 20]));
+        assert_eq!(door().before([103, 50, 20], [140, 0, 0], 8.0), None, "seen from outside");
     }
 
     #[test]
