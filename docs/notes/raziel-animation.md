@@ -29,9 +29,9 @@ Constant calls give these confirmed parameters:
 | Move (full magnitude) | 2 | 0 | 11 | loop |
 | Landing (into idle) | 0 | 0 | 10 | loop |
 
-`55` is a combat stance, not his idle. An early capture found it in three of
-four runs where he stood still, and it was taken for the idle clip. The engine
-has no lock-on yet, so it does not play it.
+`55` is a combat stance, not his idle ([facing-an-enemy](facing-an-enemy.md)). An early
+capture found it in three of four runs where he stood still, and it was taken for the
+idle clip.
 
 The start and the end of a walk and the turns on the spot are in §3c. The
 clips `140`, `141` and `142` end a walk with a weapon in hand.
@@ -158,7 +158,7 @@ the magnitude of the stick:
 - With something in hand each has a row by its class, `+0x1A0` for sneaking and
   `+0x1C0` for walking crouched. Not used yet: he keeps the bare clips.
 
-The same button faces an enemy when he senses one. That is not done yet.
+With an enemy near, the same button faces it ([facing-an-enemy](facing-an-enemy.md)).
 
 ## 4. Engine
 

@@ -37,6 +37,8 @@ const FLINCH_BLEND: u8 = 2;
 /// The combo of bare hands, standing and on the run.
 pub const STANDING: usize = 0;
 pub const RUNNING: usize = 10;
+/// The attack with which he jumps at the enemy that he faces.
+pub const LUNGE: usize = 5;
 
 /// `block + 0x1C`: his gait records with nothing in hand
 /// (`docs/notes/raziel-animation.md` §3c). Each is 8 bytes: the clip of each
@@ -225,6 +227,8 @@ pub struct PlayerMoves {
     pub torch: Option<Gait>,
     /// The same two on one that is well: they fail.
     pub missed: [Option<Gait>; 2],
+    /// Facing an enemy.
+    pub stances: Option<Stances>,
     /// Reeling from a light blow and from a strong one.
     pub flinches: [Option<Gait>; 2],
     /// Finishing a monster with the Soul Reaver, and its blade.
@@ -362,6 +366,35 @@ fn swims(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Swims> {
         coil: gait([65; 3], 9)?,
         dart: once([67; 3], 3)?,
     })
+}
+
+/// He faces an enemy (`docs/notes/facing-an-enemy.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stances {
+    pub stand: Gait,
+    /// Stepping toward it, to his right, back and to his left.
+    pub walks: [Gait; 4],
+    /// Jumping to his right, back and to his left.
+    pub dodges: [Gait; 3],
+    /// The clips of his three sections while he stands so with a weapon of class 1,
+    /// 2 or 3 or with the Soul Reaver.
+    pub armed: [Option<[usize; 3]>; 4],
+}
+
+/// `block + 0x18`: his rows with something in hand, and the ones of the stance.
+const ARMED_ROWS: usize = 0x18;
+const ARMED_STANCE: usize = 0x2A0;
+
+fn stances(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Stances> {
+    let gait = |clip: usize, blend: u8, looping: bool| Some(Gait { looping, ..Gait::of([clip; 3], blend, animation)? });
+    let walk = |clip: usize| gait(clip, 4, true);
+    let dodge = |clip: usize| gait(clip, 0, false);
+    let rows = u32_at(data, block + ARMED_ROWS).filter(|&rows| rows != 0);
+    let armed = [0, 1, 2, 3].map(|class| {
+        let row = data.get(rows? + ARMED_STANCE + 8 * class..)?.get(..3)?;
+        Some([row[0], row[1], row[2]].map(usize::from))
+    });
+    Some(Stances { stand: gait(55, 6, true)?, walks: [walk(12)?, walk(15)?, walk(13)?, walk(14)?], dodges: [dodge(93)?, dodge(91)?, dodge(92)?], armed })
 }
 
 /// The soul suck state (`docs/notes/souls.md` §3). His upper body plays
@@ -750,13 +783,14 @@ impl PlayerMoves {
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
         let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
         let flinches = FLINCHES.map(|clip| Gait::of([clip; 3], FLINCH_BLEND, animation));
+        let stances = stances(data, block, animation);
         let reave = u32_at(data, block + GAITS).filter(|&table| table != 0).and_then(|table| Gait::parse(data.get(table + REAVE_GAIT..table + REAVE_GAIT + 8)?, animation));
         let tosses = (1..=3).map(|class| toss(data, block, (class, HAND), model, animation)).collect();
         let force = toss(data, block, (crate::engine::force::CLASS, HAND), model, animation);
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, stances, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

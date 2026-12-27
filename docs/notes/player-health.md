@@ -128,8 +128,8 @@ everything else: idle, walk, attack, jump, glide, aiming, sucking in a soul.
   interpolation. The next clip comes in with 3.
 - He turns to what struck him, `0x100` in a frame. A bolt counts as itself, not
   as who threw it.
-- The root travel of the clip carries him. The push that comes with the blow is
-  not used on him, only on monsters.
+- The root travel of the clip carries him: 269 back in clip 125, nothing in 56. The
+  push that comes with the blow is not used on him, only on monsters.
 - His velocity is cleared and gravity is `-16`. In the air he falls from there,
   and the fall state takes over.
 - The stick and the buttons to attack and to use do nothing. The crouch button

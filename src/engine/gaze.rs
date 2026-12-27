@@ -57,10 +57,13 @@ fn transposed(turn: Mat3) -> Mat3 {
     [0, 1, 2].map(|row| [0, 1, 2].map(|col| turn[col][row]))
 }
 
+/// The bone of his chest.
+pub const CHEST: usize = 14;
+
 /// The bones that bend when he looks around by hand, and how much of it each
 /// one takes. When he aims, his chest takes it all.
 pub fn bends(aims: bool) -> &'static [(usize, f32)] {
-    if aims { &[(14, 1.0)] } else { &[(14, 0.5), (16, 0.3), (HEAD, 0.2)] }
+    if aims { &[(CHEST, 1.0)] } else { &[(CHEST, 0.5), (16, 0.3), (HEAD, 0.2)] }
 }
 
 /// Bend one bone of a pose to the left and up. `bones` is where the pose puts

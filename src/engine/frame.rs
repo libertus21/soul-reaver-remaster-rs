@@ -150,6 +150,7 @@ pub mod beyond;
 pub mod strays;
 mod remember;
 mod scripts;
+pub mod stance;
 mod ways;
 pub mod wet;
 
@@ -910,6 +911,9 @@ pub struct FrameState {
     player_stab: Option<crate::engine::weapons::Stab>,
     /// He reels from a blow, and one that he feels when his hands are free.
     player_flinch: Option<flinch::Flinch>,
+    /// He stands facing an enemy, and which one it is.
+    player_stance: Option<stance::Stance>,
+    foe: stance::Foe,
     blow_waits: Option<(i64, [i32; 3])>,
     skewers: BTreeMap<LiveId, LiveId>,
     /// The weapons in the hands of monsters.
@@ -1154,6 +1158,8 @@ impl FrameState {
             player_lift: None,
             player_stab: None,
             player_flinch: None,
+            player_stance: None,
+            foe: stance::Foe::default(),
             blow_waits: None,
             skewers: BTreeMap::new(),
             arms: BTreeMap::new(),
@@ -1456,6 +1462,7 @@ impl FrameState {
         self.player_grip = None;
         (self.player_lift, self.player_stab) = (None, None);
         (self.player_flinch, self.blow_waits) = (None, None);
+        (self.player_stance, self.foe) = (None, stance::Foe::default());
         (self.player_toss, self.player_force, self.player_look) = (None, None, None);
         (self.ring, self.player_rite, self.wave) = (None, None, None);
         (self.player_shove, self.player_slide) = (None, None);
@@ -1482,6 +1489,8 @@ impl FrameState {
         let hold = self.player_hold.filter(|hold| !hold.struck);
         let pushed = hold.and_then(|hold| Some((hold, self.take_block(hold.block, self.number_of(hold.block, self.event_runtime.as_ref()))?)));
         // What he was doing to somebody here ends here.
+        self.player_facing = self.body_facing();
+        (self.player_stance, self.foe) = (None, stance::Foe::default());
         (self.player_stab, self.player_toss, self.player_grip, self.player_devour) = (None, None, None, None);
         self.player_force = None;
         (self.ring, self.player_rite, self.wave) = (None, None, None);
@@ -2067,7 +2076,7 @@ impl FrameState {
             let clip = if gait.looping { PlayerClip::looped(gait.clips[0], gait.blend) } else { PlayerClip::once(gait.clips[0], gait.blend) };
             return Some(PlayerClip { serial: hang.play().serial(), sections: Some(gait.clips), ..clip });
         }
-        if let Some(clip) = self.flinch_clip() {
+        if let Some(clip) = self.flinch_clip().or_else(|| self.stance_clip()) {
             return Some(clip);
         }
         if let Some(slide) = &self.player_slide {
@@ -3054,22 +3063,15 @@ impl FrameState {
             // Only at a full run he strikes on the run.
             let slow = matches!(self.stride, Stride::Creep { .. }) || matches!(self.stride, Stride::Pace(pace) if !pace.is_full());
             let combo = if self.player_moving && stick.is_some() && !slow { RUNNING } else { STANDING };
-            let armed = if self.blade().is_some() { combo + reaver::COMBO } else { combo };
-            let combo = self.held_weapon().map_or(armed, |weapon| weapon.combo(combo));
-            self.player_swing = Swing::start(&moves, combo, self.player_swings + 1);
-            if self.player_swing.is_some() {
-                self.player_swings += 1;
-                self.player_carry = [0; 2];
-                let heading = self.aim(self.player_heading).unwrap_or(1024);
-                self.player_facing.get_or_insert(heading);
-            }
+            self.start_swing(combo);
             return self.player_swing.as_ref().filter(|swing| !swing.running()).map(|_| [0; 2]);
         }
         let swing = self.player_swing.as_mut()?;
         let running = swing.running();
         let tick = swing.tick(&moves, pressed, stick.is_some());
         self.player_swings = swing.serial();
-        if !running && swing.spent(&moves) {
+        let spent = swing.spent(&moves);
+        if !running && !self.turn_to_foe() && spent {
             // Physics mode 2: he turns toward the stick but stays in place.
             if let (Some(facing), Some(target)) = (self.player_facing, stick) {
                 self.player_facing = Some(approach(facing, target, turn_step(angle_diff(facing, target))));
@@ -3082,6 +3084,19 @@ impl FrameState {
             return None;
         }
         Some(self.carry(tick.travel))
+    }
+
+    /// Start a combo, the one for what he has in hand.
+    fn start_swing(&mut self, combo: usize) {
+        let armed = if self.blade().is_some() { combo + reaver::COMBO } else { combo };
+        let combo = self.held_weapon().map_or(armed, |weapon| weapon.combo(combo));
+        self.player_swing = Swing::start(&self.player_moves, combo, self.player_swings + 1);
+        if self.player_swing.is_some() {
+            self.player_swings += 1;
+            self.player_carry = [0; 2];
+            let heading = self.aim(self.player_heading).unwrap_or(1024);
+            self.player_facing.get_or_insert(heading);
+        }
     }
 
     pub fn set_player_body(&mut self, body: Body) {
@@ -4392,11 +4407,11 @@ impl FrameState {
         Some(Prey {
             position,
             sight_point: [0, 1, 2].map(|axis| position[axis] + self.player_sight_point[axis]),
-            silent: (self.player_crouching || still || matches!(self.stride, Stride::Creep { .. })) && self.player_swing.is_none(),
+            silent: (self.player_crouching || still || self.player_stance.is_some() || matches!(self.stride, Stride::Creep { .. })) && self.player_swing.is_none(),
             moving: self.player_moving,
             attacking: self.player_swing.is_some(),
             // Raziel's angle 0 looks along +x, a monster's along -y.
-            facing: self.player_facing.unwrap_or(0) + 0x400,
+            facing: self.body_facing().unwrap_or(0) + 0x400,
         })
     }
 
@@ -5899,6 +5914,7 @@ impl FrameState {
         // holds Raziel in place. The release or leaving the ground stands him
         // up; the stick makes him walk crouched. A jump press there is the high jump.
         let mut stood_up_by_stick = false;
+        let faces = self.takes_stance(busy);
         if self.player_crouching {
             if !self.player_grounded || !self.current_input.is_held(InputButton::Crouch) {
                 self.player_crouching = false;
@@ -5922,7 +5938,7 @@ impl FrameState {
         {
             self.player_crouching = true;
         }
-        let mut jump_pressed = !busy && self.current_input.is_pressed(InputButton::Jump);
+        let mut jump_pressed = !busy && !faces && self.current_input.is_pressed(InputButton::Jump);
         let mut jump_from_swing = false;
         if let Some(swing) = self.player_swing.as_mut().filter(|swing| !swing.running()) {
             // A standing attack keeps the press until the hands are done.
@@ -6000,6 +6016,8 @@ impl FrameState {
             self.tick_flinch()
         } else if busy {
             used
+        } else if faces {
+            self.tick_stance(self.aim([right, forward]))
         } else { self.tick_swing(self.aim([right, forward])) };
         self.strike_blocks();
         let led = if self.player_jump.is_none() { self.led_step() } else { None };
@@ -6074,7 +6092,7 @@ impl FrameState {
         self.player_idle = if idle && !axis_held { self.player_idle.saturating_add(1) } else { 0 };
         if matches!(self.player_jump, None | Some(PlayerJump::Glide { .. })) {
             // On the ground and gliding the model faces Raziel's facing angle.
-            if let Some(facing) = self.player_facing {
+            if let Some(facing) = self.body_facing() {
                 let yaw = facing as f32;
                 self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
                 self.player_yaw_binary = Some(yaw);

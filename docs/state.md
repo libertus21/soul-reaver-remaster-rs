@@ -70,7 +70,7 @@ python -B tools/py/progress.py --write
 - [x] Claw combos, standing and running ([notes](notes/player-combat.md))
 - [x] Health, damage and the pause after a blow ([notes](notes/player-health.md))
 - [x] Raziel reels from a blow, and it ends what he was doing ([notes](notes/player-health.md))
-- [ ] Facing an enemy: the stance, stepping around it and dodging ([notes](notes/player-combat.md))
+- [x] Facing an enemy: the stance, stepping around it, dodging and lunging ([notes](notes/facing-an-enemy.md))
 - [~] Picking up, using and throwing weapons ([notes](notes/weapons.md))
 - [~] Impaling, burning, drowning and the sun ([notes](notes/vampire-deaths.md))
 - [x] Lifting a stunned monster and throwing it ([notes](notes/vampire-grab.md))
