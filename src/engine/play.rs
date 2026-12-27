@@ -5439,6 +5439,7 @@ impl ApplicationHandler for PlayApp {
                     broken.extend(self.region.unit(unit.name).into_iter().flat_map(|frame| debris(frame, Some(unit.name), unit.shift, unit.part)));
                 }
                 self.assets.set_debris(broken);
+                self.assets.set_count((self.frame.ticks() / 2) as u32);
                 let live = self.frame.live();
                 let mut scene = self.assets.build_region(live, camera, &poses, &self.rooms, &beside);
                 let (here, tick) = (&self.frame.world().level.name.to_ascii_lowercase(), self.frame.ticks());

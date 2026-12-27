@@ -149,7 +149,8 @@ python -B tools/py/progress.py --write
 - [x] Bodies, gates and urns that break into pieces ([notes](notes/weapons.md))
 - [x] The parts of a level that move or change colour ([notes](notes/vmo-table.md))
 - [x] The spiral that covers a warp gate while its room changes ([notes](notes/warp-level-selection.md))
-- [ ] Textures that move on objects, such as fountains and that spiral
+- [x] Textures that move on objects, such as fountains and that spiral ([notes](notes/object-textures.md))
+- [ ] The light over the picture when the glyphs open, and the marks of fire on a skin that burns
 
 ## Sound and music
 

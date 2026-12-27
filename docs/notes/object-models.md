@@ -158,7 +158,7 @@ For a single-model container, `table[0]` is a data-base-relative offset to:
 | `+0x14` | 4 | polygon start | CONFIRMED |
 | `+0x18` | 4 | bone count | CONFIRMED |
 | `+0x1C` | 4 | bone start | CONFIRMED (shape) |
-| `+0x20` | 4 | mostly 0 | UNKNOWN |
+| `+0x20` | 4 | offset to the table of textures that move, 0 without one (`object-textures.md` §5.2) | CONFIRMED |
 | `+0x24` | 4 | varies | UNKNOWN |
 | `+0x28` | 4 | varies | UNKNOWN |
 | `+0x2C` | 4 | varies | UNKNOWN |
