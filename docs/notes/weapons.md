@@ -143,6 +143,10 @@ not burn (type bit `0x20`). In front of him there must be a vampire:
 It comes before grabbing, which needs empty hands. Humans cannot be run
 through.
 
+**Too soon.** The throw button does it too. If the nearest one in reach is a vampire that is
+neither stunned nor unaware he plays clip 72 with his whole body, blend 3, where he stands, and
+does not aim. The vampire steps aside ([Soul Reaver](soul-reaver.md) §5).
+
 **Raziel.** Clip 59 on the legs and torso, blend 3. He is turned to it and
 placed 520 from it.
 
@@ -217,6 +221,9 @@ other one (`+0x0C`).
 plays clip 138 on two sections, without a blend, and ends 486 from the vampire
 in 20 frames. The vampire is not taken. At clip time 900 it gets the world's
 fire (`0x100000C` with `0x20`, `vampire-deaths.md`), and the torch goes out.
+
+**Too soon.** As in §6, with clip 138 on his whole body, blend 3. With a torch that is out it
+always ends so.
 
 **Thrown**, it does the same to a monster that is stunned or has noticed no
 enemy. Any other gets a blow.
@@ -402,8 +409,8 @@ Picking up was checked in `skinnr4` with the script
 - A vampire's soul goes back at once when the weapon is pulled out. In the
   original a soul that can still be reached flies back to the body first. A
   soul placed elsewhere for a corpse is not tied to it.
-- Pressing the button at a vampire that is neither stunned nor unaware makes
-  the original play clip 72, a failed try. We attack.
+- With a weapon in his hand and a human nearest, the throw button makes the original
+  strike. We aim.
 - The blood is not drawn.
 - When only the foot of a long weapon is beyond a wall as he throws, the weapon
   leaves with its foot at his hand (INFERRED).

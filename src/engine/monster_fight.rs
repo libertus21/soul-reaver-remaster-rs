@@ -360,6 +360,13 @@ impl MonsterBrain {
         }
     }
 
+    /// State 22's entry: a step to the right, once.
+    pub(super) fn step_aside(&mut self) {
+        if !self.play_action(STEP_RIGHT, false) {
+            self.stand();
+        }
+    }
+
     /// State 25 lasts that clip. Without clip data it does not end.
     pub(super) fn alert_played(&self) -> bool {
         self.fight.play.is_some_and(|play| play.ended)

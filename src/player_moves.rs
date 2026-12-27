@@ -219,6 +219,8 @@ pub struct PlayerMoves {
     pub stab: Option<Gait>,
     /// Setting fire to one with a torch.
     pub torch: Option<Gait>,
+    /// The same two on one that is well: they fail.
+    pub missed: [Option<Gait>; 2],
     /// Finishing a monster with the Soul Reaver, and its blade.
     pub reave: Option<Gait>,
     pub blade: Option<Blade>,
@@ -399,6 +401,8 @@ const LIFT_BLEND: u8 = 3;
 const STAB: usize = 59;
 /// The same with a burning torch; it starts without a blend.
 const TORCH: usize = 138;
+/// He tries one that is well: with a weapon this clip, with a torch its own.
+const MISSED: usize = 72;
 pub const HAND: usize = 49;
 /// The throw records (`+0x14`); the seventh is the one of a held monster
 /// (`docs/notes/vampire-grab.md` §2).
@@ -738,13 +742,14 @@ impl PlayerMoves {
         let (lifts, drops) = (torso(&LIFTS), torso(&DROPS));
         let stab = Gait::of([STAB; 3], LIFT_BLEND, animation).map(|gait| Gait { clips: [STAB, STAB, 0], ..gait });
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
+        let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
         let reave = u32_at(data, block + GAITS).filter(|&table| table != 0).and_then(|table| Gait::parse(data.get(table + REAVE_GAIT..table + REAVE_GAIT + 8)?, animation));
         let tosses = (1..=3).map(|class| toss(data, block, (class, HAND), model, animation)).collect();
         let force = toss(data, block, (crate::engine::force::CLASS, HAND), model, animation);
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.
@@ -760,6 +765,15 @@ impl PlayerMoves {
         match means {
             Means::Staff => self.stab.as_ref(),
             Means::Torch => self.torch.as_ref(),
+            Means::Reaver => self.reave.as_ref(),
+        }
+    }
+
+    /// The clip of a try that fails: that of the Soul Reaver is the same.
+    pub fn misses(&self, means: Means) -> Option<&Gait> {
+        match means {
+            Means::Staff => self.missed[0].as_ref(),
+            Means::Torch => self.missed[1].as_ref(),
             Means::Reaver => self.reave.as_ref(),
         }
     }

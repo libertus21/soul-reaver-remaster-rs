@@ -239,6 +239,7 @@ pub(crate) mod tests {
             rites: Vec::new(),
             shot: None,
             torch: None,
+            missed: [None, None],
             reave: None,
             blade: None,
             hand: [0; 3],

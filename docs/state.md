@@ -78,7 +78,7 @@ python -B tools/py/progress.py --write
 - [x] Finishing with the Soul Reaver, and the body in pieces ([notes](notes/soul-reaver.md))
 - [~] The Soul Reaver: its blows, trail, fire and conditions
 - [~] The force bolt ([notes](notes/force.md))
-- [ ] The failed blow of the Soul Reaver on a strong vampire
+- [x] The failed blow of the Soul Reaver, a staff or a torch on a strong vampire ([notes](notes/soul-reaver.md))
 
 ## Monsters
 

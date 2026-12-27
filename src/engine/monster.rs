@@ -12,7 +12,7 @@ use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
-use crate::engine::monster_hurt::{FALLING, Hurt, SWIMMING};
+use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
 use crate::engine::player_physics::{TIME_MULT_PER_TICK, approach};
@@ -427,6 +427,7 @@ impl MonsterBrain {
             6 => self.start_attack(),
             FIRING => self.enter_firing(),
             25 => self.play_alert(),
+            DODGING => self.step_aside(),
             FLEEING => self.start_running(),
             WANDERING if self.duty.is_none() => self.start_wandering(),
             3 | 7..=17 | 29 => {}
@@ -611,6 +612,8 @@ impl MonsterBrain {
                     self.turn_toward(position, target);
                 }
             }
+            // Its step ends, or it knows none.
+            DODGING if !self.entry_pending && (self.shown().is_none() || self.alert_played()) => self.switch(13),
             1 => self.chase(position, prey, enemy, allowed),
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wander(position, prey, enemy, walls),

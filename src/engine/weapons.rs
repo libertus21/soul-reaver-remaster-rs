@@ -132,6 +132,11 @@ impl Weapon {
         self.kind & BURNS != 0 && !self.lit
     }
 
+    /// A light torch that went out: it still looks like a try, and always fails.
+    pub fn spent_torch(&self) -> bool {
+        self.class != HEAVY && self.spent()
+    }
+
     /// A staff: thrown, it stays in a wall or in a body.
     pub fn sticks(&self) -> bool {
         self.kind & STICKS != 0
@@ -291,6 +296,8 @@ pub struct Stab {
     /// Where he starts and where he ends up while his clip blends in.
     pub path: [[i32; 3]; 2],
     pub means: Means,
+    /// The monster was well: nothing comes of it.
+    pub fails: bool,
     ticks: u32,
 }
 
@@ -307,7 +314,12 @@ pub struct StabTick {
 
 impl Stab {
     pub fn start(gait: &Gait, monster: LiveId, path: [[i32; 3]; 2], means: Means, serial: u64) -> Self {
-        Self { play: Play::new(gait.clips[0], &gait.motion, false, serial), monster, path, means, ticks: 0 }
+        Self { play: Play::new(gait.clips[0], &gait.motion, false, serial), monster, path, means, fails: false, ticks: 0 }
+    }
+
+    /// A try at a monster that is well.
+    pub fn failing(self) -> Self {
+        Self { fails: true, ..self }
     }
 
     pub fn tick(&mut self, gait: &Gait) -> StabTick {
@@ -323,8 +335,8 @@ impl Stab {
         let part = self.ticks.min(blend) as i32;
         StabTick {
             at: [0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * part / blend as i32),
-            takes: self.means == Means::Staff && self.ticks == STAB_BLEND,
-            goes_in: before < sinks && self.play.time() >= sinks,
+            takes: !self.fails && self.means == Means::Staff && self.ticks == STAB_BLEND,
+            goes_in: !self.fails && before < sinks && self.play.time() >= sinks,
             over: self.play.ended,
         }
     }

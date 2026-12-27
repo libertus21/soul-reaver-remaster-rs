@@ -134,8 +134,8 @@ impl FrameState {
         note(WEAPON, self.player_lift.as_ref().is_some_and(|lift| !lift.dropping));
         note(MONSTER, self.player_swing.is_some());
         note(STUNNED, self.player_grip.is_some());
-        note(SPEAR, self.player_stab.as_ref().is_some_and(|stab| stab.means == Means::Staff));
-        note(TORCH, self.player_stab.as_ref().is_some_and(|stab| stab.means == Means::Torch));
+        note(SPEAR, self.player_stab.as_ref().is_some_and(|stab| !stab.fails && stab.means == Means::Staff));
+        note(TORCH, self.player_stab.as_ref().is_some_and(|stab| !stab.fails && stab.means == Means::Torch));
         note(FORCE, self.player_force.is_some());
         note(AIM, self.player_force.is_none() && self.player_toss.as_ref().is_some_and(|toss| toss.stage == TossStage::Throw));
     }
