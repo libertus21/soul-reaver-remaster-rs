@@ -250,10 +250,9 @@ impl Fog {
         })
     }
 
-    /// Fog factor for a view depth given in render units.
+    /// Fog factor for a distance from the eye in render units.
     ///
-    /// `depth` is the perspective clip-space `w`, which is exact for a standard
-    /// projection: it is the signed view-space distance. Render space scales
+    /// Render space scales
     /// every level point by `scale` ([`SceneTransform::apply`]), so the
     /// level-unit `near`/`far` are scaled by the same factor here. `1.0` is no
     /// fog (at or before the near plane) and `0.0` is full fog (at or past the

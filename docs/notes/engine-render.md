@@ -55,11 +55,13 @@ as they are.
 The fog uniform travels with the MVP in the same buffer and in the same WGSL
 `Uniforms` block: `fog_color` (`vec4<f32>`) followed by `fog_params`
 (`near`, `far`, `enabled`, unused). The buffer is 96 bytes (64 + 16 + 16), which
-satisfies the 16-byte alignment rule. The fragment shader carries the clip-space
-`w` from the vertex stage as the view depth and computes
-`fog = clamp((far - depth) / (far - near), 0, 1)`, then
-`mix(fog_color, lit, fog)`. `clip.w` is exact for a standard perspective
-projection and is a distance in **render** units, so the level-unit `near`/`far`
+satisfies the 16-byte alignment rule. The vertex stage computes
+`fog = clamp((far - distance) / (far - near), 0, 1)` and the fragment shader
+`mix(fog_color, lit, fog)`. As in the original (CONFIRMED in its shader for the classic
+graphics), `distance` is the one from the eye to the corner, not the depth, so there is more
+fog at the sides of the picture; and the fog goes evenly from corner to corner of a face. The
+distance is worked out from the clip space, whose sides are divided by the lengths of the first
+two rows of the matrix. It is in **render** units, so the level-unit `near`/`far`
 are multiplied by `SceneTransform.scale` when the uniform is written; the fog
 factor is therefore independent of the scene transform. The fog colour is the
 realm-blended back colour (INFERRED), in the values that are shown. A unit with no fog range sets `enabled` to

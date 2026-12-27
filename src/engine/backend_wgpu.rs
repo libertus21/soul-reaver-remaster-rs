@@ -308,7 +308,9 @@ struct Out {
 @vertex
 fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> Out {
     let clip = u.mvp * vec4<f32>(pos, 1.0);
-    return Out(clip, uv, color, clip.w);
+    let wide = length(vec3<f32>(u.mvp[0].x, u.mvp[1].x, u.mvp[2].x));
+    let high = length(vec3<f32>(u.mvp[0].y, u.mvp[1].y, u.mvp[2].y));
+    return Out(clip, uv, color, length(vec3<f32>(clip.x / wide, clip.y / high, clip.w)));
 }
 
 fn clear_of_fog(depth: f32) -> f32 {

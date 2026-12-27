@@ -55,6 +55,10 @@ ways is two materials. `render::Faces` has the pipelines. Faces that mix are
 drawn after the solid ones, in the values that are shown; what is nearer hides
 them and they hide nothing.
 
+In the original (CONFIRMED in its code) the faces that cover half and those that add do not hide what is
+behind either, and the fog colours all faces alike. So far away a face that adds still adds the colour of
+the fog, or half of it.
+
 ## Check
 
 Rendered without a window, before and after: the black triangle in the fire of
@@ -66,7 +70,4 @@ behind through, the railings of `intvaly1` are open, the round floor of
 
 - The holes are cut where the filtered alpha is below one half. The original's
   shaders cut at 0.9 in most cases, which eats a little more of the edge.
-- Fog takes the light of a face that adds. How the original fogs them was not
-  read.
-- Whether a face that mixes hides those behind it in the original was not read.
 - The viewers of the command line draw all faces solid.
