@@ -926,7 +926,7 @@ impl CollisionMesh {
 
     /// [`Self::ground_height`] over the upward-facing triangles only: a probe
     /// that starts above the feet must not stop on a ceiling.
-    fn highest_floor(&self, h0: i32, h1: i32, max_up: i32) -> Option<i32> {
+    pub fn highest_floor(&self, h0: i32, h1: i32, max_up: i32) -> Option<i32> {
         self.highest_surface(h0, h1, max_up, true).map(|(height, _)| height)
     }
 

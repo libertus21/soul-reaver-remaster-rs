@@ -18,6 +18,9 @@ const RANGED_STRIDE: usize = 0x10;
 const ANIM_LIST: usize = 0x40;
 /// The bones of its right and left hand.
 const HANDS: usize = 0x23;
+/// The two bones that its shadow lies between, and the flag of an object that has one.
+const FEET: usize = 0x20;
+const HAS_SHADOW: usize = 0x200;
 /// The kind of a `hunter`, and where its record has what is its own: how long it throws
 /// flames, in frames of 33 ms.
 pub const HUNTER: u32 = 0x4008;
@@ -282,6 +285,8 @@ pub struct MonsterMoves {
     /// `+0x18` and `+0x22`: the bone a dead body bleeds from, and the one that
     /// wounds without a striking body are at.
     pub bleeds: [usize; 2],
+    /// `+0x20` and `+0x21`: the bones that its shadow lies between, if it has one.
+    pub feet: Option<[usize; 2]>,
     /// `+0x25`: the bone that blood comes out of while a weapon goes through it, and
     /// `+0x26` and `+0x27`: the frames of that clip at which it bursts out and at which it runs.
     pub pierced: (usize, [i64; 2]),
@@ -472,6 +477,8 @@ impl MonsterMoves {
             })
         });
         let bleeds = [usize::from(*data.get(record + 0x18)?), usize::from(*data.get(record + 0x22)?)];
+        let feet = [usize::from(*data.get(record + FEET)?), usize::from(*data.get(record + FEET + 1)?)];
+        let feet = u32_at(data, 0).is_some_and(|flags| flags & HAS_SHADOW != 0).then_some(feet);
         let splinters = u32_at(data, record + SPLINTERS).filter(|&at| at != 0).and_then(|at| Splinters::read(data, at));
         let melchiah = crate::engine::melchiah::Traits::read(data, record);
         let mut kain = crate::engine::kain::Traits::read(data, record);
@@ -490,7 +497,7 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
-        Some(Self { ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

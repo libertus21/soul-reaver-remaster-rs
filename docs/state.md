@@ -141,6 +141,7 @@ python -B tools/py/progress.py --write
 - [x] The trails of light of his blows
 - [x] Glass, water and light that are seen through ([notes](notes/transparent-faces.md))
 - [~] Light on Raziel, the monsters and the objects ([notes](notes/object-lighting.md))
+- [x] The shadow under Raziel and the monsters ([notes](notes/shadows.md))
 - [x] The flickering light of a torch ([notes](notes/torch-light.md))
 - [x] Night, dawn, day and dusk ([notes](notes/daytime.md))
 - [x] Snow, rain and fog ([notes](notes/weather.md))

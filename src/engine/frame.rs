@@ -287,6 +287,7 @@ use crate::engine::events::{EngineEvent, EventQueue};
 use crate::engine::input::{InputButton, InputEvent, InputFrame, InputQueue};
 use crate::engine::event_runtime::{EventRuntime, UNIT_ENTERED, controller_word};
 use crate::engine::event_runtime::abroad::Abroad;
+use crate::engine::shadows::{self, Under};
 use crate::engine::shatter::Splinters;
 use crate::engine::force::{self, Bolt, Thing};
 use crate::engine::thrown::Missile as Flies;
@@ -4554,6 +4555,28 @@ impl FrameState {
         self.player_hits
     }
 
+    /// Where the shadow of Raziel or a monster falls. Whoever hangs, climbs or is
+    /// held has none, nor does a body that was placed dead.
+    pub fn shadow_under(&self, id: LiveId) -> Option<Under> {
+        let at = self.live.get(id).ok().filter(|object| object.visible)?.position;
+        let (feet, below) = if self.player == Some(id) {
+            if self.player_climb.is_some() || self.player_ledge.is_some() {
+                return None;
+            }
+            (shadows::RAZIEL_FEET, shadows::BELOW)
+        } else {
+            let brain = self.monsters.get(&id).filter(|brain| !brain.held() && !brain.corpse())?;
+            (brain.setup.moves.as_ref()?.feet?, shadows::MONSTER_BELOW)
+        };
+        if self.player == Some(id) && self.player_grounded {
+            return Some(Under { feet, floor: at[UP] });
+        }
+        let solids = self.solids.iter().filter(|(solid, _)| **solid != id && !self.cast.away(**solid)).map(|(_, mesh)| mesh);
+        let floors = [self.world.monster_walls(), &self.floor_beyond].into_iter().chain(solids);
+        let floor = floors.filter_map(|mesh| mesh.highest_floor(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP].saturating_add(shadows::ABOVE))).max()?;
+        (floor > at[UP] - below).then_some(Under { feet, floor })
+    }
+
     /// The live monsters' AI states, in id order.
     pub fn monster(&self, id: LiveId) -> Option<&MonsterBrain> {
         self.monsters.get(&id)
@@ -8559,6 +8582,27 @@ pub(crate) mod tests {
         frame.direct(5, CastOrder::Effect(1));
         assert_eq!((frame.wrecks().len(), frame.take_effect_orders()), (1, vec![]));
         assert!(frame.live.get(gate).is_ok_and(|object| object.visible));
+    }
+
+    #[test]
+    fn his_shadow_lies_on_the_floor_unless_he_hangs_or_is_too_high() {
+        let mut frame = FrameState::new(world_with_floor(0, 10));
+        let player = frame.player().expect("player");
+        let mut floor = |up: i32, grounded: bool| {
+            assert!(frame.place_player([0, 0, up]));
+            frame.player_grounded = grounded;
+            frame.shadow_under(player).map(|under| under.floor)
+        };
+        assert_eq!(floor(40, true), Some(40), "on his feet it is at them");
+        assert_eq!(floor(900, false), Some(0));
+        assert_eq!(floor(1280, false), None);
+        let mut frame = under_a_ledge();
+        let hangs = (1..300).any(|index| {
+            tick(&mut frame, index);
+            frame.player_ledge.is_some()
+        });
+        assert!(hangs);
+        assert_eq!(frame.shadow_under(frame.player().expect("player")), None);
     }
 
     #[test]

@@ -156,6 +156,7 @@ the runtime `+0x20` is file `+0x10`, and the runtime `+0x40` is file `+0x30`.
 | `+0x16` | default variant index | command-6 default |
 | `+0x18` | the bone it bleeds from without health (`particles.md` §11) | thrown against a wall |
 | `+0x19` | the bone the monster looks from | line of sight |
+| `+0x20`, `+0x21` | the bones of its feet, for its shadow (`shadows.md`) | drawing |
 | `+0x22` | the bone of the wounds that no body made | markers, walls, fire, water, sun |
 | `+0x28` | variant count (1..3 shipped) | variant clamp |
 | `+0x30` | pointer to the variant pointer array | variant lookup |
