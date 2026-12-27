@@ -61,8 +61,8 @@ The script's host is the animation **source**; the cues play on **Raziel**:
   (`vmoface05`, `vmounder02`, ...). In the original `0x0E` sets bit 2 of the
   VMO flags and `0x0D` clears it (enable/disable). The script timeline records
   them and headless prints `script-vmo object=<name> tick=<tick> enabled=<bool>`;
-  windowed logs `script-vmo applied ...` when the tick arrives. The engine has
-  no VMO renderer yet, so these cues do not draw the effect objects.
+  windowed logs `script-vmo applied ...` when the tick arrives. The scene draws
+  these parts by themselves (`vmo-table.md`); these cues are only diagnostics.
 - Headless prints `script-anim host=<host> tick=<tick> clip=<clip> mode=<once|loop> end_frame=<end_frame>`
   per cue before the tracker lines; the digest is unchanged (presentation only).
 - Windowed (`PlayApp::apply_script_anim`, after `cutscene.update`): at
@@ -98,8 +98,8 @@ The script's host is the animation **source**; the cues play on **Raziel**:
   the intro); the section count/range machinery (`host+0x194`/+0x1B8) is not
   ported; a nonzero script `start` (none in the cutscene scripts) is not
   applied.
-- VMO enable/disable cues are modelled as data and diagnostics only: there is
-  no VMO effect renderer in the port yet.
+- VMO enable/disable cues are data and diagnostics only. What draws those parts
+  is in `vmo-table.md`.
 - Camera/voices are unchanged; `undhost` itself is no longer animated by the
   script; windowed diagnostics print `script-anim applied actor=raziel
   host=<h> tick=<t> clip=<c>` when a cue is forced (first MOVIE1 cue at tick
@@ -108,6 +108,6 @@ The script's host is the animation **source**; the cues play on **Raziel**:
 ## Sound actions
 - Script `Kind::Sound` actions (`0x0D` start, `0x0E` stop, `0x7F` volume, `0x80` pitch) are scheduled as `SoundCue` entries with the target sound descriptor index and value. Headless prints `script-sound sound=<n> tick=<t> action=<start|stop|volume|pitch> value=<v>` per cue; windowed logs `script-sound applied ...` when due. No SFX mixer/playback yet.
 
-- PlayApp keeps mo_active: object -> enabled updated from the script-vmo applied cues, ready for the VMO renderer hook (effects are still not drawn).
+- PlayApp keeps mo_active: object -> enabled updated from the script-vmo applied cues, for the diagnostics.
 - `PlayApp` mantiene `sound_state: descriptor -> (playing, volume, pitch)` desde los `SoundCue` aplicados; el mezclador real de SFX sigue pendiente.
 - Host animation cues are also forced on the placed actor whose name matches the script host (`ActorAnimations::force_clip_by_name`) so non-player host models play the same clip timeline; the override is cleared at the PuppetShow end.
