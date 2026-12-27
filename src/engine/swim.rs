@@ -43,6 +43,8 @@ const DIVE_TILT_FROM: i64 = 200;
 const DIVE_TILT_UNTIL: i64 = 1200;
 /// The surface kick's push: clip 66's event bit 1, from time 500 to 600.
 const SURF_PUSH: std::ops::Range<i64> = 500..600;
+/// From this depth on the water rocks him no more than here.
+const DEEPEST: i64 = 0xC00;
 /// A coil or a dart waits for its clip's second frame.
 const SECOND_FRAME: i64 = 200;
 /// The leap out of the water from a dart: forward 21, up 195.
@@ -175,6 +177,9 @@ pub struct Swim {
     queued: bool,
     /// A coil asked for before the clip's second frame.
     coil_asked: bool,
+    /// Where in its circle the rocking of the water is, in half steps of a
+    /// binary angle.
+    rocks: i64,
 }
 
 /// `instance->Accl = damp(Vel, damping)` (`SetDampingPhysics`).
@@ -234,6 +239,7 @@ impl Swim {
             ticks: 0,
             queued: false,
             coil_asked: false,
+            rocks: 0,
         };
         swim.switch(swims, Stroke::Float);
         swim
@@ -289,6 +295,7 @@ impl Swim {
 
     fn start_under(&mut self, swims: &Swims) {
         self.phase = Phase::Under;
+        self.rocks = 0;
         self.set_velocity(0, swims.tuning.under_deceleration);
         self.switch(swims, Stroke::Float);
     }
@@ -354,6 +361,9 @@ impl Swim {
                     self.pelvis[2] -= DIVE_SINK * T;
                 }
                 let depth = self.pelvis()[2] - water;
+                if self.phase == Phase::Under && depth < 0 {
+                    self.rock(tuning, depth);
+                }
                 self.play_on(tuning, swims, buttons, -TREAD_DEPTH < depth && depth < 0);
             }
         }
@@ -365,6 +375,14 @@ impl Swim {
             self.sink = [0, self.sink[1]];
         }
         self.water(swims, water, world)
+    }
+
+    /// Under water it rocks him up and down, more the deeper he is. Both parts
+    /// are whole units, as in the original: near the surface nothing is left.
+    fn rock(&mut self, tuning: &SwimTuning, depth: i32) {
+        self.rocks = (self.rocks + tuning.water_frequency) % (2 * 0x1000);
+        let far = i64::from(-depth).min(DEEPEST) * tuning.water_amplitude / DEEPEST;
+        self.pelvis[2] += sin_cos(self.rocks / 2).1 * far / 0x1000 * T;
     }
 
     /// The buttons: a kick (or one more after this one), the coil and the
@@ -566,6 +584,8 @@ pub(crate) mod tests {
         Swims {
             tuning: SwimTuning {
                 fall_damping: 320,
+                water_frequency: 24,
+                water_amplitude: 8,
                 under_deceleration: 2,
                 under_kick_velocity: 48,
                 under_kick_accel: 8,
@@ -703,6 +723,29 @@ pub(crate) mod tests {
         assert_eq!(swim.pitch, MAX_TILT);
         assert!(swim.pelvis()[2] < -SURFACE_DEPTH - 8 * ticks, "he sinks, and past level swims down");
         assert_eq!((swim.phase, swim.stroke), (Phase::Under, Stroke::Kick), "held, he kicks at once");
+    }
+
+    #[test]
+    fn the_water_rocks_him_more_the_deeper_he_floats() {
+        let sway = |depth: i64| {
+            let swims = swims();
+            let mut swim = Swim::sink(&swims, [0, 0, 0], 1024, 0, 0);
+            swim.tick(&swims, Buttons::default(), 5000, &open_water());
+            assert_eq!(swim.phase, Phase::Under);
+            swim.pelvis[2] = -depth << 12;
+            // Once around: 4096 / 24 frames of two ticks.
+            let heights: Vec<i32> = (0..342).map(|_| {
+                swim.tick(&swims, Buttons::default(), 0, &open_water());
+                swim.pelvis()[2]
+            }).collect();
+            assert!((heights[341] + depth as i32).abs() <= 8, "he is back: {}", heights[341]);
+            heights.iter().max().unwrap() - heights.iter().min().unwrap()
+        };
+        assert_eq!(sway(380), 0);
+        let [shallow, deep, deepest] = [1000, 3100, 9000].map(sway);
+        assert!(0 < shallow && shallow < 100, "{shallow}");
+        // From 3072 on it grows no more; over that he sways a little less.
+        assert!(350 < deep && deep <= deepest && deepest < 440, "{deep} {deepest}");
     }
 
     #[test]

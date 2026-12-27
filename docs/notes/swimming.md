@@ -26,12 +26,13 @@ line's end.
 
 ## 2. The tuning
 
-These are twelve of the 23 swim words, from `+0x44` of the player data
+These are most of the 23 swim words, from `+0x44` of the player data
 block. Speeds are units per 1/30 s frame.
 
 | Word | Name | Value |
 |---|---|---|
 | 0 | fall damping | 320 |
+| 1, 2 | the rocking of the water: step, strength | 24, 8 |
 | 3 | under: deceleration | 2 |
 | 4, 5 | under: kick velocity, acceleration | 48, 8 |
 | 6, 7 | under: swim velocity, its deceleration | 36, 3 |
@@ -42,7 +43,7 @@ block. Speeds are units per 1/30 s frame.
 | 20, 21 | surface: least and most tilt | 256, 512 |
 | 22 | surface: kick deceleration | 3 |
 
-The other words are the water's bobbing and the stealth speed.
+Word 8 (2560) is the stealth speed.
 
 ## 3. The states
 
@@ -55,6 +56,12 @@ When he no longer falls, the swim state starts. His tilt starts at `0`.
 
 **Under water.**
 
+- The water rocks him up and down, in this state only (not at the surface, in a dive nor in a
+  coil). Each 1/30 s frame:
+  - an angle that begins at 0 goes on by 24, of 4096 for a whole turn: 5.7 s;
+  - `far = depth of bone 1 * 8 / 3072`, a whole number, with 3072 as the deepest that counts;
+  - he goes up by `cos(angle) * far`, a whole number too. So less than 384 under the surface he
+    does not move, and from 3072 on he sways about 400 in all.
 - He floats with clip 63 (the head plays 61), blend 16.
 - A jump press is a kick:
   - speed toward 48 at 8 a frame;
@@ -212,7 +219,9 @@ door and reaches `fire5` with the torch still in his hand, and out.
   - throwing, glyphs and soul eating in water.
 - The headless `--input-script` presses one button at a time, so the dive
   (jump and forward together) is checked by the tests only.
-- Not shown: the bobbing and any underwater colour. The bubbles and the splashes are in
+- The original does not colour the picture under water. The levels have a fog for it
+  (`level-format.md` §3), which its code never reads, and only the camera, the bodies, the
+  bubbles and the monsters ask for the height of the water. The bubbles and the splashes are in
   `water.md` §6.
 - Under water a face across bone 1's step stops him. The original's body
   collision is not reproduced.
