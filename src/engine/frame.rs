@@ -285,6 +285,7 @@ use crate::engine::picture::{Fade, Shake};
 use crate::engine::cast::{Cast, CastOrder, Manner};
 use crate::engine::gaze::Gaze;
 use crate::engine::glyphs::Touched;
+use crate::engine::hum;
 use crate::engine::lighting::Shine;
 use crate::engine::soundscape::{Cue, SoundOrder};
 use crate::engine::shatter::Wreck;
@@ -714,8 +715,10 @@ pub struct FrameState {
     touched: Vec<Touched>,
     music_orders: Vec<(usize, bool)>,
     sound_cues: Vec<Cue>,
-    /// The power he began to use. Only a window takes it.
-    hum: Option<usize>,
+    /// What his voices should begin. Only a window takes it.
+    hum: Option<hum::Start>,
+    /// The bolt that he gathers with this throw, if it is one.
+    player_gathers: Option<hum::Held>,
     /// What broke and still has pieces in the air.
     wrecks: Vec<Wreck>,
     /// What happened to the weapons that may sound.
@@ -1015,6 +1018,7 @@ impl FrameState {
             music_orders: Vec::new(),
             sound_cues: Vec::new(),
             hum: None,
+            player_gathers: None,
             happenings: Vec::new(),
             wrecks: Vec::new(),
             frozen: false,
@@ -2648,8 +2652,26 @@ impl FrameState {
                 self.lap_light = Some(Some(*place));
                 let blow = Blow { from: at, damage: constrict::BLOW, push_distance: 0, push_frames: 0, fire: false };
                 self.struck(id, *place, blow);
+                self.cue([Cue::rounds(at)]);
             }
         }
+    }
+
+    /// What his voices should begin since the last call.
+    pub fn take_hum(&mut self) -> Option<hum::Start> {
+        self.hum.take()
+    }
+
+    /// What he does that sounds as long as it lasts.
+    pub fn sounding(&self) -> Option<hum::Held> {
+        let slides = || self.player_swim.is_none() && self.puppet.is_none() && self.downhill().is_some();
+        self.player_toss.as_ref().and(self.player_gathers).or_else(|| slides().then_some(hum::Held::Slide))
+    }
+
+    /// The way down of a slope that he cannot stand on.
+    fn downhill(&self) -> Option<[f32; 2]> {
+        let at = self.player_position().filter(|_| self.player_grounded && self.player_jump.is_none())?;
+        self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP], self.footing)
     }
 
     /// Who runs around something with a light behind.
@@ -3085,6 +3107,7 @@ impl FrameState {
         if shakes {
             let (frames, percent) = crate::engine::glyphs::STONE_SHAKE;
             self.obey_scene(PlayerOrder::Shake(frames, percent));
+            self.hum = Some(hum::Start::Stamp);
         }
         for shot in shots {
             // It flies at the middle of him.
@@ -3602,6 +3625,7 @@ impl FrameState {
         let moves = if shot { self.player_moves.shot.clone() } else if force { self.player_moves.force.clone() } else { class.checked_sub(1).and_then(|class| self.player_moves.tosses.get(class)?.clone()) };
         let Some(moves) = moves else { return false };
         (self.player_force, self.player_shot) = ((shot || force).then_some(0), shot);
+        self.player_gathers = if shot { Some(hum::Held::Reaver) } else { force.then_some(hum::Held::Force) };
         self.player_crouching = false;
         self.climb_plays += 2;
         self.player_toss = Some(Toss::start(moves, self.climb_plays));
@@ -5711,10 +5735,7 @@ impl FrameState {
             self.stride = Stride::Still;
         }
         // A slope over 45 degrees, or what a script says, carries him down faster than he climbs.
-        let slide = self.player_position().filter(|_| self.player_grounded && self.player_jump.is_none()).and_then(
-            |at| self.world.collision.downhill(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP], self.footing),
-        );
-        let planned = match slide {
+        let planned = match self.downhill() {
             Some(down) => {
                 let step = planned.unwrap_or([0; 2]);
                 Some([0, 1].map(|axis| step[axis] + (down[axis] * SLIDE_PER_TICK).round() as i32))
@@ -7091,11 +7112,12 @@ pub(crate) mod tests {
             frame.place_player([1000, 0, rise / 2]);
             frame.queue_input(InputEvent::press(InputButton::Right));
             (0..10).for_each(|index| tick(&mut frame, index));
-            frame.player_position().expect("a player")
+            (frame.player_position().expect("a player"), frame.sounding())
         };
-        let gentle = slope(1900);
-        assert!(gentle[0] > 1200 && gentle[2] > 1100, "43 degrees: he climbs, {gentle:?}");
-        let steep = slope(2800);
+        let (gentle, sound) = slope(1900);
+        assert!(gentle[0] > 1200 && gentle[2] > 1100 && sound.is_none(), "43 degrees: he climbs, {gentle:?}");
+        let (steep, sound) = slope(2800);
+        assert_eq!(sound, Some(crate::engine::hum::Held::Slide));
         assert!(steep[0] < 950, "54 degrees: he slides, {steep:?}");
     }
 
@@ -8183,6 +8205,7 @@ pub(crate) mod tests {
                 lights.push(frame.circle().map(|circle| circle.closed));
             }
             lights.dedup();
+            assert_eq!(frame.take_sound_cues().iter().filter(|cue| cue.sound == 0x30).count(), ways.iter().filter(|way| **way != 0).count());
             (ways.into_iter().filter(|way| *way != 0).collect::<Vec<_>>(), lights)
         };
         let (behind, closed) = (Some(None), Some(Some([0; 3])));
@@ -9650,6 +9673,7 @@ pub(crate) mod tests {
         frame.player_facing = Some(1024);
         frame.queue_input(InputEvent::press(InputButton::Throw));
         run(frame, 1, 30);
+        assert_eq!(frame.sounding(), frame.has_force().then_some(crate::engine::hum::Held::Force));
         frame.queue_input(InputEvent::release(InputButton::Throw));
         run(frame, 31, 20);
     }
@@ -9661,7 +9685,7 @@ pub(crate) mod tests {
             frame.player_abilities = abilities;
             throw_force(&mut frame);
             run(&mut frame, 51, 200);
-            assert!(frame.bolts().is_empty());
+            assert!(frame.bolts().is_empty() && frame.sounding().is_none());
             let forced = frame.marks().contains(&(super::Struck::Object(id), crate::engine::event_runtime::FORCED));
             (block_at(&frame, id)[1] - 1500, forced, frame.player_view().done & super::near::FORCE != 0)
         };

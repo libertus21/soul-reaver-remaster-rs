@@ -62,7 +62,6 @@ It ends in a ring that grows from 20 to 512 (effect 23 of the rings) and sound 1
 
 - He cannot throw it while he swims, as he can in the original.
 - Some monsters are also knocked in a way of their own; not done.
-- The hum in his hand, almost silent in the original, is not played.
 - The door of `aluka20` wants a bolt that he throws from another unit. Bolts do go
   through doorways, but the place to throw it from was not found: from `aluka33` a
   grate stops it, from `aluka21` a pillar.
