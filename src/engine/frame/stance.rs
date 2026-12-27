@@ -2,7 +2,7 @@
 //! (`docs/notes/facing-an-enemy.md`).
 
 use super::*;
-use crate::player_moves::LUNGE;
+use crate::player_moves::{LUNGE, STANCE};
 
 /// An enemy counts this near along the floor, and this far over or under him.
 const NEAR: i64 = 0x780;
@@ -208,10 +208,9 @@ impl FrameState {
             Step::Walk(way) => &clips.walks[way],
             Step::Dodge(way) => &clips.dodges[way - 1],
         };
-        // With something in hand his chest keeps its own clip.
-        let class = self.held_weapon().map(|weapon| usize::from(weapon.class)).or(self.blade().map(|_| 4));
-        let armed = class.and_then(|class| *clips.armed.get(class.checked_sub(1)?)?);
-        let sections = armed.filter(|_| !matches!(stance.step, Step::Dodge(_))).map(|[_, chest, head]| [gait.clips[0], chest, head]);
+        // With something in hand his chest stays in the stance while he steps.
+        let armed = self.in_hand().and_then(|armed| armed.get(&STANCE)).filter(|_| !matches!(stance.step, Step::Dodge(_)));
+        let sections = armed.map(|&[chest, head]| [gait.clips[0], chest, head]);
         let clip = PlayerClip { looping: gait.looping, leave_frames: 3, ..PlayerClip::once(gait.clips[0], gait.blend) };
         Some(PlayerClip { serial: stance.play.serial(), sections, ..clip })
     }
@@ -238,7 +237,6 @@ mod tests {
             stand: gait(55, true, [0, 0]),
             walks: [12, 15, 13, 14].map(|clip| gait(clip, true, [0, -30])),
             dodges: [gait(93, false, [-80, 0]), gait(91, false, [0, 80]), gait(92, false, [80, 0])],
-            armed: [None; 4],
         };
         let mut combos = moves();
         combos.combos[LUNGE] = combos.combos[0].clone();

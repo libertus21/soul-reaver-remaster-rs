@@ -242,6 +242,7 @@ pub(crate) mod tests {
             missed: [None, None],
             flinches: [None, None],
             stances: None,
+            armed: Default::default(),
             reave: None,
             blade: None,
             hand: [0; 3],
