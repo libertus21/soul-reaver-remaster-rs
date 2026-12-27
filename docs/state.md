@@ -33,7 +33,6 @@ python -B tools/py/progress.py --write
 - [x] Vertices that move: water, torchlight, beams of light ([notes](notes/vmo-table.md))
 - [~] Rooms are solid: Raziel is one simple shape, and in 5 levels of 326 a random walk falls out ([notes](notes/engine-collision.md))
 - [~] Flooding and draining rooms ([notes](notes/water.md))
-- [ ] The surface of a warp gate that fades while its room changes
 
 ## Realms
 

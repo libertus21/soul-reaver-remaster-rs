@@ -727,6 +727,8 @@ pub struct FrameState {
     gaze: Gaze,
     /// How the scripts have Raziel lit.
     player_shine: Shine,
+    /// Whether each monster was last over a floor in the shade. Raziel's is in his [`Shine`].
+    shaded: BTreeMap<LiveId, bool>,
     fade: Fade,
     shake: Shake,
     scene_cues: Vec<SceneCue>,
@@ -1050,6 +1052,7 @@ impl FrameState {
             puppet: None,
             gaze: Gaze::default(),
             player_shine: Shine::default(),
+            shaded: BTreeMap::new(),
             fade: Fade::first(&unit),
             shake: Shake::default(),
             scene_cues: Vec::new(),
@@ -1478,6 +1481,7 @@ impl FrameState {
         std::mem::swap(&mut self.anchors, &mut next.anchors);
         std::mem::swap(&mut self.cast, &mut next.cast);
         std::mem::swap(&mut self.monsters, &mut next.monsters);
+        std::mem::swap(&mut self.shaded, &mut next.shaded);
         std::mem::swap(&mut self.planner, &mut next.planner);
         std::mem::swap(&mut self.planner_beat, &mut next.planner_beat);
         (self.ways_beyond, next.ways_beyond) = (Vec::new(), Vec::new());
@@ -1709,6 +1713,7 @@ impl FrameState {
         self.anchors.clear();
         self.cast = Cast::default();
         self.monsters.clear();
+        self.shaded.clear();
         (self.planner, self.ways_beyond) = (Planner::default(), Vec::new());
         self.souls.clear();
         self.flights.clear();
@@ -2303,13 +2308,14 @@ impl FrameState {
         if Some(id) == self.player {
             return Shine { sieve: self.sieve(), ..self.player_shine };
         }
+        let shaded = self.shaded.get(&id).copied().unwrap_or(false);
         let monster = self.monsters.get(&id);
         let charred = monster.is_some_and(MonsterBrain::charred);
         let stone = monster.map_or(0, MonsterBrain::stone);
         let dissolving = monster.and_then(MonsterBrain::dissolving);
         let sieve = monster.and_then(MonsterBrain::sieve);
         let faint = self.haze(id);
-        Shine { charred, stone, faint, dissolving, sieve, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
+        Shine { shaded, charred, stone, faint, dissolving, sieve, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
     /// Take the player out of a script's hands.
@@ -4571,10 +4577,36 @@ impl FrameState {
         if self.player == Some(id) && self.player_grounded {
             return Some(Under { feet, floor: at[UP] });
         }
+        self.floor_near(id, at, below).map(|floor| Under { feet, floor })
+    }
+
+    /// The height of the floor under an object at `at`, of the room or of a solid
+    /// object, when it is less than `below` down.
+    fn floor_near(&self, id: LiveId, at: [i32; 3], below: i32) -> Option<i32> {
         let solids = self.solids.iter().filter(|(solid, _)| **solid != id && !self.cast.away(**solid)).map(|(_, mesh)| mesh);
         let floors = [self.world.monster_walls(), &self.floor_beyond].into_iter().chain(solids);
         let floor = floors.filter_map(|mesh| mesh.highest_floor(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP].saturating_add(shadows::ABOVE))).max()?;
-        (floor > at[UP] - below).then_some(Under { feet, floor })
+        (floor > at[UP] - below).then_some(floor)
+    }
+
+    /// See whether Raziel and the monsters are over a floor in the shade. As in the
+    /// original it counts when they are in the air, or have just come: on their
+    /// feet they keep the light they landed with (`docs/notes/object-lighting.md`).
+    fn tick_shade(&mut self) {
+        let airborne = self.player.filter(|_| !self.player_grounded);
+        let monsters = self.monsters.iter().filter(|(id, brain)| brain.falls() || !self.shaded.contains_key(id)).map(|(id, _)| *id);
+        let looks: Vec<LiveId> = airborne.into_iter().chain(monsters).collect();
+        for id in looks {
+            let Ok(at) = self.live.get(id).map(|object| object.position) else { continue };
+            let Some(floor) = self.floor_near(id, at, shadows::BELOW) else { continue };
+            let shade = self.world.shades.as_ref().and_then(|shades| shades.highest_floor(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP].saturating_add(shadows::ABOVE)));
+            let shaded = shade == Some(floor);
+            if self.player == Some(id) {
+                self.player_shine.shaded = shaded;
+            } else {
+                self.shaded.insert(id, shaded);
+            }
+        }
     }
 
     /// The live monsters' AI states, in id order.
@@ -4899,6 +4931,7 @@ impl FrameState {
             self.abroad.stage.air.tick(self.realm.settled());
         }
         self.tick_gate_surface();
+        self.tick_shade();
         // The scripts begin when everything they name is there.
         if self.spawn_queue.is_empty()
             && let Some(mut events) = self.event_runtime.take()
@@ -8603,6 +8636,32 @@ pub(crate) mod tests {
         });
         assert!(hangs);
         assert_eq!(frame.shadow_under(frame.player().expect("player")), None);
+    }
+
+    #[test]
+    fn he_is_in_the_shade_of_the_floor_that_he_came_down_on() {
+        let mut world = world_with_floor(0, 10);
+        let corners = [[-100, -100, 0], [100, -100, 0], [0, 100, 0]];
+        world.shades = Some(CollisionMesh::from_room_triangles(&corners, &[[0, 1, 2]]));
+        let mut frame = FrameState::new(world);
+        let player = frame.player().expect("player");
+        let mut shaded = |at: [i32; 3], grounded: bool| {
+            assert!(frame.place_player(at));
+            frame.player_grounded = grounded;
+            frame.tick_shade();
+            frame.shine(player).shaded
+        };
+        assert!(!shaded([0, 0, 0], true), "on his feet it does not count");
+        assert!(shaded([0, 0, 300], false));
+        assert!(shaded([400, 0, 0], true), "he takes it with him");
+        assert!(!shaded([400, 0, 300], false));
+        assert!(shaded([0, 0, 300], false));
+        let monster = frame.live.iter().map(|(id, _)| id).find(|id| *id != player);
+        frame.shaded.extend(monster.map(|id| (id, true)));
+        let mut next = FrameState::without_player(world_with_floor(0, 10));
+        frame.walk_into_unit(&mut next, [0; 3]);
+        assert!(frame.shine(frame.player().expect("player")).shaded, "through a doorway too");
+        assert_eq!((frame.shaded.len(), next.shaded.len()), (0, usize::from(monster.is_some())), "the others stay in their unit");
     }
 
     #[test]

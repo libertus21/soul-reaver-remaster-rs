@@ -90,6 +90,18 @@ dimmed by it (`daytime.md` §2).
 A shown value of 128 draws the texture as it is, so light can make a texture up
 to twice as bright.
 
+### A floor in the shade (2026-12-27)
+
+A face of a room whose texture record has the bit `0x4000` at `+0x0A` is in the shade. The three lights
+of whoever is over it count half; the back colour does not change. CONFIRMED in the code.
+
+- The original looks for it in the frames that did not already find the floor for a step: in the air, or
+  just after coming. On his feet Raziel keeps the light that he landed with, wherever he walks.
+- It looks at the floor from 256 above the feet to 1280 below. An object under them is no shade, and
+  with nothing there it stays as it was.
+- Six levels have such faces, 9889 in all: `tower1`, `intvaly1`, `pillar3`, `litein1` and `litetun1`, and
+  `stone8`, where none is a floor (`tools/py/shade_census.py`).
+
 ### The normals (2026-12-27)
 
 A model does not hold its normals. It names them by number in a table of 244 vectors of length
@@ -119,7 +131,8 @@ has its own.
 
 ## Limits
 
-- An object flag that halves the light is not applied.
+- The half light of the shade is for Raziel and the monsters. The original has it for whatever object looks
+  for its floor, and which others do was not seen. A monster looks when it comes and when it falls (INFERRED).
 - A realm shift mixes the light directions in a straight line. The original turns
   them when they are far apart.
 - The back colour moves each drawn frame, not each game frame.
