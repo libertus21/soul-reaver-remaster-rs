@@ -674,6 +674,7 @@ impl SceneAssets {
         let own = id.filter(|_| beside.is_none());
         let shown = beside.map_or(&self.room_shown, |(look, _)| &look.shown);
         let hour = shown.light.map_or([realm::ONE; 3], |(scale, _)| scale);
+        let hour = if shine.shaded { hour.map(|scale| scale / 2) } else { hour };
         let group = lights.group(shine.groups, class == RenderClass::Raziel, self.weight).dimmed(hour);
         let back = if matches!(class, RenderClass::Raziel | RenderClass::Monster) {
             let floor = lighting::floor_under(&room.positions, &room.indices, at).filter(|_| shine.floor);

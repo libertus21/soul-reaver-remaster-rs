@@ -154,6 +154,8 @@ impl Lights {
 pub struct Shine {
     pub groups: [u8; 2],
     pub floor: bool,
+    /// It is over a floor in the shade.
+    pub shaded: bool,
     /// The world killed it: its skin is nearly black.
     pub charred: bool,
     /// How much of it is stone, up to `0x1000`.
@@ -167,6 +169,9 @@ pub struct Shine {
     /// The bars that it goes through.
     pub sieve: Option<Sieve>,
 }
+
+/// The bit of a texture record (`+0x0A`) that puts a face of a room in the shade.
+pub const TEXTURE_SHADED: u16 = 0x4000;
 
 /// What is left of each colour of a charred body, of 255.
 const CHARRED: u16 = 0x10;
@@ -186,7 +191,7 @@ pub fn char(colour: [u8; 3]) -> [u8; 3] {
 
 impl Default for Shine {
     fn default() -> Self {
-        Self { groups: [0; 2], floor: true, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None, sieve: None }
+        Self { groups: [0; 2], floor: true, shaded: false, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None, sieve: None }
     }
 }
 

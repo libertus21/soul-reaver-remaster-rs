@@ -628,6 +628,8 @@ pub struct RoomTriangles {
     pub water: Vec<u32>,
     /// The faces with [`crate::engine::melchiah::TEXTURE_BARS`], a flag each.
     pub bars: Vec<bool>,
+    /// Whether each face is in the shade: whoever is over it gets half the light.
+    pub shaded: Vec<bool>,
     /// The faces with [`crate::engine::zephon::TEXTURE_STINGS`], a flag each.
     pub stings: Vec<bool>,
 }
@@ -1004,6 +1006,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             triangles.water.extend(water.then_some(triangles.faces.len() as u32 - 1));
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
+            triangles.shaded.push(has_texture_attribute(data, record, at, crate::engine::lighting::TEXTURE_SHADED));
             triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));
         }
     }

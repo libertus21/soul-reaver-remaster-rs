@@ -69,6 +69,8 @@ pub struct World {
     pub bars: Option<[CollisionMesh; 2]>,
     /// The bars that stop Raziel, which he can learn to go through.
     pub gratings: Option<CollisionMesh>,
+    /// The faces in the shade, alone.
+    pub shades: Option<CollisionMesh>,
     /// The faces Raziel can climb, alone (`docs/notes/wall-climbing.md`).
     pub climbable: CollisionMesh,
     pub room: RoomTriangles,
@@ -130,6 +132,11 @@ impl World {
             let (faces, flags): (Vec<_>, Vec<_>) = faces.unzip();
             let (vertices, faces) = self.room.moved(vertices, faces);
             CollisionMesh::of_room(&vertices, &faces, &flags)
+        });
+        self.shades = self.room.shaded.contains(&true).then(|| {
+            let faces = self.room.faces_for(Who::Raziel).filter(|(face, _)| self.room.shaded.get(*face).copied().unwrap_or(false));
+            let (vertices, faces) = self.room.moved(vertices, faces.collect());
+            CollisionMesh::from_room_triangles(&vertices, &faces)
         });
         let (vertices, faces) = self.room.moved(vertices, self.room.faces_in_the_way().collect());
         self.ways = Arc::new(Ways::new(&vertices, &faces).with_marks_of(&self.ways));
@@ -218,6 +225,7 @@ impl World {
             marks: Vec::new(),
             bars: None,
             gratings: None,
+            shades: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
@@ -295,6 +303,7 @@ impl World {
             marks: Vec::new(),
             bars: None,
             gratings: None,
+            shades: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
