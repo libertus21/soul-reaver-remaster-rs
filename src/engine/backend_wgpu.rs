@@ -45,6 +45,8 @@ pub(crate) struct MergedMesh {
     pub(crate) sprites: Vec<(Option<ScreenPart>, u16, u32, u32)>,
     /// Light without a texture: the part, the first index and how many.
     pub(crate) beams: Vec<(Option<ScreenPart>, u32, u32)>,
+    /// The same for the shadows on the floor.
+    pub(crate) shadows: Vec<(Option<ScreenPart>, u32, u32)>,
     /// The marks on skins that the vertices name.
     pub(crate) marks: Vec<Mark>,
 }
@@ -141,6 +143,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
 
     let sprites = merge_sprites(scene, &mut vertices, &mut indices);
     let beams = merge_beams(scene, &mut vertices, &mut indices);
+    let shadows = merge_shadows(scene, &mut vertices, &mut indices);
     MergedMesh {
         vertices,
         indices,
@@ -148,6 +151,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
         faint,
         sprites,
         beams,
+        shadows,
         marks,
     }
 }
@@ -184,6 +188,17 @@ fn merge_beams(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indices
         }
     }
     ranges
+}
+
+/// Add the shadows: how dark a corner is goes where a colour has how solid it is.
+fn merge_shadows(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indices: &mut Vec<u32>) -> Vec<(Option<ScreenPart>, u32, u32)> {
+    let add = |shadow: &crate::engine::shadows::Shadow| {
+        let (base, start) = (vertices.len() as u32, indices.len() as u32);
+        vertices.extend(shadow.corners().into_iter().map(|(at, dark)| render::TVertex { pos: scene.transform.apply(at), color: u32::from_le_bytes([0, 0, 0, dark]), ..render::TVertex::default() }));
+        indices.extend(base..vertices.len() as u32);
+        (shadow.part, start, vertices.len() as u32 - base)
+    };
+    scene.shadows.iter().map(add).collect()
 }
 
 /// Add the particles as squares that face the camera, or lie flat.
@@ -230,6 +245,7 @@ fn sprite_pipeline(
     format: wgpu::TextureFormat,
     layouts: &[&wgpu::BindGroupLayout],
     paint: &str,
+    behind: wgpu::BlendFactor,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("engine particles"),
@@ -242,7 +258,7 @@ fn sprite_pipeline(
     });
     let colour = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::One,
+        dst_factor: behind,
         operation: wgpu::BlendOperation::Add,
     };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -323,6 +339,14 @@ const BEAM_PAINT: &str = r#"
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb * (1.0 + in.uv.y) * mix(1.0, clear_of_fog(in.depth), in.uv.x), 0.0);
+}
+"#;
+
+/// What paints a shadow: it hides what is behind, and is itself lost in the fog.
+const SHADOW_PAINT: &str = r#"
+@fragment
+fn fs(in: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, in.color.a * clear_of_fog(in.depth));
 }
 "#;
 
@@ -516,6 +540,7 @@ pub struct WgpuBackend {
     flash_pipeline: wgpu::RenderPipeline,
     sprite_pipeline: wgpu::RenderPipeline,
     beam_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
     black: f32,
     /// The fade takes what is written over the picture too.
     black_over: bool,
@@ -593,8 +618,9 @@ impl WgpuBackend {
             let (light, cover) = mixing(paint);
             faces(Faces::Mixed { light, cover }, "engine mixed faces")
         });
-        let beam_pipeline = sprite_pipeline(&device, shown, &layouts[..1], BEAM_PAINT);
-        let sprite_pipeline = sprite_pipeline(&device, shown, &layouts, SPRITE_PAINT);
+        let shadow_pipeline = sprite_pipeline(&device, shown, &layouts[..1], SHADOW_PAINT, wgpu::BlendFactor::OneMinusSrcAlpha);
+        let beam_pipeline = sprite_pipeline(&device, shown, &layouts[..1], BEAM_PAINT, wgpu::BlendFactor::One);
+        let sprite_pipeline = sprite_pipeline(&device, shown, &layouts, SPRITE_PAINT, wgpu::BlendFactor::One);
         let depth_view =
             render::make_depth_view(&device, config.width, config.height, "engine depth");
         let flat = material_bind_group(
@@ -631,6 +657,7 @@ impl WgpuBackend {
             flash_pipeline,
             sprite_pipeline,
             beam_pipeline,
+            shadow_pipeline,
             black: 0.0,
             black_over: false,
             turned: None,
@@ -945,7 +972,7 @@ impl WgpuBackend {
             }
         }
         let mixed = mixed_ranges(scene, &merged);
-        if !merged.faint.is_empty() || !mixed.is_empty() || !merged.sprites.is_empty() || !merged.beams.is_empty() {
+        if !merged.faint.is_empty() || !mixed.is_empty() || !merged.sprites.is_empty() || !merged.beams.is_empty() || !merged.shadows.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("engine mixed"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -968,6 +995,15 @@ impl WgpuBackend {
             }
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            // They lie on the solid floor, under all that is seen through.
+            for (part, start, count) in &merged.shadows {
+                pass.set_bind_group(0, &self.uniforms[0].1, &[]);
+                let [x, y, width, height] =
+                    scissor(part.unwrap_or(WHOLE_SCREEN), self.config.width, self.config.height);
+                pass.set_scissor_rect(x, y, width, height);
+                pass.set_pipeline(&self.shadow_pipeline);
+                pass.draw_indexed(*start..*start + *count, 0, 0..1);
+            }
             let faint = merged.faint.iter().map(|range| (&self.faint_pipeline, range));
             let mixed = mixed.into_iter().map(|(paint, range)| (&self.mixed_pipelines[paint as usize - 1], range));
             for (pipeline, (part, material, start, count)) in faint.chain(mixed) {
@@ -1124,6 +1160,7 @@ mod tests {
             fog: None,
             sprites: Vec::new(),
             beams: Vec::new(),
+            shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
         }
@@ -1192,6 +1229,16 @@ mod tests {
         assert_eq!(merged.beams, vec![(None, 6, 12), (part, 18, 48)]);
         assert_eq!((merged.vertices[6].pos, merged.vertices[6].uv, merged.vertices[6].color), ([0.0, -1.0, 0.0], [0.0; 2], 0x0003_0201));
         assert_eq!((merged.vertices[18].pos, merged.vertices[18].uv), ([5.0, 0.0, 0.0], [1.0, 0.0]), "it fades in the fog");
+    }
+
+    #[test]
+    fn a_shadow_goes_in_with_how_dark_it_is() {
+        let mut scene = scene();
+        let part = Some([0, 0, 32768, 65535]);
+        scene.shadows = vec![crate::engine::shadows::Shadow::new([[0; 3], [0, 100, 0]], 8, part)];
+        let merged = merge_scene(&scene);
+        assert_eq!(merged.shadows, vec![(part, 6, 48)]);
+        assert_eq!([6, 7].map(|corner: usize| merged.vertices[corner].color), [0xC000_0000, 0], "black in the middle, nothing at the rim");
     }
 
     #[test]

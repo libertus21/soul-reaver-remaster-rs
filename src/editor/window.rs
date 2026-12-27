@@ -99,6 +99,7 @@ impl App {
             fog: None,
             sprites: Vec::new(),
             beams: Vec::new(),
+            shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
         };

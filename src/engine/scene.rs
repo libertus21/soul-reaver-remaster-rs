@@ -309,6 +309,8 @@ pub struct RenderScene {
     pub sprites: Vec<Sprite>,
     /// Light without a texture.
     pub beams: Vec<crate::engine::glows::Beam>,
+    /// The shadows on the floor.
+    pub shadows: Vec<crate::engine::shadows::Shadow>,
     /// Light over the whole picture; 1 is white.
     pub flash: [f32; 3],
     /// The warp gate that shows another room.
@@ -1009,6 +1011,7 @@ impl SceneAssets {
             fog: self.fog,
             sprites: Vec::new(),
             beams: Vec::new(),
+            shadows: Vec::new(),
             flash: [0.0; 3],
             gate: None,
         }

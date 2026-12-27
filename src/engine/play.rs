@@ -61,6 +61,7 @@ use crate::engine::clock::ObjectTick;
 use crate::engine::cutscene::{self, Cutscene};
 use crate::engine::script_anim::{AnimMode, ScriptAnim};
 use crate::engine::script_camera::ScriptCamera;
+use crate::engine::shadows::Shadow;
 use crate::engine::shatter::Debris;
 use crate::engine::shot::ShotCamera;
 use crate::engine::voice::VoicePlayer;
@@ -1892,6 +1893,19 @@ fn force_light(assets: &mut SceneAssets, frame: &FrameState, poses: &[ActorPose]
     let all = frame.bolts().iter().filter(|bolt| bolt.kind.is_none() && bolt.thing.is_none() && bolt.over.is_none()).map(|bolt| (bolt.at, bolt.age)).chain(hand);
     let all = all.map(|(at, age)| crate::engine::force::halo(at.map(|side| side as f32), age)).chain(frame.wave_light());
     all.map(|shape| Beam { shape: shape.moved(shift), part }).collect()
+}
+
+/// The shadows of Raziel and the monsters of a unit.
+fn shadows(assets: &mut SceneAssets, frame: &FrameState, poses: &[ActorPose], shift: [i32; 3], part: impl Fn(LiveId) -> Option<Option<next_rooms::ScreenPart>>) -> Vec<Shadow> {
+    let bodies = frame.player().into_iter().chain(frame.monsters().map(|(id, _)| *id));
+    let shadow = |id| {
+        let part = part(id)?;
+        let under = frame.shadow_under(id)?;
+        let bones = assets.bones_in_world(frame.live().get(id).ok()?, poses.iter().find(|pose| pose.actor == id))?;
+        let [one, other] = under.feet.map(|foot| bones.get(foot).copied());
+        Some(Shadow::new([one?, other?], under.floor, part).moved(shift))
+    };
+    bodies.filter_map(shadow).collect()
 }
 
 fn torch_glow(assets: &mut SceneAssets, frame: &FrameState, poses: &[ActorPose], shift: Option<[i32; 3]>, tick: u64) -> Option<Glow> {
@@ -5453,6 +5467,7 @@ impl ApplicationHandler for PlayApp {
                 scene.sprites.extend(self.flames.sprites(here, tick, [0; 3], None));
                 scene.beams.extend(self.flames.beams(here, tick, [0; 3], None));
                 scene.beams.extend(force_light(&mut self.assets, &self.frame, &poses, [0; 3], None));
+                scene.shadows.extend(shadows(&mut self.assets, &self.frame, &poses, [0; 3], |_| Some(None)));
                 let (squares, light) = self.flames.reaver(&mut self.assets, &self.frame, &poses, [0; 3], None);
                 scene.sprites.extend(squares);
                 scene.beams.extend(light);
@@ -5466,6 +5481,7 @@ impl ApplicationHandler for PlayApp {
                         scene.sprites.extend(self.flames.sprites(unit.name, tick, unit.shift, part));
                         scene.beams.extend(self.flames.beams(unit.name, tick, unit.shift, part));
                         scene.beams.extend(force_light(&mut self.assets, frame, unit.poses, unit.shift, part));
+                        scene.shadows.extend(shadows(&mut self.assets, frame, unit.poses, unit.shift, |id| unit.visitors.get(&id).copied().or(unit.part.map(Some))));
                         let other = self.flames.flash(unit.name);
                         flash = [0, 1, 2].map(|part| flash[part] + other[part]);
                     }

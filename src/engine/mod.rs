@@ -151,6 +151,7 @@ pub mod script_anim;
 #[allow(dead_code)]
 pub mod script_voice;
 #[allow(dead_code)]
+pub mod shadows;
 pub mod shatter;
 pub mod shot;
 #[allow(dead_code)]
