@@ -5,6 +5,7 @@ use super::{FrameState, UP};
 use crate::engine::doorway::Doorway;
 use crate::engine::realm::Realm;
 use crate::engine::scenes::PlayerOrder;
+use crate::engine::soundscape::Cue;
 use crate::engine::weather::Air;
 
 /// Where he wakes: at the place where a game begins.
@@ -31,6 +32,7 @@ impl FrameState {
             return;
         }
         self.passing_away = Some(Passing::Away(AWAY));
+        self.cue(self.player_position().into_iter().flat_map(Cue::dies));
     }
 
     /// He is in the spectral realm with half his health, out of sight.
@@ -109,6 +111,8 @@ mod tests {
             frame.obey_scene(PlayerOrder::Perish);
             tick(&mut frame, index);
         }
+        let heard: Vec<_> = frame.take_sound_cues().iter().map(|cue| (cue.sound, cue.pitch)).collect();
+        assert_eq!(heard, [(0x1d9, 50), (0x1d9, 25), (0x12, -220), (0x1d9, 50)], "once");
         assert_eq!((frame.turned(), frame.player_position(), frame.fade().black()), (None, Some(at), 1.0));
         let door = frame.take_crossing().expect("the way home");
         assert_eq!((door.target.as_str(), door.home, door.corner), (HOME, true, at));

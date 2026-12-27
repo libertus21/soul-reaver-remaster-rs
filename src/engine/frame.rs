@@ -2729,7 +2729,8 @@ impl FrameState {
 
     /// What he does that sounds as long as it lasts.
     pub fn sounding(&self) -> Option<hum::Held> {
-        self.player_toss.as_ref().and(self.player_gathers).or_else(|| self.player_slide.map(|_| hum::Held::Slide))
+        let held = self.player_toss.as_ref().and(self.player_gathers).or_else(|| self.player_slide.map(|_| hum::Held::Slide));
+        held.filter(|_| !self.is_away())
     }
 
     /// The way down of a slope that he cannot stand on.
@@ -5728,7 +5729,7 @@ impl FrameState {
             HealthEvent::ForcedShift => {
                 self.realm.request_shift();
                 self.player_health.shifted_from(plane);
-                self.cue(self.player_position().into_iter().flat_map(Cue::thrown));
+                self.cue(self.player_position().map(Cue::shift));
             }
             // The dying state restarts the idle state with clip 214
             // (`player_clip`).
@@ -9013,6 +9014,7 @@ pub(crate) mod tests {
         let full = frame.player_health.full(Plane::Material);
         assert_eq!(frame.player_health.value(), full);
         run(&mut frame, 0, 2);
+        assert_eq!(frame.take_sound_cues().iter().filter(|cue| cue.sound == 0x1d9).map(|cue| cue.reach).collect::<Vec<_>>(), [32767]);
         assert_eq!(
             frame.player_health.value(),
             crate::engine::player_health::SPECTRAL_AFTER_PARTIAL,
