@@ -66,6 +66,32 @@ impl FrameState {
         }
     }
 
+    fn armed(&self, holder: LiveId, hand: usize) -> Option<LiveId> {
+        self.arms.iter().find(|(_, arm)| **arm == Arm { holder, hand }).map(|(&id, _)| id)
+    }
+
+    /// The knife in its right hand leaves it.
+    pub(super) fn throw_knife(&mut self, holder: LiveId) -> Option<Weapon> {
+        let id = self.armed(holder, RIGHT)?;
+        self.arms.remove(&id);
+        self.live.despawn(id).ok()?;
+        let knife = self.weapons.remove(&id)?;
+        self.spare_knife = Some(knife.clone());
+        Some(knife)
+    }
+
+    /// It needs a knife in its right hand: the one in its left, or else a new one.
+    pub(super) fn draw_knife(&mut self, holder: LiveId) {
+        if self.armed(holder, RIGHT).is_some() {
+            return;
+        }
+        if let Some(arm) = self.armed(holder, LEFT).and_then(|id| self.arms.get_mut(&id)) {
+            arm.hand = RIGHT;
+        } else if let Some(knife) = self.spare_knife.clone() {
+            self.arm(holder, vec![("knife", RIGHT, knife)]);
+        }
+    }
+
     /// The weapons go where who has them goes, and fall when they die.
     pub(super) fn tick_arms(&mut self) {
         let mut falls = Vec::new();
@@ -162,6 +188,22 @@ mod tests {
         run(&mut frame, 32, 2);
         assert!(frame.arms.is_empty() && frame.carrier(bow) == bow);
         assert_eq!(frame.live.get(bow).expect("live").position[2], 0, "it lies on the floor");
+    }
+
+    #[test]
+    fn a_thrown_knife_is_gone_and_the_other_hand_gives_its_own() {
+        let floor = [(0, -5000, 5000, -5000, 5000)];
+        let (mut frame, _, foe) = throw_at(&floor, |_| {});
+        frame.arm(foe, vec![("knife", RIGHT, weapon()), ("knife", LEFT, weapon())]);
+        let left = frame.armed(foe, LEFT).expect("left");
+        assert!(frame.throw_knife(foe).is_some() && frame.throw_knife(foe).is_none() && frame.arms.len() == 1);
+        frame.draw_knife(foe);
+        assert_eq!((frame.armed(foe, RIGHT), frame.armed(foe, LEFT)), (Some(left), None));
+        frame.throw_knife(foe).expect("the second");
+        frame.draw_knife(foe);
+        assert!(frame.armed(foe, RIGHT).is_some_and(|id| id != left) && frame.arms.len() == 1, "a new one");
+        frame.draw_knife(foe);
+        assert_eq!(frame.arms.len(), 1);
     }
 
     #[test]

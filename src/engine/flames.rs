@@ -1258,7 +1258,7 @@ fn bones_of(assets: &mut SceneAssets, unit: &FrameState, poses: &[ActorPose], id
 /// The Soul Reaver, for what works on its bones. No object of a unit has this id.
 const BLADE: LiveId = LiveId { index: u32::MAX - 1, generation: 0 };
 
-fn shot_id(bolt: &crate::engine::force::Bolt) -> LiveId {
+pub(super) fn shot_id(bolt: &crate::engine::force::Bolt) -> LiveId {
     LiveId { index: u32::MAX, generation: bolt.number }
 }
 

@@ -270,6 +270,7 @@ pub struct MonsterBrain {
     pub(super) path: Option<Box<Path>>,
     pub(super) fight: Fight,
     pub(super) jet: Jet,
+    pub(super) throw: crate::engine::thrown::Throw,
     /// Raziel hurt it: he is its enemy until it forgets him.
     pub(super) wronged: bool,
     pub(super) hurt: Hurt,
@@ -311,6 +312,7 @@ impl MonsterBrain {
             path: None,
             fight: Fight::new(0),
             jet: Jet::default(),
+            throw: Default::default(),
             wronged: false,
             ghost: Ghost::default(),
             fading: Fading::default(),
@@ -423,7 +425,7 @@ impl MonsterBrain {
         match self.state {
             crate::engine::melchiah::PROWLING if self.melchiah.is_some() => {}
             6 => self.start_attack(),
-            FIRING => self.start_firing(),
+            FIRING => self.enter_firing(),
             25 => self.play_alert(),
             FLEEING => self.start_running(),
             WANDERING if self.duty.is_none() => self.start_wandering(),
@@ -614,10 +616,12 @@ impl MonsterBrain {
             WANDERING => self.wander(position, prey, enemy, walls),
             6 | 13 if enemy.is_none() => self.switch(2),
             6 => act.damage = self.attack(position, prey),
-            FIRING => act.scorches = self.fire(position, prey, enemy),
+            FIRING if self.throws_flames() => act.scorches = self.fire(position, prey, enemy),
+            FIRING => act.shot = self.throws(position, prey, enemy.is_some()),
             13 if !allowed => self.switch(1),
             13 => {
                 if let Some(record) = enemy {
+                    act.draws = record.distance < self.reach() && self.draws();
                     self.decide(position, prey, record, walls);
                 }
             }

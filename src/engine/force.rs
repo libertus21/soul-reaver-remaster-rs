@@ -18,9 +18,28 @@ const REAVER_RADIUS: i32 = 105;
 const DAMAGE: i64 = 0x1000;
 const PUSH: [i64; 2] = [200, 4];
 
-/// The row of the bolt of Rahab in the table of all, counted as the kinds of the
-/// Soul Reaver are.
-const RAHAB: u8 = 8;
+/// The sphere of the arrow of a hunter.
+const ARROW_RADIUS: i32 = 62;
+/// How far a knife turns in a frame.
+const SPIN: u32 = 0x111;
+
+/// What flies with a model of its own and is gone once it meets something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thing {
+    Arrow,
+    /// With its sphere, and the way it was thrown.
+    Knife(i32, i64),
+}
+
+impl Thing {
+    /// Its object, and which of its models.
+    pub fn model(&self) -> (&'static str, usize) {
+        match self {
+            Self::Arrow => ("force", 2),
+            Self::Knife(..) => ("knife", 0),
+        }
+    }
+}
 
 /// Its light: a ring that faces the camera, bright along its rim. The inner
 /// edge comes and goes, and at first it fades in.
@@ -40,6 +59,7 @@ pub struct Bolt {
     pub age: u32,
     /// The kind of the Soul Reaver that threw it.
     pub kind: Option<u8>,
+    pub thing: Option<Thing>,
     /// What it takes from Raziel, when a monster threw it.
     pub foe: Option<i64>,
     /// Which of all that he threw.
@@ -53,14 +73,28 @@ const ENDS: u32 = 22;
 const REAVER_ENDS: u32 = 40;
 
 impl Bolt {
-    /// One of Rahab, who throws it at a place.
-    pub fn hostile(from: [i32; 3], at: [i32; 3], speed: i64, number: u32) -> Self {
-        Self { at: from, missile: Missile::thrown(from, 0, Some(at), speed), age: 0, kind: Some(RAHAB), foe: Some(DAMAGE), number, over: None }
+    /// One of a monster, who throws it at a place.
+    pub fn hostile(from: [i32; 3], at: [i32; 3], speed: i64, number: u32, kind: Option<u8>) -> Self {
+        Self { at: from, missile: Missile::thrown(from, 0, Some(at), speed), age: 0, kind, thing: None, foe: Some(DAMAGE), number, over: None }
     }
 
     /// The sphere that meets things.
     pub fn radius(&self) -> i32 {
-        if self.kind.is_some() { REAVER_RADIUS } else { RADIUS }
+        match self.thing {
+            Some(Thing::Arrow) => ARROW_RADIUS,
+            Some(Thing::Knife(radius, _)) => radius,
+            None if self.kind.is_some() => REAVER_RADIUS,
+            None => RADIUS,
+        }
+    }
+
+    /// The angles of what has a model: an arrow looks where it flies, and a knife turns over.
+    pub fn angles(&self) -> [i16; 3] {
+        let [up, _, along] = match self.thing {
+            Some(Thing::Knife(_, facing)) => [(self.age * SPIN / 2 % 4096) as i16, 0, facing as i16],
+            _ => self.missile.looks(),
+        };
+        crate::pose::placed_angles(crate::pose::rotation_from_binary_angles(up.into(), 0.0, along.into()))
     }
 
     /// One tick of its end. Returns whether there is more.

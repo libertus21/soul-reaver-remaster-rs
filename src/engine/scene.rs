@@ -452,6 +452,9 @@ pub struct SceneAssets {
     glow: Option<Glow>,
 }
 
+/// What comes between the name of an object and the number of one of its models.
+pub const MODEL: char = '#';
+
 impl SceneAssets {
     /// Load the room geometry and, when requested, validate its texture pages.
     ///
@@ -1020,6 +1023,7 @@ impl SceneAssets {
         Some(bones.iter().map(place).collect())
     }
 
+    /// A name and [`MODEL`] with a number is that model of the object.
     fn object_mesh(&mut self, name: &str) -> Option<SourceMesh> {
         if let Some(cached) = self.cache.get(name) {
             return cached.clone();
@@ -1027,7 +1031,10 @@ impl SceneAssets {
         let mesh = self
             .resolver
             .as_mut()
-            .and_then(|resolver| resolver.textured(name))
+            .and_then(|resolver| match name.split_once(MODEL) {
+                Some((name, model)) => resolver.textured_model(name, model.parse().ok()?),
+                None => resolver.textured(name),
+            })
             .map(SourceMesh::from_textured);
         self.cache.insert(name.to_string(), mesh.clone());
         mesh

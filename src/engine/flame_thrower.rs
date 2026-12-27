@@ -99,7 +99,7 @@ pub fn flames(slots: impl Iterator<Item = Option<i64>>) -> impl Iterator<Item = 
 }
 
 impl MonsterBrain {
-    fn ranged(&self) -> Option<&Ranged> {
+    pub(super) fn ranged(&self) -> Option<&Ranged> {
         let moves = self.setup.moves.as_ref()?;
         moves.ranged.get(moves.variants.get(self.setup.variant_index)?.combat.as_ref()?.ranged?)
     }
@@ -108,10 +108,13 @@ impl MonsterBrain {
         self.setup.moves.as_ref()?.thrower.as_ref().filter(|_| self.setup.variant_index != 0)
     }
 
-    /// Whether it strikes its enemy from here (`docs/notes/monster-combat.md` §8c). Only
-    /// flames are modelled.
+    pub(super) fn throws_flames(&self) -> bool {
+        self.thrower().is_some()
+    }
+
+    /// Whether it strikes its enemy from here (`docs/notes/monster-combat.md` §8c).
     pub(super) fn fires_at(&self, enemy: &Sensed) -> bool {
-        let Some(ranged) = self.ranged().filter(|_| self.thrower().is_some()) else { return false };
+        let Some(ranged) = self.ranged().filter(|_| !self.is_empty_handed()) else { return false };
         enemy.senses & SEEN != 0 && self.fight.roll < i64::from(ranged.chance) && enemy.distance < ranged.farthest
     }
 
@@ -120,7 +123,7 @@ impl MonsterBrain {
         self.setup.behaviour == STANDS_OFF
     }
 
-    /// State 28's entry.
+    /// State 28's entry, with flames.
     pub(super) fn start_firing(&mut self) {
         (self.jet, self.fight.attack) = (Jet::default(), None);
         if !self.play_firing(0) {
@@ -137,7 +140,7 @@ impl MonsterBrain {
         self.play(Some(anim), throws)
     }
 
-    /// State 28. Returns how high its weapon is and the damage, if the jet reaches its enemy.
+    /// State 28 with flames. Returns how high its weapon is and the damage, if the jet reaches its enemy.
     pub(super) fn fire(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) -> Option<(i32, i64)> {
         let ranged = self.ranged().zip(self.thrower()).map(|(ranged, thrower)| (ranged.opens, ranged.damage, thrower.lasts));
         let (Some((opens, damage, lasts)), Some(play)) = (ranged, self.fight.play) else {
@@ -207,7 +210,7 @@ mod tests {
         let combat = moves.variants[1].combat.as_mut().expect("combat");
         (combat.reach, combat.ranged) = (200, Some(0));
         combat.attacks.clear();
-        moves.ranged = vec![Ranged { farthest: 4000, opens: (1, 1), bone: 3, damage: 0xA00, chance: 100, chain: vec![0, 1] }];
+        moves.ranged = vec![Ranged { speed: 100, farthest: 4000, opens: (1, 1), bone: 3, damage: 0xA00, what: crate::engine::thrown::Missile::Bolt(None), once: false, chance: 100, chain: vec![0, 1], leaves: [0; 3] }];
         moves.thrower = Some(Thrower { lasts: 178, hands: vec![Hand { at: [0, 0, 300], turn: [4096, 0, 0, 4096] }], key_time: 100 });
         (brain.setup.moves, brain.setup.variant_index) = (Some(Arc::new(moves)), 1);
         brain
@@ -277,6 +280,6 @@ mod tests {
     fn the_first_variant_throws_none() {
         let mut brain = hunter(2);
         brain.setup.variant_index = 0;
-        assert!(burn(&mut brain, [0, -2500, 0], 300).is_empty() && brain.jet().count() == 0);
+        assert!(burn(&mut brain, [0, -2500, 0], 300).is_empty() && brain.jet().flatten().count() == 0);
     }
 }

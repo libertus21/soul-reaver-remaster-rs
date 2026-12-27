@@ -288,7 +288,8 @@ use crate::engine::input::{InputButton, InputEvent, InputFrame, InputQueue};
 use crate::engine::event_runtime::{EventRuntime, UNIT_ENTERED, controller_word};
 use crate::engine::event_runtime::abroad::Abroad;
 use crate::engine::shatter::Splinters;
-use crate::engine::force::{self, Bolt};
+use crate::engine::force::{self, Bolt, Thing};
+use crate::engine::thrown::Missile as Flies;
 use crate::engine::glyphs;
 use crate::engine::reaver::{self, Reaver};
 use crate::engine::weapons::Means;
@@ -900,6 +901,8 @@ pub struct FrameState {
     skewers: BTreeMap<LiveId, LiveId>,
     /// The weapons in the hands of monsters.
     arms: BTreeMap<LiveId, arms::Arm>,
+    /// What a knife is like, once one was thrown.
+    spare_knife: Option<crate::engine::weapons::Weapon>,
     /// He aims or throws his weapon, and the weapons in the air.
     player_toss: Option<crate::engine::weapons::Toss>,
     player_look: Option<look::Look>,
@@ -1135,6 +1138,7 @@ impl FrameState {
             player_stab: None,
             skewers: BTreeMap::new(),
             arms: BTreeMap::new(),
+            spare_knife: None,
             player_toss: None,
             player_look: None,
             passing: Vec::new(),
@@ -1486,6 +1490,7 @@ impl FrameState {
         std::mem::swap(&mut self.pickups, &mut next.pickups);
         std::mem::swap(&mut self.skewers, &mut next.skewers);
         std::mem::swap(&mut self.arms, &mut next.arms);
+        std::mem::swap(&mut self.spare_knife, &mut next.spare_knife);
         std::mem::swap(&mut self.missiles, &mut next.missiles);
         (self.passing, next.passing) = (Vec::new(), Vec::new());
         std::mem::swap(&mut self.bolts, &mut next.bolts);
@@ -3071,7 +3076,7 @@ impl FrameState {
         let mut wounds = Vec::new();
         let mut drops = Vec::new();
         let mut broken = Vec::new();
-        let (mut shots, mut cries) = (Vec::new(), Vec::new());
+        let (mut shots, mut draws, mut cries) = (Vec::new(), Vec::new(), Vec::new());
         for (id, brain) in &mut self.monsters {
             if !self.cast.free(*id) {
                 brain.held_by_scene();
@@ -3170,7 +3175,8 @@ impl FrameState {
                     wounds.extend(brain.own_wound(*id, WORLD_DROPS));
                 }
             }
-            shots.extend(act.shot);
+            shots.extend(act.shot.map(|shot| (*id, brain.facing(), shot)));
+            draws.extend(act.draws.then_some(*id));
             drains += act.drains.unwrap_or(0);
             shakes |= act.shakes;
             if brain.killed_by_him() {
@@ -3230,11 +3236,26 @@ impl FrameState {
             self.obey_scene(PlayerOrder::Shake(frames, percent));
             self.hum = Some(hum::Start::Stamp);
         }
-        for shot in shots {
+        for id in draws {
+            self.draw_knife(id);
+        }
+        for (id, facing, shot) in shots {
             // It flies at the middle of him.
             let at = [shot.at[0], shot.at[1], shot.at[2] + self.player_moves.pelvis];
             self.bolts_thrown += 1;
-            self.bolts.push(Bolt::hostile(shot.from, at, shot.speed, self.bolts_thrown));
+            let number = self.bolts_thrown;
+            let hostile = |kind| Bolt::hostile(shot.from, at, shot.speed, number, kind);
+            let bolt = match shot.what {
+                Flies::Bolt(kind) => hostile(kind),
+                Flies::Arrow => Bolt { thing: Some(Thing::Arrow), ..hostile(None) },
+                Flies::Knife => {
+                    let bolt = hostile(None);
+                    let Some(knife) = self.throw_knife(id) else { continue };
+                    let radius = knife.edges.iter().map(|edge| edge.radius).max().unwrap_or(0);
+                    Bolt { thing: Some(Thing::Knife(radius, facing)), foe: Some(knife.damage), ..bolt }
+                }
+            };
+            self.bolts.push(bolt);
         }
         self.cue(cries.into_iter().map(Cue::wails));
         for (id, splinters) in broken {
@@ -3810,7 +3831,7 @@ impl FrameState {
                 None => Missile::thrown(start, facing, self.throw_target(), moves.speed),
             };
             self.bolts_thrown += 1;
-            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, foe: None, number: self.bolts_thrown, over: None });
+            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, thing: None, foe: None, number: self.bolts_thrown, over: None });
             return;
         }
         let Some(held) = self.player_held.take() else { return };
@@ -3875,6 +3896,17 @@ impl FrameState {
         &self.bolts
     }
 
+    /// What flies and has a model, as something that is still whole.
+    pub fn flying(&self) -> Vec<Wreck> {
+        let whole = |bolt: &Bolt| {
+            let (name, model) = bolt.thing?.model();
+            let name = if model == 0 { name.to_string() } else { format!("{name}{}{model}", crate::engine::scene::MODEL) };
+            let object = LiveObject { class: RenderClass::Unclassified, name, position: bolt.at, rotation: bolt.angles(), visible: true, slot: None, anim_index: 0, actor: None };
+            Some(Wreck { id: crate::engine::flames::shot_id(bolt), object, splinters: Splinters::PLAIN, age: 0 })
+        };
+        self.bolts.iter().filter_map(whole).collect()
+    }
+
     /// How old the one in his bare hand is.
     pub fn force_in_hand(&self) -> Option<u32> {
         self.player_force.filter(|_| !self.player_shot)
@@ -3890,6 +3922,8 @@ impl FrameState {
                 let flies = self.fly_bolt(&mut bolt, travel);
                 if flies {
                     self.flies_out(passing::What::Bolt(bolt.number), from, bolt.at);
+                } else if bolt.thing.is_some() {
+                    continue;
                 } else {
                     bolt.over = Some(0);
                     self.cue(Cue::burst(bolt.kind, bolt.at));
@@ -9998,10 +10032,14 @@ pub(crate) mod tests {
         for (from, hurts) in [([0, 3000, 150], false), ([0, -2000, 150], true)] {
             let (mut frame, block) = with_block(1500, 5000);
             let (health, at) = (frame.player_health.value(), frame.player_position().expect("player"));
-            frame.bolts.push(Bolt::hostile(from, [at[0], at[1], at[2] + 150], 100, 1));
+            frame.bolts.push(Bolt::hostile(from, [at[0], at[1], at[2] + 150], 100, 1, Some(8)));
             run(&mut frame, 1, 150);
             assert_eq!(health - frame.player_health.value() >= 20000, hurts, "a unit of it");
             assert!(frame.bolts().is_empty() && frame.marks().is_empty(), "no script is told");
+            // An arrow has a model, and is gone at once.
+            let arrow = Bolt { thing: Some(super::Thing::Arrow), ..Bolt::hostile(from, [at[0], at[1], at[2] + 150], 100, 2, None) };
+            frame.bolts.push(arrow);
+            assert_eq!(frame.flying()[0].object.name, "force#2");
             assert_eq!(block_at(&frame, block)[1], 1500, "it does not push");
         }
     }
@@ -10017,7 +10055,7 @@ pub(crate) mod tests {
                 let corners = [[-900, -900, -depth], [900, -900, -depth], [0, 900, -depth]];
                 let shape = vec![corners, [corners[0], corners[2], corners[1]]].into();
                 frame.touches.insert(window, super::Touch { shape, ..Default::default() });
-                let bolt = Bolt { foe: None, kind: None, ..Bolt::hostile([0, 2000, 900], [0, 3000, 0], 344, 1) };
+                let bolt = Bolt { foe: None, kind: None, ..Bolt::hostile([0, 2000, 900], [0, 3000, 0], 344, 1, None) };
                 run(&mut frame, 1, wait);
                 frame.bolts.push(bolt);
                 run(&mut frame, 1 + wait, 30);

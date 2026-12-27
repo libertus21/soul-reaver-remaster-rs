@@ -252,15 +252,15 @@ The monster record's `+0x3C` points to a list of 16-byte records. The combat blo
 | `+0x04` | u8 | the frame in which it is thrown |
 | `+0x05` | u8 | the clip of the chain that has this frame |
 | `+0x06` | u8 | the bone it leaves; for flames, a bone of the weapon |
-| `+0x07` | u8 | damage, `0x100` per count |
+| `+0x07` | u8 | damage of the flames, `0x100` per count; what flies has its own |
 | `+0x08` | u8 | kind; `3` throws what is in its hand |
-| `+0x09` | u8 | what it throws |
+| `+0x09` | u8 | what it throws: a row of the table of bolts (`soul-reaver.md` §6) |
 | `+0x0B` | u8 | only once |
 | `+0x0C` | i8 | percent chance |
 | `+0x0D` | u8 | clips in the chain |
 | `+0x0E` | u8 × n | the chain: animation records |
 
-| Monster | Record | Reach | Thrown | Chance | Damage |
+| Monster | Record | Reach | Thrown | Chance | `+0x07` |
 |---|---|---|---|---|---|
 | `hunter`, variant 0 | 0 | 4000 | clip 1, frame 11 | 25 | `0x700` |
 | `hunter`, the others | 1 | 4000 | clip 1, frame 5 | 100 | `0xA00` |
@@ -272,6 +272,26 @@ The monster record's `+0x3C` points to a list of 16-byte records. The combat blo
 **When.** Chasing, and with behaviour 10 also in state 13, it goes to state 28 when it
 sees its enemy, the enemy is nearer than the record says, its number of the second is
 under the chance, and nobody it knows of stands nearer in front of it.
+
+**What flies** leaves the bone of the record, where it is in that frame. It goes 100 in every
+frame of 1/30 s and does not fall. Level it goes at the feet of its enemy, and up or down so that it comes to the
+enemy's bone 1. It ends at the first thing it meets, or after 5000 ms. While the clips play the
+monster turns to its enemy, and after the last one it goes to state 13.
+
+| Monster | What it throws | Row | Sphere | Looks |
+|---|---|---|---|---|
+| `hunter` 0 | an arrow | 13 | 62 | model 2 of `force`, along its way; nothing at the end |
+| `morlock` | a bolt | 11 | 107 | like the force bolt of Raziel |
+| `aluka` | a bolt | 12 | 105 | flies with clip 9, ends with clip 10 and sound 13 at pitch -120 |
+| `alukabss` | a bolt | 10 | 105 | `rahab.md` |
+| `wrshp` 1 | the knife in its right hand | | its own | it turns `0x111` over in every frame |
+
+Every row has the same weapon record: damage `0x1000` and push 200 in 4 frames. The knife has
+its own, with the same numbers.
+
+**One knife at a time.** After its throw a `wrshp` cannot throw until it is in state 13 with its
+enemy within its reach. Then the knife of its left hand goes to the right one, and if that is
+gone too it gets a new one. A `wrshp` of variant 0, with the `stick`, has no record.
 
 **The hunter with flames.** A `hunter` of variant 0 has an `xbow` in its hand and any
 other variant an `fthrow` (`weapons.md` §1b). The second has no attacks and a reach of
@@ -307,6 +327,8 @@ The picture is in `particles.md` §22.
 - `--actor-census` prints them per model.
 - `monster_hurt`: health, the blow and states 8, 9, 16 and 23.
 - `flame_thrower`: state 28 of a hunter with flames, and the jet.
+- `thrown`: state 28 of the others. `force::Bolt` flies, `FrameState::flying` has the arrows and
+  knives to draw, and `frame::arms` the hands of a `wrshp`.
 - `monster_ghost`: states 5 and 19, and how he sucks in a weak `sluagh`.
 - `monster_fight`: the clip that moves the body, the chase, the decision and the
   attack.
@@ -336,9 +358,11 @@ The picture is in `particles.md` §22.
   clip the monster plays.
 - A push has no effect on Raziel yet: he only loses health.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
-- Of state 28 only the flames are modelled: bolts and what `morlock`, `aluka` and `wrshp`
-  throw are not. Neither are grabs of Raziel (27).
-- The flames burn only Raziel, and nobody standing in between keeps a hunter from throwing them.
+- Grabs of Raziel (27) are not modelled.
+- The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
+  from throwing.
+- A wall between the monster and the bone that throws does not stop what it throws. The original looks.
+- A knife begins to turn from upright, not from how the hand held it.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - The way back into an allowed unit is not modelled: it waits.
 - It does not call its allies.
