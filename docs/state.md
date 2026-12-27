@@ -146,7 +146,6 @@ python -B tools/py/progress.py --write
 - [x] Snow, rain and fog ([notes](notes/weather.md))
 - [x] Drops, bubbles and rings on the water ([notes](notes/water.md))
 - [x] The picture turns and burns out when he dies ([notes](notes/player-health.md))
-- [ ] The effects around him when he dies
 - [ ] A few kinds of particles, and some colour tables of moving parts
 - [ ] The colour and the sway of the picture under water
 
