@@ -89,6 +89,12 @@ pub fn facing_toward(from: [i32; 3], to: [i32; 3]) -> i64 {
     (angle - 0x400) & 0xfff
 }
 
+/// How far two angles are from each other, of 4096.
+pub fn between(one: i64, other: i64) -> i64 {
+    let off = (one - other) & 0xfff;
+    off.min(0x1000 - off)
+}
+
 /// Rotate a world vector into the frame of a body facing `yaw`.
 fn to_local(vector: [i64; 3], yaw: i64) -> [i64; 3] {
     let angle = yaw as f64 / 4096.0 * std::f64::consts::TAU;

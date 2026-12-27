@@ -48,6 +48,21 @@ the stakes of `nightb3`. Raziel pulls those out with his own animation (§9).
 The most placed are `hndtrch` (54), `boldasd` (37), `urnz` (19), `urnx` (14)
 and `prong` (10).
 
+### 1b. What humans hold (CONFIRMED)
+
+Two kinds of humans are made with a weapon, which no record of a level places. It hangs
+from a hand like Raziel's, by its bone 3 (§3). The monster record's `+0x23` and `+0x24` are the bones of
+the right and the left hand.
+
+| Monster | Variant | Right | Left |
+|---|---|---|---|
+| `hunter` | 0 | `xbow` | |
+| `hunter` | others | `fthrow` | |
+| `wrshp` | 0 | | `stick` |
+| `wrshp` | others | `knife` | `knife` |
+
+When they die the weapon leaves the hand and falls. It cannot be picked up.
+
 ## 2. Reaching one
 
 Raziel's senses look at every instance near him each frame. A liftable
@@ -317,6 +332,7 @@ the model's box it is on. It keeps its texture and the light it had.
 - A `Fixture` with a `weapon` is §9. `tick_use` moves that weapon to his hand.
 - `FrameState::walk_into_unit` takes the weapon in his hand to the next unit.
 - A thrown one flies on there by itself ([unit-doorways](unit-doorways.md) §4).
+- `frame::arms` makes what humans hold, takes it to other units with them and drops it.
 - `hang_weapons` draws a weapon at the animated bone it hangs from, 49 or 3,
   through `weapons::grasped`.
 
@@ -371,6 +387,9 @@ Picking up was checked in `skinnr4` with the script
   empty and the staff lies on the floor.
 
 ## Limits
+
+- What a human held falls to the floor at once, from where the hand is at rest, and stands
+  as it is drawn. A `wrshp` that threw its knife does not take another one.
 
 - Bosses, doors and other things that break are not done, only weapons. A record
   without bit `0x20` would also fly in four groups.

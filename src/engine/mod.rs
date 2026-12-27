@@ -33,6 +33,7 @@ pub mod cutscene;
 pub mod display;
 pub mod dissolve;
 pub mod fading;
+pub mod flame_thrower;
 pub mod marks;
 pub mod cast;
 /// Automatic cutscene trigger for a unit's primary `control == -1` script.

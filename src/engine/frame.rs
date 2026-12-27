@@ -136,6 +136,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 pub mod bars;
+pub mod arms;
 mod death;
 mod fades;
 mod brood;
@@ -588,6 +589,8 @@ pub struct DeferredSpawn {
     pub role: Option<(usize, u32, Manner)>,
     /// A soul out of a dead body.
     pub soul: Option<Soul>,
+    /// What a monster has in its hands.
+    pub arms: Vec<arms::Made>,
 }
 
 /// Keep what makes the object of a record, for a script that makes it again.
@@ -619,6 +622,7 @@ impl DeferredSpawn {
             role: None,
             touch: None,
             soul: None,
+            arms: Vec::new(),
         }
     }
 }
@@ -894,6 +898,8 @@ pub struct FrameState {
     /// He is running a vampire through, and the staffs in bodies.
     player_stab: Option<crate::engine::weapons::Stab>,
     skewers: BTreeMap<LiveId, LiveId>,
+    /// The weapons in the hands of monsters.
+    arms: BTreeMap<LiveId, arms::Arm>,
     /// He aims or throws his weapon, and the weapons in the air.
     player_toss: Option<crate::engine::weapons::Toss>,
     player_look: Option<look::Look>,
@@ -933,6 +939,8 @@ pub struct FrameState {
     footing: i16,
     /// His ability bits; the Lost Levels and the demo give him a fixed set.
     pub(super) player_abilities: u32,
+    /// What humans think of him: under 0 they are his enemies.
+    goodwill: i16,
     /// What he has for the glyphs.
     pub(super) energy: Energy,
     /// The tick in which he last took some.
@@ -1126,6 +1134,7 @@ impl FrameState {
             player_lift: None,
             player_stab: None,
             skewers: BTreeMap::new(),
+            arms: BTreeMap::new(),
             player_toss: None,
             player_look: None,
             passing: Vec::new(),
@@ -1148,6 +1157,7 @@ impl FrameState {
             climb_plays: 0,
             let_go_of_wall: false,
             player_abilities: 0,
+            goodwill: 0,
             footing: USUAL_FOOTING,
             passing_away: None,
             energy: Energy::default(),
@@ -1475,6 +1485,7 @@ impl FrameState {
         std::mem::swap(&mut self.updrafts, &mut next.updrafts);
         std::mem::swap(&mut self.pickups, &mut next.pickups);
         std::mem::swap(&mut self.skewers, &mut next.skewers);
+        std::mem::swap(&mut self.arms, &mut next.arms);
         std::mem::swap(&mut self.missiles, &mut next.missiles);
         (self.passing, next.passing) = (Vec::new(), Vec::new());
         std::mem::swap(&mut self.bolts, &mut next.bolts);
@@ -1582,7 +1593,7 @@ impl FrameState {
         self.frozen = main.frozen || main.ring.is_some() || main.is_away();
         self.load_scripts(main, next);
         let stage = (!next).then(|| std::mem::take(&mut main.abroad.stage));
-        self.day = main.day;
+        (self.day, self.goodwill) = (main.day, main.goodwill);
         self.view = CullView { eye: moved(main.view.eye), radius: self.sight(main.air()) };
         self.visitor_sight = main.view.radius;
         self.show_marks(if next { &main.world.marks } else { &[] }, shift);
@@ -1593,7 +1604,7 @@ impl FrameState {
             main.abroad.stage = stage;
         }
         ran?;
-        main.hint = self.hint;
+        (main.hint, main.goodwill) = (self.hint, self.goodwill);
         let asked = std::mem::take(&mut self.asked);
         if next {
             let back = shift.map(|axis| -axis);
@@ -2518,6 +2529,7 @@ impl FrameState {
             role: None,
             touch: None,
             soul: None,
+            arms: Vec::new(),
         });
     }
 
@@ -2568,6 +2580,7 @@ impl FrameState {
             role: None,
             touch: None,
             soul: None,
+            arms: Vec::new(),
         });
     }
 
@@ -3095,6 +3108,9 @@ impl FrameState {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
             };
+            if self.goodwill < 0 {
+                brain.turns_on_him();
+            }
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.sees_realm(&self.realm, self.guest.is_none());
@@ -3157,10 +3173,15 @@ impl FrameState {
             shots.extend(act.shot);
             drains += act.drains.unwrap_or(0);
             shakes |= act.shakes;
+            if brain.killed_by_him() {
+                self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
+            }
             if brain.takes_cry() {
                 cries.push(object.position);
             }
-            if let Some(damage) = act.damage {
+            // Flames reach him when they are as high as his bone 1.
+            let scorches = act.scorches.filter(|(height, _)| (height - prey.position[UP] - self.player_moves.pelvis).abs() < crate::engine::flame_thrower::LEVEL);
+            if let Some(damage) = act.damage.or(scorches.map(|(_, damage)| damage)) {
                 let bone = brain.striking_bone();
                 wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, flow: Flow::Drops(PLAYER_DROPS), blood: Blood::Blue, on: None, burns: false }));
                 if self.player_rite.is_some() {
@@ -3193,6 +3214,7 @@ impl FrameState {
             if brain.breaks() {
                 broken.push((*id, brain.setup.moves.as_ref().and_then(|moves| moves.splinters).unwrap_or(Splinters::PLAIN)));
             } else if brain.gone() || brain.swallowed() {
+                self.goodwill = self.goodwill.saturating_add(brain.is_human().into());
                 self.despawn_queue.push(*id);
                 self.despawn_queue.extend(sword.filter(|_| brain.has_left()));
             }
@@ -4124,7 +4146,7 @@ impl FrameState {
         for &body in placed {
             let dead = self.monsters.get(&body).is_some_and(|brain| brain.setup.initial_behaviour == PLACED_DEAD && brain.setup.death == 0);
             let Some(at) = self.live.get(body).ok().filter(|_| dead).map(|object| object.position) else { continue };
-            let staffs = self.weapons.iter().filter(|(id, _)| !self.skewers.contains_key(id) && self.player_held != Some(**id));
+            let staffs = self.weapons.iter().filter(|(id, _)| !self.skewers.contains_key(id) && !self.arms.contains_key(id) && self.player_held != Some(**id));
             let near = staffs.filter_map(|(&id, _)| {
                 let there = self.live.get(id).ok()?.position;
                 let gap: i64 = (0..3).map(|axis| i64::from(there[axis] - at[axis]).pow(2)).sum();
@@ -4364,7 +4386,7 @@ impl FrameState {
         let grip = |weapon: LiveId| self.weapons.get(&weapon).map_or([0; 3], |weapon| weapon.grip);
         let held = self.player_held.zip(self.player).map(|(held, player)| (held, player, crate::player_moves::HAND, grip(held)));
         let stuck = self.skewers.iter().map(|(&staff, &body)| (staff, body, crate::engine::weapons::SKEWER_BONE, grip(staff)));
-        held.into_iter().chain(stuck).chain(self.sword_of_kain()).chain(self.egg_of_zephon()).collect()
+        held.into_iter().chain(stuck).chain(self.sword_of_kain()).chain(self.egg_of_zephon()).chain(self.hands_full()).collect()
     }
 
     /// Whether this is a torch that went out.
@@ -5576,7 +5598,8 @@ impl FrameState {
             let Ok(position) = self.live.get(id).map(|object| object.position) else {
                 continue;
             };
-            let hidden = self.interaction.hides(id) || self.cast.undrawn(id) || self.elsewhere(id) || veiled.contains(&Some(id));
+            let by = self.carrier(id);
+            let hidden = self.interaction.hides(by) || self.cast.undrawn(by) || by != id && self.cast.away(by) || self.elsewhere(by) || veiled.contains(&Some(id));
             let radius = if visitors.contains(&id) { self.visitor_sight.max(view.radius) } else { view.radius };
             let visible = within_radius(view.eye, position, radius) && !hidden;
             if let Ok(object) = self.live.get_mut(id) {
@@ -6359,6 +6382,7 @@ impl FrameState {
             }
         }
         self.tick_monsters();
+        self.tick_arms();
         self.tick_wet();
     }
 
@@ -6512,6 +6536,7 @@ impl FrameState {
                 self.touches.remove(&id);
                 self.weapons.remove(&id);
                 self.skewers.remove(&id);
+                self.arms.remove(&id);
                 self.missiles.remove(&id);
                 let freed: Vec<LiveId> = self.skewers.iter().filter(|(_, body)| **body == id).map(|(&staff, _)| staff).collect();
                 for staff in freed {
@@ -6612,6 +6637,7 @@ impl FrameState {
                 brain.create(footing);
                 brain.lair(&self.world.marks, self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
                 self.monsters.insert(id, brain);
+                self.arm(id, spawn.arms);
                 placed.push(id);
             }
             self.stats.spawned = self.stats.spawned.saturating_add(1);

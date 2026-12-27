@@ -9,6 +9,7 @@ use crate::engine::dumah::Dumah;
 use crate::engine::rahab::Rahab;
 use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
+use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
 use crate::engine::monster_hurt::{FALLING, Hurt, SWIMMING};
@@ -209,6 +210,8 @@ pub fn initial_state(behaviour: u8, on_ground: bool) -> i32 {
     }
 }
 
+/// Hunters and villagers.
+pub const HUMANS: u32 = 0xC000;
 /// The swimmers' and the wall crawlers' kinds.
 const SWIMMER: u32 = 0x82;
 pub const CRAWLER: u32 = 0x102;
@@ -266,6 +269,9 @@ pub struct MonsterBrain {
     /// Its way to the one it chases. Without one it goes straight there.
     pub(super) path: Option<Box<Path>>,
     pub(super) fight: Fight,
+    pub(super) jet: Jet,
+    /// Raziel hurt it: he is its enemy until it forgets him.
+    pub(super) wronged: bool,
     pub(super) hurt: Hurt,
     pub(super) ghost: Ghost,
     /// How transparent it is by itself.
@@ -304,6 +310,8 @@ impl MonsterBrain {
             duty: None,
             path: None,
             fight: Fight::new(0),
+            jet: Jet::default(),
+            wronged: false,
             ghost: Ghost::default(),
             fading: Fading::default(),
             peek: Peek::default(),
@@ -351,7 +359,7 @@ impl MonsterBrain {
 
     /// Whether its state moves it on its own, or holds it where it is.
     pub fn engaged(&self) -> bool {
-        self.stays || self.duty.is_some() || matches!(self.state, 1 | 3 | FALLING | WANDERING | 6..=17 | FLEEING | 23..=25 | 29)
+        self.stays || self.duty.is_some() || matches!(self.state, 1 | 3 | FALLING | WANDERING | 6..=17 | FLEEING | 23..=25 | FIRING | 29)
     }
 
     /// The creation step: the initial state is switched to by where it is, and
@@ -415,6 +423,7 @@ impl MonsterBrain {
         match self.state {
             crate::engine::melchiah::PROWLING if self.melchiah.is_some() => {}
             6 => self.start_attack(),
+            FIRING => self.start_firing(),
             25 => self.play_alert(),
             FLEEING => self.start_running(),
             WANDERING if self.duty.is_none() => self.start_wandering(),
@@ -442,8 +451,16 @@ impl MonsterBrain {
         self.sensed.as_mut()
     }
 
-    fn is_enemy(&self) -> bool {
-        self.setup.variant.enemies & PLAYER_TYPE != 0
+    pub(super) fn is_enemy(&self) -> bool {
+        self.wronged || self.setup.variant.enemies & PLAYER_TYPE != 0
+    }
+
+    /// Humans take Raziel for an enemy from now on (`docs/notes/monster-perception.md` §3).
+    pub fn turns_on_him(&mut self) {
+        if self.setup.model_flags & HUMANS != 0 && self.setup.variant.enemies & PLAYER_TYPE == 0 {
+            self.setup.variant.enemies |= PLAYER_TYPE;
+            self.sensed.iter_mut().for_each(|record| record.fresh = true);
+        }
     }
 
     /// When it would forget the player if it noticed him now.
@@ -466,7 +483,7 @@ impl MonsterBrain {
     pub fn refresh_senses(&mut self, position: [i32; 3], prey: &Prey, walls: &CollisionMesh) {
         if let Some(record) = self.sensed.as_mut() {
             if record.senses == 0 && self.clock > record.expires {
-                self.sensed = None;
+                (self.sensed, self.wronged) = (None, false);
             } else {
                 record.senses = 0;
             }
@@ -597,6 +614,7 @@ impl MonsterBrain {
             WANDERING => self.wander(position, prey, enemy, walls),
             6 | 13 if enemy.is_none() => self.switch(2),
             6 => act.damage = self.attack(position, prey),
+            FIRING => act.scorches = self.fire(position, prey, enemy),
             13 if !allowed => self.switch(1),
             13 => {
                 if let Some(record) = enemy {

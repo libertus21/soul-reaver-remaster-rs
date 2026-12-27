@@ -144,6 +144,8 @@ pub struct Hurt {
     stunned_until: u64,
     weak_until: u64,
     dead_since: u64,
+    /// Raziel was its enemy when it fell dead, and nobody has asked yet.
+    by_him: bool,
     /// Its soul has come out.
     souled: bool,
     /// It breaks free of his grip when its clock passes this.
@@ -763,6 +765,7 @@ impl MonsterBrain {
     }
 
     fn notice(&mut self, position: [i32; 3], from: [i32; 3]) {
+        self.wronged = true;
         let (distance, local) = perception::relative(position, self.facing(), from);
         let expires = self.memory_until();
         self.remember(Sensed { distance, local, senses: 0, fresh: false, expires });
@@ -890,6 +893,17 @@ impl MonsterBrain {
 
     pub(super) fn fall_dead(&mut self) {
         self.hurt.dead_since = self.clock();
+        self.hurt.by_him = self.is_enemy() && self.sensed().is_some();
+    }
+
+    /// Whether it fell dead with Raziel for an enemy since the last time.
+    pub fn killed_by_him(&mut self) -> bool {
+        std::mem::take(&mut self.hurt.by_him)
+    }
+
+    /// A hunter or a villager.
+    pub fn is_human(&self) -> bool {
+        self.setup.model_flags & crate::engine::monster::HUMANS != 0
     }
 
     /// One tick of the hurt states.

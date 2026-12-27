@@ -49,6 +49,8 @@ standing, and a dead one lies dead.
 - `in <record> <unit>` after a `thing` says that it is in another unit, and that the place is one of that
   unit. Only Dumah has it ([dumah.md](dumah.md) §2). His own unit makes him, and he is put there once both
   units are loaded (`Region::settle`).
+- `goodwill <number>` is what humans think of him ([monster-perception](monster-perception.md) §3), when it is
+  not as at the start.
 - A file that is cut or changed is refused whole.
 - The menus keep the games in `.sr1_save_NN.txt`, in the user's folder, from 01 to
   32. An experience has its own, `.sr1_save_<title>_NN.txt`: its levels are others.

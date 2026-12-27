@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster::{Duty, MonsterBrain};
+use crate::engine::flame_thrower::FIRING;
 use crate::engine::monster_ghost::FLEEING;
 use crate::engine::planner::{Around, Lead, Planner};
 use crate::engine::perception::{self, Prey, SEEN, Sensed};
@@ -63,6 +64,8 @@ pub struct MonsterAct {
     pub step: [i32; 2],
     /// Damage it deals to the player.
     pub damage: Option<i64>,
+    /// How high the flames are that reach the player, and their damage.
+    pub scorches: Option<(i32, i64)>,
     /// How many ticks the player cannot do anything from now on.
     pub holds: Option<u64>,
     /// Where it is at once.
@@ -269,7 +272,7 @@ pub fn chance(doing: u16, table: &[i8; 12]) -> i64 {
 }
 
 /// The point `distance` away in the direction `angle`.
-pub(super) fn ahead(position: [i32; 3], angle: i64, distance: i32) -> [i32; 3] {
+pub fn ahead(position: [i32; 3], angle: i64, distance: i32) -> [i32; 3] {
     perception::body_point(position, [0, -distance, 0], angle)
 }
 
@@ -468,6 +471,7 @@ impl MonsterBrain {
         let (target, limit) = match enemy {
             _ if homeward => (self.home(), 0),
             None => return self.switch(2),
+            Some(enemy) if self.fires_at(&enemy) => return self.switch(FIRING),
             Some(_) if leashed && flat_distance(prey.position, self.home()) > leash => return self.switch(2),
             Some(_) => (prey.position, self.reach() - 200),
         };
@@ -521,6 +525,9 @@ impl MonsterBrain {
         }
         if record.distance >= self.reach() && self.setup.behaviour != 10 {
             return self.switch(if self.setup.behaviour == 9 { 5 } else { 1 });
+        }
+        if self.stands_off() && self.fires_at(&record) {
+            return self.switch(FIRING);
         }
         if self.fight.play.is_none_or(|play| play.ended) {
             (self.fight.stepping, self.fight.dodging) = (false, false);
