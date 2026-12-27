@@ -252,6 +252,37 @@ and zero objects behave identically:
 | `aluka9` | 0 | 1,157 | 1,750 | 105 | 1111 | 2 |
 | `out8` | 0 | 161 | 290 | 45 | 527 | 2 |
 
+### 5.3 Textures that move
+
+CONFIRMED in the remaster's code and on every unit. The whirlpool of `under1`, the waterfalls of `cliff1` and most
+running water are faces of the room whose texture moves. The room record has two pointers for it.
+
+**`+0x28`, what moves.** A `u32` count, then as many pointers, each to one of these:
+
+| Offset | Type | What |
+|---|---|---|
+| `+0x00` | `i16` × 2 | left and top of its place in the page |
+| `+0x04` | `i16` × 2 | width and height, always 64 by 64; the remaster does not read them |
+| `+0x08` | `i32` | its page |
+| `+0x0C` | 12 bytes | always 0 |
+| `+0x18` | `u32` | how many frames |
+| `+0x1C` | `u32` | how many frames of 1/30 s each one stays, always 1 |
+| `+0x20` | 8 bytes each | the frames: left and top (`i16`), page (`i32`) |
+
+**`+0x54`, which records it moves.** A `u32` with the length of the rest in words. Then, for each texture above and in the
+same order, a `u32` count and as many `u32` numbers of records in the `+0x34` array.
+
+Each time the room is drawn, frame `(count / stay) % frames` is taken, with the same count as for objects
+(`object-textures.md` §5.2). The corners of its records move by the difference between the place of the frame and the last
+one, in bytes that wrap. The low 13 bits of the texture word become the frame's page. The rest of the word stays, so the
+way a face is drawn does not change.
+
+114 textures in 52 units have one. `cliff1` has the most, 11. All of their records lie in the place that the table says.
+`tools/py/moving_room_textures.py` lists them. An editor that adds, removes or reorders texture records must
+renumber the second list.
+
+In code: `moving_records` in `src/level.rs`, `SourceMesh::turn_to` in `src/engine/scene.rs`. Limit: the editor shows them still.
+
 ## 6. Why `A` is not the page
 
 The first faces of `under1` make `A` look like a page id (`0xFFFF`, `0xFFFE`,
@@ -307,8 +338,8 @@ the mesh path is unchanged.
    face. The room flags do not follow the object `0x02` texture-used rule.
 3. The 214 faces with `B = 0xFFFF` and the 1,160 non-aligned tail records. They
    are a sub-1% tail; their record type and purpose are UNKNOWN.
-4. Meaning of the room record's `+0x28` field, which equals the `+0x38` end
-   offset in every sampled room. It may be a duplicate end pointer.
+4. Solved: the room record's `+0x28` field points at the textures that move
+   (§5.3). It often equals `+0x38` because that table comes right after the records.
 5. Meaning of the room `+0x30` offset. It points at a small table of
    `"<level>,<index>"` names (observed `under2,2`, `add2,28`, `add4,03`), not at
    geometry; the table's record format is not decoded here.

@@ -11,6 +11,7 @@
 //! one scene-wide table in first-use order. The same state therefore produces
 //! the same draw order, the same handles and the same material table.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -72,7 +73,7 @@ pub struct SourceMesh {
     /// [`morph_room`] from the room's material/spectral colour lists. Empty
     /// when the room authors no colour lists; the shader then draws white.
     pub colors: Vec<[u8; 3]>,
-    /// The faces of an object whose texture moves; each has three vertices.
+    /// The faces whose texture moves; each has three vertices.
     pub moving: Arc<Vec<object::MovingFace>>,
 }
 
@@ -99,7 +100,7 @@ impl SourceMesh {
             material_indices,
             pages: room.pages,
             colors: Vec::new(),
-            moving: Arc::default(),
+            moving: Arc::new(room.moving),
         }
     }
 
@@ -122,20 +123,23 @@ impl SourceMesh {
     /// It with the textures its faces have `count` frames of 1/30 s after the
     /// game began.
     pub(crate) fn moved(mut self, count: u32) -> Self {
+        self.turn_to(count);
+        self
+    }
+
+    fn turn_to(&mut self, count: u32) {
         for moving in self.moving.iter() {
             let corners = 3 * moving.face..3 * moving.face + 3;
             let (Some(record), Some(uvs)) = (moving.at(count), self.uvs.get_mut(corners.clone())) else { continue };
             uvs.copy_from_slice(&record.uvs);
-            let page = record.paint();
-            let known = self.pages.iter().position(|&known| known == page).unwrap_or_else(|| {
-                self.pages.push(page);
+            let known = self.pages.iter().position(|&known| known == record.entry).unwrap_or_else(|| {
+                self.pages.push(record.entry);
                 self.pages.len() - 1
             });
             if let Some(materials) = self.material_indices.get_mut(corners) {
                 materials.fill(known as u16 + 2);
             }
         }
-        self
     }
 }
 
@@ -844,6 +848,7 @@ impl SceneAssets {
     ) -> RenderScene {
         let mut material_pages: Vec<Option<u16>> = vec![None];
         let mut page_indices: BTreeMap<u16, u16> = BTreeMap::new();
+        self.level.turn_to(self.count);
         let mut meshes = vec![remap_mesh(
             &self.level,
             &mut material_pages,
@@ -862,7 +867,11 @@ impl SceneAssets {
         for unit in beside.iter().filter(|unit| unit.part.is_some()) {
             let Some(look) = rooms.get(unit.name) else { continue };
             let mesh = MeshHandle(meshes.len() as u32);
-            let mut room = remap_mesh(&look.mesh, &mut material_pages, &mut page_indices);
+            let mesh_now = match look.mesh.moving.is_empty() {
+                true => Cow::Borrowed(&look.mesh),
+                false => Cow::Owned(look.mesh.clone().moved(self.count)),
+            };
+            let mut room = remap_mesh(&mesh_now, &mut material_pages, &mut page_indices);
             if let Some(glow) = self.glow {
                 lighten(&mut room, &look.shown, &glow.beside(unit.shift));
             }
@@ -1454,8 +1463,8 @@ mod tests {
 
     #[test]
     fn a_texture_that_moves_changes_with_the_frames() {
-        let record = |page: u16| object::TextureRef { uvs: [[page as u8; 2]; 3], page, texture_word: page, ..object::TextureRef::default() };
-        let moving = object::MovingFace { face: 1, frames: vec![record(7), record(9)], speed: 5 };
+        let record = |page: u16| object::FaceFrame { uvs: [[page as u8; 2]; 3], entry: page };
+        let moving = object::MovingFace { face: 1, frames: Arc::new(vec![record(7), record(9)]), speed: 5 };
         let fountain = SourceMesh {
             positions: vec![[0.0; 3]; 6],
             uvs: vec![[0; 2]; 6],
@@ -1465,13 +1474,15 @@ mod tests {
             moving: Arc::new(vec![moving]),
             ..SourceMesh::default()
         };
-        let mut assets = SceneAssets::for_test(mesh(1), &[("ftain", fountain)]);
+        let mut assets = SceneAssets::for_test(fountain.clone(), &[("ftain", fountain)]);
         let mut live = LiveArena::new();
         live.spawn(object("ftain", [0; 3]));
         let mut face = |count: u32| {
             assets.set_count(count);
             let scene = assets.build(&live, CameraView::identity());
             let mesh = scene.mesh(scene.items[1].mesh).expect("the fountain");
+            assert_eq!(scene.meshes[0].uvs, mesh.uvs, "a room moves the same");
+            assert_eq!(scene.meshes[0].material_indices, mesh.material_indices);
             let page = |vertex: usize| scene.material_pages[usize::from(mesh.material_indices[vertex]) - 1];
             assert_eq!((page(0), mesh.uvs[0]), (Some(7), [0; 2]), "the face that does not move");
             (page(3), mesh.uvs[3], page(5))

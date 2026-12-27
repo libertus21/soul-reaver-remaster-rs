@@ -138,6 +138,7 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 | `+0x10` / `+0x1C` | vertex count / pointer (§4.1) |
 | `+0x14` / `+0x20` | face count / pointer (§4.2) |
 | `+0x18` / `+0x24` | count / pointer of an 8-byte array (role UNKNOWN; copy it) |
+| `+0x28` | pointer to the **textures that move** (§4.3), `0` = none |
 | `+0x30` | pointer to the **doorways** to other units (`docs/notes/unit-doorways.md`), `0` = none |
 | `+0x34` / `+0x38` | start / end pointer of the 12-byte texture records (§4.3). Both the same: none (`pillars10`, which only holds objects) |
 | `+0x3C` | pointer to the **morph list** (§5.1), `0` = the room does not morph |
@@ -145,6 +146,7 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 | `+0x44` / `+0x48` | count / pointer of the 36-byte terrain groups: their faces, flags, id and the object they move with ([terrain-groups.md](notes/terrain-groups.md)) |
 | `+0x50` | pointer to the signal table that trigger faces index. It is a point inside the link table (§7), at most 464 bytes long with it: when the table moves or a record goes in, this pointer and the faces' offsets must follow |
 | `+0x4C` | pointer to the spectral face-normal index list, swapped in at the end of a morph |
+| `+0x54` | pointer to the list of the texture records that move (§4.3); only with `+0x28` |
 
 ### 4.1 Vertex (12 bytes)
 
@@ -179,6 +181,11 @@ plain blue or red filler.
 **Faces share records:** 86,000 records for those 571,000 faces, at most 1104 in
 one unit. To change a single face, add a record and point the face at it. The
 face's field allows 5461 of them.
+
+**Some of them move** (114 textures in 52 units: whirlpools, waterfalls, running
+water). Room `+0x28` says over which places of which page, and room `+0x54` which
+records go along, by their number. Records that change their number must change it
+there too. Format: `docs/notes/room-textures.md` §5.3.
 
 ## 5. The realm shift: material ↔ spectral
 
