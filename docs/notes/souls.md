@@ -116,7 +116,8 @@ of a bar.
   - wandering (state 5) and fleeing (state 19);
   - a soul flying back to its body (pulling the weapon out returns it at
     once);
-  - the effects and the controller rumble.
+  - the controller rumble. The green lights that wind in to him are in
+    `particles.md` §21.
 - Sucking humans alive (their state 27) is not reproduced.
 - He stands while he sucks. Started from the walk, the original keeps his
   legs going.

@@ -2775,6 +2775,11 @@ impl FrameState {
         others.next().or(own)
     }
 
+    /// Where he looks while he sucks souls in, from raising his hands to closing them.
+    pub fn sucks_toward(&self) -> Option<i64> {
+        self.player_devour.as_ref().map(|_| self.player_facing.unwrap_or(0))
+    }
+
     /// The monsters that drink his life now, and with which bone.
     pub fn drinkers(&self) -> impl Iterator<Item = (LiveId, usize)> + '_ {
         self.monsters.iter().filter_map(|(id, brain)| Some((*id, brain.drinks_with()?)))
@@ -8882,9 +8887,10 @@ pub(crate) mod tests {
         let before = frame.player_health();
         frame.queue_spawn_soul(Soul::born([1500, 0, 0], HUMAN_JUICE));
         run(&mut frame, 10, 2);
-        assert_eq!(frame.souls.len(), 1, "the soul is out");
+        assert_eq!((frame.souls.len(), frame.sucks_toward()), (1, None), "the soul is out");
         frame.queue_input(InputEvent::press(InputButton::Devour));
         tick(&mut frame, 12);
+        assert!(frame.sucks_toward().is_some());
         assert_eq!(frame.player_clip().and_then(|clip| clip.sections), Some([0, 78, 0]), "he raises his hands");
         run(&mut frame, 13, 150);
         assert!(frame.souls.is_empty(), "it flew to him");
@@ -8896,7 +8902,7 @@ pub(crate) mod tests {
         tick(&mut frame, 163);
         assert_eq!(frame.player_clip().map(|clip| clip.clip), Some(47), "his hands close");
         run(&mut frame, 164, 30);
-        assert!(frame.player_devour.is_none());
+        assert!(frame.player_devour.is_none() && frame.sucks_toward().is_none());
     }
 
     #[test]

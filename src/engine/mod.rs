@@ -59,6 +59,7 @@ pub mod grip;
 pub mod soul;
 pub mod weapons;
 pub mod swim;
+pub mod swirl;
 pub mod movers;
 pub mod updraft;
 pub mod switches;
