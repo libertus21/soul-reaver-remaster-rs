@@ -49,6 +49,8 @@ plane of the bars cuts his body. It stays where the bars are, and he moves throu
 - Sparks from each face that the plane crosses, every frame, with the numbers of a body
   that burns away (§14), in the same colour.
 
+Melchiah gets the same light as a ghost ([melchiah](melchiah.md) §2). No other monster does.
+
 ## 5. In the engine
 
 - `src/engine/frame/bars.rs` has the state, `World::gratings` the faces.
@@ -58,7 +60,6 @@ plane of the bars cuts his body. It stays where the bars are, and he moves throu
 
 ## Limits
 
-- One kind of monster goes through bars with the same effect. Not done.
 - The 7000 ms are not counted: his clips end long before.
 - Clip 108 passes objects too (ours): only those within 320 are looked for, before it.
 - The camera does not go through bars. It comes close to him while he does.

@@ -4,6 +4,7 @@
 
 use crate::engine::monster::MonsterBrain;
 use crate::engine::collision::CollisionMesh;
+use crate::engine::dissolve::Sieve;
 use crate::engine::monster_fight::{MonsterAct, RUN, Verdict, WALK, ahead, raised};
 use crate::engine::monster_hurt::{DEAD, DYING, REELING, ticks};
 use crate::engine::perception::{self, Prey, SEEN, Sensed};
@@ -31,6 +32,8 @@ const GHOST: i32 = 7;
 const NEXT_BLOW: i16 = 6930;
 /// How long he waits before a gate that closed in front of him, in ms.
 const WAITS: i16 = 1980;
+/// The light of the bars is on him for no longer than this, in ms.
+const GLOWS: i16 = 7000;
 /// He attacks with less than this between their feet.
 const LEVEL: i32 = 0x5A;
 /// Beyond an eighth and a bit (120° in the chase, 60° in the cage) he turns
@@ -161,6 +164,9 @@ pub struct Melchiah {
     /// From solid, 0, to [`GHOST`].
     ghost: i32,
     solid_at: u64,
+    /// What he turned into a ghost for, and until when its light is on him.
+    sieve: Option<Sieve>,
+    glows_until: u64,
     busy: Busy,
     /// No blow counts before this.
     open_at: u64,
@@ -202,6 +208,8 @@ impl Melchiah {
             caught: 0,
             ghost: 0,
             solid_at: 0,
+            sieve: None,
+            glows_until: 0,
             busy: Busy::No,
             open_at: 0,
             walking: false,
@@ -228,6 +236,15 @@ impl Melchiah {
 
     fn in_cage(&self, at: [i32; 3]) -> bool {
         far(self.places[8], at) < far(self.places[8], self.places[9])
+    }
+
+    /// The plane of the gate that is nearer: through its middle, facing the point
+    /// beyond it.
+    fn gate_near(&self, at: [i32; 3]) -> Option<Sieve> {
+        let apart = |first: usize| [0, 1].map(|axis| i64::from(at[axis] - self.places[first][axis]).pow(2)).iter().sum::<i64>();
+        let first = if apart(4) < apart(0) { 4 } else { 0 };
+        let [middle, beyond] = [self.places[first], self.places[first + 3]];
+        Sieve::facing([0, 1, 2].map(|axis| i64::from(beyond[axis]) - i64::from(middle[axis])), middle)
     }
 
     fn near_cage(&self, at: [i32; 3]) -> bool {
@@ -388,6 +405,12 @@ impl MonsterBrain {
         self.melchiah.as_ref().map(|boss| boss.traits.fade * i64::from(boss.ghost) / i64::from(GHOST))
     }
 
+    /// The bars or the gate whose light is on him.
+    pub fn sieve(&self) -> Option<Sieve> {
+        let boss = self.melchiah.as_ref()?;
+        boss.sieve.filter(|_| self.clock() < boss.glows_until)
+    }
+
     /// He is among the bars, or not: he stays a ghost while he is.
     pub fn among_bars(&mut self, touching: bool) {
         if let Some(boss) = &mut self.melchiah {
@@ -397,8 +420,8 @@ impl MonsterBrain {
 
     /// `0x1000007` and `0x1000008`: solid, he runs into bars or a gate. He turns
     /// into a ghost; but once enough gates have caught him, those of the cage
-    /// throw him back.
-    pub fn meets_bars(&mut self) {
+    /// throw him back. `bars` is their plane, and nothing for a gate.
+    pub fn meets_bars(&mut self, at: [i32; 3], bars: Option<Sieve>) {
         let clock = self.clock();
         let Some(boss) = &mut self.melchiah else { return };
         if boss.caged && boss.caught >= boss.traits.needed {
@@ -409,6 +432,7 @@ impl MonsterBrain {
             }
         } else if boss.ghost == 0 && boss.busy == Busy::No {
             (boss.busy, boss.walking) = (Busy::Melts, false);
+            (boss.sieve, boss.glows_until) = (bars.or_else(|| boss.gate_near(at)), 0);
             self.play_own(MELTS, false);
         }
     }
@@ -480,8 +504,10 @@ impl MonsterBrain {
             boss.busy = Busy::No;
             if to == GHOST {
                 boss.solid_at = clock + ticks((boss.traits.ghost_frames * 33) as i16);
+                boss.glows_until = clock + ticks(GLOWS);
             } else {
                 boss.caged = boss.in_cage(boss.at);
+                boss.sieve = None;
             }
         }
     }
@@ -803,10 +829,12 @@ mod tests {
     fn bars_turn_him_into_a_ghost_until_he_is_past_them() {
         let mut brain = boss();
         let far_away = [0, -9000, 0];
-        brain.meets_bars();
-        assert_eq!(brain.is_ghost(), Some(false), "it takes a while");
+        let bars = Sieve::facing([-7, 0, 0], [1300, 0, 0]);
+        brain.meets_bars([1400, 0, 0], bars);
+        assert_eq!((brain.is_ghost(), brain.sieve()), (Some(false), None), "it takes a while");
         wait(&mut brain, [1400, 0, 0], far_away, |brain| of(brain).ghost == GHOST && of(brain).busy == Busy::No);
         assert_eq!((brain.is_ghost(), brain.faint()), (Some(true), 3072));
+        assert_eq!(brain.sieve(), Some(Sieve { normal: [-4096, 0, 0], at: [1300, 0, 0] }));
         assert!(!brain.take_blow([1400, 0, 0], BLOW), "nothing hits a ghost");
         // Among the bars he goes on being one; out of them for 1980 ms, not.
         brain.switch(HUNTING);
@@ -816,6 +844,7 @@ mod tests {
             brain.switch(HUNTING);
         }
         assert_eq!(of(&brain).ghost, GHOST);
+        assert!(brain.sieve().is_some(), "7 seconds have not gone by");
         brain.among_bars(false);
         for _ in 0..300 {
             brain.think([1000, 0, 0], &prey(far_away), None, &CollisionMesh::default());
@@ -823,9 +852,19 @@ mod tests {
                 brain.switch(HUNTING);
             }
         }
-        assert_eq!(brain.is_ghost(), Some(false));
+        assert_eq!((brain.is_ghost(), brain.sieve()), (Some(false), None));
         assert!(of(&brain).caged, "he is solid again inside the cage");
         assert_eq!(brain.state(), PROWLING, "and left alone there");
+    }
+
+    #[test]
+    fn a_gate_lights_him_at_its_middle() {
+        let brain = boss();
+        let near = |at| of(&brain).gate_near(at).expect("a gate");
+        assert_eq!(near([200, -4500, 0]).at, of(&brain).places[0]);
+        let second = near([200, 4500, 0]);
+        assert_eq!(second.at, of(&brain).places[4]);
+        assert_eq!(second.normal.map(|side| i64::from(side).pow(2)).iter().sum::<i64>(), 4096 * 4096);
     }
 
     #[test]
@@ -872,7 +911,7 @@ mod tests {
         brain.switch(PROWLING);
         brain.run_pending_entry();
         let before = brain.facing();
-        brain.meets_bars();
+        brain.meets_bars([0; 3], None);
         assert_eq!((of(&brain).busy, brain.is_ghost()), (Busy::Recoils, Some(false)));
         wait(&mut brain, [0; 3], him, |brain| of(brain).walking);
         assert_ne!(brain.facing(), before, "he runs on another way");

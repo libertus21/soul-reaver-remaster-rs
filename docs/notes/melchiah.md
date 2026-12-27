@@ -33,6 +33,11 @@ the grate of the entrance. When he walks into bars or a gate (`skgate`) he plays
 through. When he has touched nothing for 60 frames he hardens the same way. Each gate
 that has caught him makes it slower and more uneven.
 
+**The light.** When he is all ghost, the light of Raziel's way through bars
+([bars](bars.md) §4) begins on him, and it ends when he is solid again or after 7000 ms. Its
+plane is that of the face he ran into. For a gate it goes through the gate's middle mark and
+faces the point beyond, at whichever gate is nearer. What he touches later does not move it.
+
 On turning solid he looks whether he is in the cage: nearer to its middle than the
 edge is.
 
@@ -77,5 +82,7 @@ all the same, and that is when `switch.90` is true: without it no gate ever clos
 
 - The way round walls is by the marks of the level, but how the original chooses among
   them was not read. Here it is the shortest.
-- His blood, the wounds that each gate leaves, and the sounds of his blows are missing.
+- His blood and the sounds of his blows are missing.
+- The original takes the face from its collision test. Here it is the first one ahead of his
+  middle, or else the least aside.
 - What he does while Raziel is in the spectral realm was not studied.

@@ -72,6 +72,12 @@ impl Sieve {
     /// Of the ring where they cut the body, and of its sparks.
     pub const COLOUR: [u8; 3] = [0x40, 0xFF, 0x20];
 
+    /// The plane through `at` with this normal of any length.
+    pub fn facing(normal: [i64; 3], at: [i32; 3]) -> Option<Self> {
+        let long = normal.iter().map(|&side| (side as f64).powi(2)).sum::<f64>().sqrt();
+        (long > 0.0).then(|| Self { normal: normal.map(|side| (side as f64 / long * 4096.0).round() as i32), at })
+    }
+
     /// The same plane for a body that stands at `place`.
     pub fn cut(&self, place: [i32; 3]) -> Cut {
         let normal = self.normal.map(|side| side as f32 / 4096.0);
