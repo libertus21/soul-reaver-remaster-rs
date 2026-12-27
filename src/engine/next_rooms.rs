@@ -10,7 +10,8 @@ use crate::engine::frame::FrameState;
 use crate::engine::region::{Place, Region};
 use crate::engine::lighting::Lights;
 use crate::engine::live::LiveId;
-use crate::engine::scene::{MeshData, RoomShown, SceneAssets, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
+use crate::engine::doorway::Doorway;
+use crate::engine::scene::{Fog, MeshData, RoomShown, SceneAssets, SceneTransform, SourceMesh, load_lights, load_room, morph_room};
 use crate::render::fit_bounds;
 
 /// A part of the screen: left, top, right and bottom, `0..=65535` across it.
@@ -136,6 +137,61 @@ pub fn seen<'a>(
         (part[0] < part[2] && part[1] < part[3]).then_some(part)
     };
     places.iter().filter_map(|place| Some((place, through(place)?))).collect()
+}
+
+/// The back colour of a unit and its fog, `[far, near]`.
+pub type Air = ([u8; 3], [u16; 2]);
+
+/// The air of a room seen through a doorway: all that shows in that part of the
+/// screen is in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomAir {
+    pub part: ScreenPart,
+    pub back: [u8; 3],
+    pub fog: Option<Fog>,
+    /// The opening, which has that colour where nothing of the room is.
+    pub opening: Vec<[[i32; 3]; 3]>,
+}
+
+/// How far beyond an opening its colour is taken.
+const BEYOND: f32 = 128.0;
+
+/// The colour of the room behind an opening `far` away, whose own is `there`: that
+/// of the room before it, the more the more its fog hides the opening.
+fn mixed((back, [end, near]): Air, there: [u8; 3], far: f32) -> [u8; 3] {
+    let far = (far + BEYOND).min(f32::from(end)) as i32 - i32::from(near);
+    let range = i32::from(end) - i32::from(near);
+    if far < 0 || range <= 0 {
+        return there;
+    }
+    let part = ((far * 0x1_0000 / range) >> 4).clamp(0, 0x1000);
+    [0, 1, 2].map(|c| (i32::from(there[c]) + (i32::from(back[c]) - i32::from(there[c])) * part / 0x1000) as u8)
+}
+
+/// The air of the rooms seen from one that has `here`. `own` has that of each unit.
+/// Behind a warp gate all fades to black.
+pub fn airs(
+    seen: &[(&Place, ScreenPart)],
+    here: Air,
+    own: impl Fn(&str) -> Option<Air>,
+    mvp: &[[f32; 4]; 4],
+    transform: &SceneTransform,
+) -> Vec<RoomAir> {
+    let far = |door: &Doorway| {
+        let corners = door.faces.iter().flat_map(|face| on_screen(face, mvp, transform));
+        corners.map(|[.., depth]| depth / transform.scale).fold(0.0, f32::max)
+    };
+    let air = |(place, part): &(&Place, ScreenPart)| {
+        let mut air = here;
+        for door in &place.doors {
+            let (back, fog) = own(&door.target.to_ascii_lowercase()).unwrap_or(air);
+            air = (if door.warp { [0; 3] } else { mixed(air, back, far(door)) }, fog);
+        }
+        let (back, [end, near]) = air;
+        let opening = place.doors.last().filter(|door| !door.warp && opening(&door.faces, mvp, transform).is_some());
+        RoomAir { part: *part, back, fog: Fog::new(end, near), opening: opening.map(|door| door.faces.clone()).unwrap_or_default() }
+    };
+    seen.iter().map(air).collect()
 }
 
 /// A unit around, where it lies and the part of the screen it shows in. It has no
@@ -309,6 +365,25 @@ mod tests {
     fn look(from: [f32; 3], to: [f32; 3]) -> Option<[u16; 4]> {
         let mvp = FlyCamera::looking_at_with_up(from, to, true).mvp(1.0);
         opening(&DOOR, &mvp, &SceneTransform::identity())
+    }
+
+    #[test]
+    fn each_room_has_its_own_fog_and_the_colour_of_its_opening() {
+        let transform = SceneTransform::identity();
+        let mvp = FlyCamera::looking_at_with_up([0.0, 0.0, 0.0], [0.0, 10.0, 0.0], true).mvp(1.0);
+        let place = |door| Place { name: "b".into(), shift: [0; 3], doors: vec![door] };
+        let door = Doorway { target: "B".into(), faces: DOOR.to_vec(), ..Doorway::default() };
+        let air = |door: Doorway, near: u16| {
+            let place = place(door);
+            super::airs(&[(&place, [0; 4])], ([200, 0, 100], [near + 100, near]), |name| (name == "b").then_some(([0, 100, 100], [900, 500])), &mvp, &transform).remove(0)
+        };
+        // The opening is 10 away and its colour is taken 128 beyond.
+        let clear = air(door.clone(), 1000);
+        assert_eq!((clear.back, clear.fog, clear.opening.len()), ([0, 100, 100], super::Fog::new(900, 500), 2));
+        assert_eq!(air(door.clone(), 88).back, [100, 50, 100], "half in the fog of this room");
+        assert_eq!(air(door.clone(), 20).back, [200, 0, 100], "beyond it");
+        let gate = air(Doorway { warp: true, ..door }, 1000);
+        assert_eq!((gate.back, gate.opening.len()), ([0; 3], 0), "black behind a gate");
     }
 
     #[test]

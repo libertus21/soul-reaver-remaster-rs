@@ -3212,6 +3212,7 @@ fn open_window(
         broken: Vec::new(),
         last_poses: Vec::new(),
         rooms: NextRooms::default(),
+        next_backs: BTreeMap::new(),
         sight: Sight::default(),
         bank: Some(bank),
         backend: None,
@@ -3992,6 +3993,8 @@ struct PlayApp {
     broken: Vec<ActorPose>,
     last_poses: Vec<ActorPose>,
     rooms: NextRooms,
+    /// The back colours those rooms had in the last picture.
+    next_backs: BTreeMap<String, [u8; 3]>,
     sight: Sight,
     bank: Option<PageBank>,
     backend: Option<WgpuBackend>,
@@ -4301,6 +4304,10 @@ impl PlayApp {
             match self.rooms.get_mut(&left) {
                 Some(look) if ready => look.actors = before,
                 _ => self.rooms.forget(&left),
+            }
+            // Its colour goes on from the one it had through the doorway.
+            if let Some(back) = self.next_backs.remove(&region::key(&self.frame.world().level.name)) {
+                self.frame.begin_back(back);
             }
             self.unit_changed();
             self.reload_vmo_table();
@@ -5393,7 +5400,18 @@ impl ApplicationHandler for PlayApp {
                 self.assets.set_shine(self.frame.live().iter().map(|(id, _)| (id, self.frame.shine(id))).collect());
                 self.assets.set_skins(self.flames.skins(&self.frame.world().level.name.to_ascii_lowercase()));
                 self.rooms.apply_realm(&self.region, self.frame.day());
-                let seen: Vec<_> = next_rooms::seen(self.region.places(), &camera.mvp, &self.assets.transform(), self.sight)
+                let seen = next_rooms::seen(self.region.places(), &camera.mvp, &self.assets.transform(), self.sight);
+                let airs = {
+                    let fog = |unit: &FrameState| self.frame.air().fog(unit.world().level.unit_id, SceneAssets::own_fog(unit.world(), unit.realm(), self.frame.day()));
+                    let own = |name: &str| {
+                        let unit = self.region.unit(name)?;
+                        let [material, spectral] = SceneAssets::own_back(unit.world(), self.frame.day());
+                        Some((unit.realm().back_color(material, spectral), fog(unit)))
+                    };
+                    next_rooms::airs(&seen, (self.frame.back(), fog(&self.frame)), own, &camera.mvp, &self.assets.transform())
+                };
+                self.next_backs = seen.iter().zip(&airs).map(|((place, _), air)| (place.name.clone(), air.back)).collect();
+                let seen: Vec<_> = seen
                     .into_iter()
                     .map(|(place, part)| (place.name.clone(), place.shift, Some(part)))
                     .collect();
@@ -5501,6 +5519,7 @@ impl ApplicationHandler for PlayApp {
                 }
                 self.let_fall(&mut scene, window.inner_size().into());
                 scene.flash = flash;
+                scene.airs = airs;
                 scene.gate = next_rooms::gate_cut(self.region.places(), &scene.camera.mvp, &self.assets.transform());
                 let sheet = self.frame.gate_grey().and_then(|grey| next_rooms::gate_sheet(self.region.places(), &scene.camera.mvp, &self.assets.transform(), grey));
                 if let Some(sheet) = sheet {

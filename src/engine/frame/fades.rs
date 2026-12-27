@@ -48,6 +48,11 @@ impl FrameState {
         self.back.unwrap_or_else(|| SceneAssets::own_back(&self.world, &self.day)[0])
     }
 
+    /// The colour behind all goes on from `back`.
+    pub fn begin_back(&mut self, back: [u8; 3]) {
+        self.back = Some(back);
+    }
+
     /// The monsters fade also while they do nothing.
     pub(super) fn tick_fades(&mut self) {
         let frame = self.tick_index % 2 == 0;

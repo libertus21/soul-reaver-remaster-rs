@@ -139,6 +139,13 @@ openings leave. When the follow camera has stayed
 behind a doorway the player came through, the room it stands in is drawn whole.
 The orbit camera shows the unit alone.
 
+Each room is in its own fog, as in the original: `next_rooms::airs` has how far it goes, by the unit and
+the hour, and its colour. That is the back colour of the unit behind the opening. If the opening is itself in the fog of
+the room before it (its farthest corner and 128 more), the colour is mixed with that of this one, by as much
+as the fog hides there. The opening is first filled with it, so it shows where the next room has nothing.
+Behind a warp gate all fades to black. The back colour of a unit he walks into goes on from the
+one it had.
+
 When the player goes through, the two rooms change places: what draws the next one, already in memory,
 becomes the loaded one, and the one he left stays to be seen behind him, with the animations of its
 objects as they were (`NextRooms::enter`). Nothing is read again.
@@ -146,6 +153,7 @@ objects as they were (`NextRooms::enter`). Nothing is read again.
 Differences from the original:
 
 - Bone 1 is taken at its rest height, not from the animated pose.
+- The air of a room is known by its part of the screen. Two rooms with the very same part have that of the first.
 - The corners of one doorway give the shift, not the average over several.
 - Of the monsters only Dumah crosses ([dumah.md](dumah.md) §2). The others stop at the threshold.
 - An object in the doorway is cut at its edge while the player is on the other
