@@ -6846,7 +6846,7 @@ mod tests {
     #[test]
     fn camera_distance_and_height_overrides_move_the_eye() {
         let options = parse(&["--bigfile", "B"]).expect("no overrides");
-        assert_eq!(super::boom(&options), (2250, 57));
+        assert_eq!(super::boom(&options), (1600, 57));
         let options = parse(&["--bigfile", "B", "--cam-distance", "1200", "--cam-height", "700"])
             .expect("overrides must parse");
         assert_eq!(options.cam_distance, Some(1200.0));

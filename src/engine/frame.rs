@@ -265,6 +265,9 @@ const CLIP_UNITS: u64 = 50;
 /// The floors of the units around that are this near are looked at: farther than he
 /// comes before they are told again.
 pub const FLOOR_REACH: i32 = 512;
+/// Faces of the units around this near could be between him and his camera, at
+/// its farthest (4096).
+const SIGHT_REACH: i32 = 4400;
 
 /// The stick this far off his facing turns him on the spot first.
 const TURN_ON_THE_SPOT: i64 = 0x200;
@@ -869,6 +872,8 @@ pub struct FrameState {
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
     /// The walls there that are near him, in the coordinates of his unit.
     walls_beyond: CollisionMesh,
+    /// What of the units around could be between him and his camera.
+    sight_beyond: CollisionMesh,
     /// The blocks Raziel pushes, and the one he holds.
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
@@ -1122,6 +1127,7 @@ impl FrameState {
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
             walls_beyond: CollisionMesh::default(),
+            sight_beyond: CollisionMesh::default(),
             player_rides: None,
             player_rests: None,
             blocks: BTreeMap::new(),
@@ -1324,6 +1330,7 @@ impl FrameState {
             feet,
             facing: self.player_facing.unwrap_or(1024),
             in_the_air: !self.player_grounded,
+            pushing: self.current_input.stick()[1] > 0,
             slow: self.player_crouching || matches!(self.stride, Stride::Creep { .. }) || self.player_swim.is_some(),
             swimming: self.player_swim.as_ref().and_then(|swim| {
                 let at_surface = swim.phase == crate::engine::swim::Phase::Surface;
@@ -1348,7 +1355,7 @@ impl FrameState {
                 camera.lend(self.look_view().unwrap_or_default(), who);
                 camera.go_behind(who.facing);
             }
-            None => camera.tick(who, self.world.camera_walls()),
+            None => camera.tick(who, &[self.world.camera_walls(), &self.sight_beyond]),
         }
         self.camera = Some(camera);
     }
@@ -1747,6 +1754,7 @@ impl FrameState {
         self.beyond.clear();
         (self.switches_beyond, self.worked_switches) = (Vec::new(), Vec::new());
         self.walls_beyond = CollisionMesh::default();
+        self.sight_beyond = CollisionMesh::default();
         self.set_event_runtime(None);
         self.abroad = Abroad::default();
         self.spawn_queue.clear();
@@ -6189,6 +6197,14 @@ impl FrameState {
         self.walls_beyond = CollisionMesh::default();
         if let Some(at) = self.player_position() {
             around.iter().for_each(|(mesh, shift)| self.floor_beyond.take_surfaces(mesh, *shift, at, FLOOR_REACH));
+        }
+    }
+
+    /// What of the units around his camera keeps off.
+    pub fn tell_sight_beyond(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
+        self.sight_beyond = CollisionMesh::default();
+        if let Some(at) = self.player_position().filter(|_| self.follows.is_some()) {
+            around.iter().for_each(|(mesh, shift)| self.sight_beyond.take_sight(mesh, *shift, at, SIGHT_REACH));
         }
     }
 

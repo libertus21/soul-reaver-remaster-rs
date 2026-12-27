@@ -241,6 +241,9 @@ impl Region {
         let beside = self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp));
         let beside: Vec<_> = beside.filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
         main.tell_floors_beyond(&beside);
+        let seen = self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp));
+        let seen: Vec<_> = seen.filter_map(|place| Some((self.units.get(&place.name)?.world().camera_walls(), place.shift))).collect();
+        main.tell_sight_beyond(&seen);
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
         self.tell_roamers(main);
         self.tell_ways(main);

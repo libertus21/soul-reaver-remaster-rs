@@ -693,6 +693,35 @@ impl CollisionMesh {
         Some((from, true))
     }
 
+    /// The first face that the line meets, how far along it that is, and whether it
+    /// comes to its back. Only a line that tries `both` sides meets a back.
+    pub fn line_meets(&self, from: [i32; 3], to: [i32; 3], both: bool) -> Option<(f64, [[i32; 3]; 3], bool)> {
+        let min = [0, 1, 2].map(|axis| from[axis].min(to[axis]));
+        let max = [0, 1, 2].map(|axis| from[axis].max(to[axis]));
+        let near = |triangle: &&[[i32; 3]; 3]| {
+            (0..3).all(|axis| triangle.iter().any(|vertex| vertex[axis] <= max[axis]) && triangle.iter().any(|vertex| vertex[axis] >= min[axis]))
+        };
+        let met = self.sight.iter().filter(near).filter_map(|&face| {
+            let normal = face_normal(face[0], face[1], face[2]);
+            let off = |point: [i32; 3]| -> f64 {
+                (0..3).map(|axis| normal[axis] as f64 * (f64::from(point[axis]) - f64::from(face[0][axis]))).sum()
+            };
+            let (start, end) = (off(from), off(to));
+            ((both || start > 0.0) && crosses(from, to, &face)).then(|| (start / (start - end), face, start < 0.0))
+        });
+        met.min_by(|one, other| one.0.total_cmp(&other.0))
+    }
+
+    /// Add the faces of `other` that block a line and are within `reach` of `at`,
+    /// `shift` away from where it has them.
+    pub fn take_sight(&mut self, other: &Self, shift: [i32; 3], at: [i32; 3], reach: i32) {
+        let there = [0, 1, 2].map(|axis| at[axis] - shift[axis]);
+        let near = |face: &&[[i32; 3]; 3]| {
+            (0..3).all(|axis| face.iter().any(|corner| corner[axis] <= there[axis] + reach) && face.iter().any(|corner| corner[axis] >= there[axis] - reach))
+        };
+        self.sight.extend(other.sight.iter().filter(near).map(|face| face.map(|corner| add_world(corner, shift))));
+    }
+
     /// The flags of the terrain groups of the faces that the line crosses.
     pub fn line_flags(&self, from: [i32; 3], to: [i32; 3]) -> impl Iterator<Item = u16> + '_ {
         let crossed = self.sight.iter().zip(&self.sight_flags).filter(move |(triangle, _)| crosses(from, to, triangle));
