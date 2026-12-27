@@ -295,6 +295,9 @@ CONFIRMED in the PC remaster's code for its classic graphics, which use these pa
   are stored at 0 and 62 shows all its 64 texels. Objects and effects are drawn with their corners as
   they are stored.
 
+A texel is there or not and nothing is smoothed, so at which alpha the holes are cut makes no
+difference (`transparent-faces.md` cuts at one half, the original elsewhere).
+
 In the engine: `to_the_edge` and the sampler in `backend_wgpu.rs`.
 
 ## 6. Why `A` is not the page
