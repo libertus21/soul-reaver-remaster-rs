@@ -112,8 +112,10 @@ has what shows, `src/engine/display.rs` draws it.
 | It also shows for 30 frames when he takes energy, or room for it | CONFIRMED |
 | The compass is hidden while the ring is open and in those 30 frames. After them it comes back by 16 of 255 a frame | CONFIRMED |
 
-The original also lays a sheet over the picture whose colour goes from 6 of 255 to 0
-as the ring grows. How it is mixed was not read; ours has none.
+**The sheet** (CONFIRMED). While the ring is there, a light is added to the whole picture, under the pictures of the
+glyphs. It is the grey `(24 - size / d) / 4` of 255, twice, as a strong flash (`particles.md` §8). `size` is what the
+ring has grown of 4096, before the square, and `d` the second `i16` of the block, 170. The first size that is drawn is
+512, so it goes from 5 to 0 as the ring opens, and back to 5 as it closes. In code: `GlyphDisplay::sheet`.
 
 ## 6. Where three of them are won
 

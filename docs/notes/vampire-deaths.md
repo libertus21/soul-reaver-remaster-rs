@@ -203,7 +203,8 @@ within three radii of its widest body sphere of a free marker:
   `Exposure::of_ground` what they do. `LevelData::sunny` is the unit's flag.
 - `switch_data::Hazard` is what an object does to the monsters by it.
 - `MonsterBrain::bleeding` says that a body burns or steams, `engine::flames` shows it,
-  and `Shine::charred` makes the body black.
+  and `Shine::charred` makes the body black. While it burns, `Skin::burn` and
+  `Skin::darken` mark its skin (`particles.md` §16).
 - Tests:
   - `the_water_kills_a_vampire_that_writhes_falls_and_gives_its_soul`;
   - `a_burning_human_falls_over_at_once_and_a_harmless_world_does_nothing`;
@@ -237,7 +238,6 @@ within three radii of its widest body sphere of a free marker:
   when it lands on the bottom.
 - A monster that walks and brushes a wall in the sun is not burnt: only the ground,
   and what a thrown body hits.
-- The marks that the fire leaves on the skin while it burns are missing.
 - Not reproduced:
   - a soul that is never born, which fades the body;
   - the marker's tilt on the body (it only turns).

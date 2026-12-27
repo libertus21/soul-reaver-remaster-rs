@@ -5508,6 +5508,8 @@ impl ApplicationHandler for PlayApp {
                     let compass = bar.filter(|_| self.settings.compass).map(|_| (self.compass, turn, self.glyphs.compass()));
                     let skin = self.glyph_skin.get_or_insert_with(|| self.assets.object_bytes(glyph_display::OBJECT).and_then(|bytes| glyph_display::Skin::read(&bytes)).unwrap_or_default());
                     let glyphs = bar.map_or(Vec::new(), |_| self.glyphs.icons(&self.frame, skin));
+                    let light = bar.map_or(0.0, |_| self.glyphs.sheet(&self.frame, skin));
+                    scene.flash = scene.flash.map(|part| part + light);
                     let over = self.frame.player_position().map(|[x, y, z]| [x, y, z + glyph_display::OVER]);
                     let over = over.and_then(|at| next_rooms::in_window(at, &scene.camera.mvp, &self.assets.transform())).unwrap_or_default();
                     let glyphs_at = glyph_display::middle(over, 240.0 * size.width as f32 / size.height.max(1) as f32);
