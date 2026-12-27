@@ -3190,6 +3190,8 @@ fn open_window(
         assets,
         region: Region::of(saved_game(options)?.unwrap_or_default()),
         torn: None,
+        broken: Vec::new(),
+        last_poses: Vec::new(),
         rooms: NextRooms::default(),
         sight: Sight::default(),
         bank: Some(bank),
@@ -3966,6 +3968,10 @@ struct PlayApp {
     region: Region,
     /// How the last monster he finished with the Soul Reaver stood.
     torn: Option<ActorPose>,
+    /// How the other things that broke stood then, and how all did in the last
+    /// picture.
+    broken: Vec<ActorPose>,
+    last_poses: Vec<ActorPose>,
     rooms: NextRooms,
     sight: Sight,
     bank: Option<PageBank>,
@@ -5404,7 +5410,17 @@ impl ApplicationHandler for PlayApp {
                 {
                     self.torn = Some(pose.clone());
                 }
-                let torn = &self.torn;
+                // What else breaks keeps the pose that it had then.
+                let wrecks = self.frame.wrecks();
+                self.broken.retain(|pose| wrecks.iter().any(|wreck| wreck.id == pose.actor));
+                for wreck in wrecks {
+                    if !self.broken.iter().any(|pose| pose.actor == wreck.id) {
+                        let found = |poses: &[ActorPose]| poses.iter().find(|pose| pose.actor == wreck.id).cloned();
+                        self.broken.extend(found(&self.last_poses).or_else(|| found(&poses)));
+                    }
+                }
+                self.last_poses.clone_from(&poses);
+                let (torn, kept) = (&self.torn, &self.broken);
                 let debris = |frame: &FrameState, unit: Option<&str>, shift: [i32; 3], part| {
                     let wrecks = frame.wrecks().to_vec().into_iter();
                     let unit = unit.map(str::to_string);
@@ -5412,6 +5428,7 @@ impl ApplicationHandler for PlayApp {
                     wrecks
                         .map(move |wreck| {
                             let pose = torn.clone().filter(|pose| pose.actor == wreck.id && wreck.object.class == RenderClass::Monster);
+                            let pose = pose.or_else(|| kept.iter().find(|pose| pose.actor == wreck.id && unit.is_none()).cloned());
                             Debris { wreck, unit: unit.clone(), shift, part, pose }
                         })
                         .chain(flying.into_iter().map(move |wreck| Debris { wreck, unit: here.clone(), shift, part, pose: None }))

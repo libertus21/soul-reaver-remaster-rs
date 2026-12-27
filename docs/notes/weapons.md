@@ -305,6 +305,22 @@ The record at `+0x20` says how. Speeds are per frame of 1/30 s:
 The groups go along +x, −x, +y and −y. A face belongs to the side of the middle of
 the model's box it is on. It keeps its texture and the light it had.
 
+**Between the bones.** A model with four bones or more, whose record is without bit `0x20`, breaks into its bones:
+all vampires and humans that can burst, `skgate`, `ariel`, `mound` and `moebius`.
+
+- A face goes with the lowest bone of its three corners, and turns about the place that bone had.
+- The bone flies away from the middle of the box: that direction by `+0x04` along x and y and by `+0x06` along z, each
+  with the chance `+0x08`. It never starts downwards.
+- Without a record: 26 to 33 along x and y, 46 to 53 along z, and nothing more for each face.
+
+**The floor.** Without bit `0x10` a piece stops where the point of its group goes under the floor, and is gone 6 frames
+later. For a bone that is 50 under the floor, or 50 under itself if it was lower or the object has no class flag `0x200`.
+For the four groups it is as far under the object's place as the model reaches (`+0x24` of the model). Bit 2 of the first
+byte of the tuning of what is not physical also says that the floor does not stop them.
+
+**What starts it**, besides a thrown weapon: a script that takes an object away, a monster that bursts, and effect 17 of
+an object's list (`particles.md` §1). That one only makes the pieces: the script hides the object itself.
+
 `urnx` and the boulders sound as a hit, `urny` and `urnz` as destroyed
 (`sounds.md` §3).
 
@@ -398,8 +414,9 @@ Picking up was checked in `skinnr4` with the script
 - What a human held falls to the floor at once, from where the hand is at rest, and stands
   as it is drawn. A `wrshp` that threw its knife does not take another one.
 
-- Bosses, doors and other things that break are not done, only weapons. A record
-  without bit `0x20` would also fly in four groups.
+- What breaks takes the height of its own place as that of the floor under it. A monster that breaks in the air
+  may drop its pieces to another height than in the original.
+- What breaks in another room than Raziel's does it in its resting pose.
 - A broken urn is back when its level is loaded again (INFERRED).
 - The game state keeps a held weapon at his hand's rest position turned with
   him; that is where it falls from. Only its drawing and its spheres follow the

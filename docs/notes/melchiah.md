@@ -71,6 +71,8 @@ So: hold the long switch in one end of the hall (`5715`, `5716`) until he is und
 gate, and let go. The gate breaks and that switch is dead. After both, the crank turns
 the masher; with him in the cage the scene of his death starts.
 
+As a gate breaks, effect 17 sends its bars flying, one group for each of its four bones (`weapons.md` §10).
+
 The gates move with the two clips of `SKGATE.SRA`, and so does the box that stops
 whoever walks into them. By each gate there is a low wall that Raziel clears with a
 high jump: that is his way in and out while the gate is shut.

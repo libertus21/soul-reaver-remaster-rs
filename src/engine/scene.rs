@@ -23,7 +23,7 @@ use crate::engine::lighting::{self, Floors, Lights, Shine};
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
 use crate::engine::next_rooms::{Look, NextRooms, ScreenPart};
 use crate::engine::realm::{self, Realm};
-use crate::engine::shatter::Debris;
+use crate::engine::shatter::{Debris, Seams};
 use crate::engine::torchlight::{self, Glow};
 use crate::engine::spells::Place;
 use crate::engine::weapons::turned_point;
@@ -434,6 +434,8 @@ pub struct SceneAssets {
     spawn: Option<[f32; 3]>,
     resolver: Option<ModelResolver>,
     cache: BTreeMap<String, Option<SourceMesh>>,
+    /// Where each object that broke comes apart, without its bones.
+    seams: BTreeMap<String, Option<Seams>>,
     /// Morph weight the room positions were last evaluated at (`None` = never).
     room_shown: RoomShown,
     background: [u8; 3],
@@ -492,6 +494,7 @@ impl SceneAssets {
                 spawn,
                 resolver: Some(resolver),
                 cache: BTreeMap::new(),
+                seams: BTreeMap::new(),
                 room_shown: RoomShown::default(),
                 background: [0; 3],
                 fog: None,
@@ -917,6 +920,14 @@ impl SceneAssets {
         for Debris { wreck, unit, shift, part, pose } in &debris {
             // A body already looks where it looked.
             let posed = pose.as_ref().and_then(|pose| self.posed_mesh(&wreck.object.name, pose.yaw_binary, pose.animation.as_deref()));
+            let turns = matches!(wreck.object.class, RenderClass::Raziel | RenderClass::Monster) && pose.as_ref().is_none_or(|pose| pose.rotation.is_none());
+            let posed = posed.map(|mut mesh| {
+                if !turns {
+                    let rotation = pose.as_ref().and_then(|pose| pose.rotation).unwrap_or(wreck.object.rotation);
+                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                }
+                mesh
+            });
             let Some(mesh) = posed.or_else(|| {
                 let mut mesh = self.object_mesh(&wreck.object.name)?;
                 crate::pose::turn_placed(mesh.positions.iter_mut(), wreck.object.rotation);
@@ -937,7 +948,8 @@ impl SceneAssets {
                 class: wreck.object.class.code(),
                 part: *part,
             });
-            meshes.push(wreck.pieces(&whole));
+            let seams = self.seams(&wreck.object, pose.as_ref());
+            meshes.push(wreck.pieces(&whole, seams.as_ref()));
         }
         self.debris = debris;
 
@@ -1006,6 +1018,21 @@ impl SceneAssets {
         Some((mesh.positions, mesh.indices))
     }
 
+    /// Where a body that breaks comes apart.
+    fn seams(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Seams> {
+        let known = match self.seams.get(&object.name) {
+            Some(known) => known.clone(),
+            None => {
+                let found = self.resolver.as_mut().and_then(|resolver| resolver.seams(&object.name));
+                self.seams.insert(object.name.clone(), found.clone());
+                found
+            }
+        };
+        let at = pose.and_then(|pose| pose.position).unwrap_or(object.position);
+        let bones = self.bones_in_world(object, pose)?;
+        Some(Seams { bones: bones.iter().map(|bone| [0, 1, 2].map(|axis| (bone[axis] - at[axis]) as f32)).collect(), ..known? })
+    }
+
     /// The same, with how they are turned.
     pub fn bone_places(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Vec<Place>> {
         let slots = pose.and_then(|pose| pose.animation.as_deref()).unwrap_or_default();
@@ -1052,6 +1079,7 @@ impl SceneAssets {
             spawn: None,
             resolver: None,
             cache,
+            seams: BTreeMap::new(),
             room_shown: RoomShown::default(),
             background: [0; 3],
             fog: None,

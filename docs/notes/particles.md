@@ -33,7 +33,7 @@ The other types, read only as far as how they start:
 | Type | Effect |
 |---:|---|
 | 12 | an emitter of the table, its box taken from the object's placement. No object or clip uses it |
-| 17 | the object breaks into pieces (`weapons.md` §10) |
+| 17 | the object breaks into pieces (`weapons.md` §10), only when something starts it: the scripts of `skinnr9` for `skgate`, and a clip of `walbose` |
 | 8 | it lets the wave of a glyph go (`glyphs.md` §3). Only Raziel's clips use it |
 | 10, 11 | snow and rain, as the scripts start them (`weather.md`): how much, in percent. No object or clip uses them |
 | 4, 9 | nothing |
@@ -599,7 +599,6 @@ A temporary probe put the human before him and pressed the button.
 
 ## Limits
 
-- Type 17 only works for weapons. The object `skgate` starts with it, and one clip of `walbose` uses it.
 - The effects of `PRTHSTR.SRA` on the Soul Reaver were not seen, because no level places it.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.

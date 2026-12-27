@@ -24,6 +24,8 @@ pub struct Touch {
     /// Who stands on it goes with the bone under his feet.
     pub takes_along: bool,
     pub splinters: Option<Splinters>,
+    /// The effects of its list that break it in pieces.
+    pub breaks: Vec<u8>,
     /// It goes to pieces even when a script only takes it away.
     pub fragile: bool,
     /// The glyph of fire burns it: an egg.
@@ -107,6 +109,8 @@ const TUNING: usize = 0x1C;
 const PHYSICAL: u16 = 0xB00B;
 /// The flag at `+6` of a physical one that is behind [`Touch::burns`].
 const BURNS: u16 = 0x4000;
+/// The bit of the first byte of a tuning for pieces that the floor does not stop.
+const FLIES_ON: u8 = 2;
 /// A record that lasts longer than this many frames is not one.
 const LONGEST: u64 = 600;
 
@@ -119,7 +123,7 @@ impl Touch {
             Some(([0, 1, 2].map(|axis| bone[axis] + sphere.centre[axis]), sphere.radius))
         });
         let splinters = object::object_view(bytes).and_then(|(data, _)| splinters(data));
-        Self { moves: Arc::new([]), stands: None, takes_along: object::header_flags(bytes) & TAKES_ALONG != 0, spheres: spheres.collect(), shape: object::solid_triangles(bytes).into(), splinters, fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
+        Self { moves: Arc::new([]), stands: None, takes_along: object::header_flags(bytes) & TAKES_ALONG != 0, spheres: spheres.collect(), shape: object::solid_triangles(bytes).into(), splinters, breaks: object::object_view(bytes).map(|(data, _)| crate::engine::flames::breaking(data)).unwrap_or_default(), fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
     }
 
     /// Whether one of `hands` touches it where it is.
@@ -150,7 +154,9 @@ fn splinters(data: &[u8]) -> Option<Splinters> {
         return None;
     }
     let at = word(tuning + 4).filter(|&at| at != 0)?;
-    Splinters::read(data, at).filter(|splinters| (1..=LONGEST).contains(&splinters.life))
+    let found = Splinters::read(data, at).filter(|splinters| (1..=LONGEST).contains(&splinters.life))?;
+    // The tuning can also say that the floor does not stop them.
+    Some(Splinters { lands: found.lands && data[tuning] & FLIES_ON == 0, ..found })
 }
 
 #[cfg(test)]
@@ -178,6 +184,9 @@ mod tests {
         }
         let found = splinters(&data).expect("pieces");
         assert_eq!((found.speed, found.rise, found.spread, found.scatter, found.life, found.turn, found.fall), (45, 10, 4, 30, 30, 7, -9));
+        assert!(!found.lands, "its tuning begins with 2");
+        data[0x40] = 1;
+        assert!(splinters(&data).expect("pieces").lands);
         data[0x44..0x46].copy_from_slice(&PHYSICAL.to_le_bytes());
         assert_eq!(splinters(&data), None);
         data[0x1C] = 0;

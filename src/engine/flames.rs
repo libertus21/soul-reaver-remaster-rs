@@ -315,9 +315,17 @@ fn works(data: &[u8], common: &[u8]) -> Vec<Work> {
 }
 
 /// Effect `index` of an object's list.
-fn listed(data: &[u8], index: usize) -> Option<[u8; 4]> {
+pub fn listed(data: &[u8], index: usize) -> Option<[u8; 4]> {
     let at = word(data, EFFECTS + 2).filter(|_| (index as i32) < half(data, EFFECTS).unwrap_or_default())? + 4 * index;
     data.get(at..at + 4)?.try_into().ok()
+}
+
+/// The type of the effect that breaks an object in pieces.
+const BREAKS: u8 = 17;
+
+/// Which effects of an object's own list break it in pieces.
+pub fn breaking(data: &[u8]) -> Vec<u8> {
+    (0..=u8::MAX).map_while(|number| listed(data, number.into()).map(|effect| (number, effect[0]))).filter(|(_, kind)| *kind == BREAKS).map(|(number, _)| number).collect()
 }
 
 /// What one effect does: its type and three arguments.
