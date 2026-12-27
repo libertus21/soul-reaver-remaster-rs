@@ -4,6 +4,86 @@ The goal is Soul Reaver 1 as it was first planned: the cut levels back in the
 game, with their design faults repaired. `docs/level-format.md` is the
 reference for the files. This document is the plan and the state of the tools.
 
+## Using it
+
+```text
+cargo run --release -- --level-edit --bigfile <BIGFILE.DAT>
+```
+
+This opens a window on the **Plus** experience: the released game and the cut
+levels, to be changed and made longer. The game files are only read; what you
+change is saved as text in `experiences/plus/<level>.level`.
+
+| Option | Meaning |
+|---|---|
+| `--experience <NAME>` | another folder under `experiences/`, such as `original`, or a path (default `plus`) |
+| `--unit <NAME>` | open this level at once |
+| `--textures <TEXTURES.BIG>` | when it is not beside `BIGFILE.DAT` |
+
+The level is in the middle. The left panel lists every level: new, released, cut
+and 1998 demo. The right panel has the chosen object, the changes and all the
+objects. The window's text is in Spanish.
+
+| Control | Action |
+|---|---|
+| Click | choose an object |
+| Double click on a level beside | open it |
+| Drag an object | move it along the ground; with `Shift`, up and down |
+| Drag the background | look around |
+| `W` `A` `S` `D`, `Q` `E`, wheel | fly; `Shift` is faster |
+| `F` | go to the chosen object |
+| `R`, `Shift`+`R` | turn it by 45 degrees |
+| `Ctrl`+`D`, `Del` | duplicate it, remove it |
+| `Ctrl`+`Z`, `Ctrl`+`Y`, `Ctrl`+`S` | undo, redo, save |
+| `F5` | save and play the level in the game |
+
+**Connected levels:** the levels that the doors join to the open one are drawn
+around it, where they lie in the game. Point at one to see its name and its door;
+a double click opens it and the camera stays where it is. `Conectados`, in the
+bar, switches them off and sets how many doors away they reach (2 at first, up to
+5). Only the open level can be changed.
+
+**Adding objects:** the `Añadir` tab lists every object of the released game, the
+cut levels and the demo. Choose one and click on the ground; with `Shift` you
+place several, `Esc` stops.
+
+**Textures:** in the `Texturas` tab, click on a wall or the floor and choose what
+it shows instead, only there (`Solo aquí`) or in the whole level
+(`En todo el nivel`). Every texture of the released game, the cut levels and the
+demo is there; write the name of a level, such as `lair`, to see only its own.
+
+**Walls, corridors and rooms:** the `Geometría` tab copies parts of any level into
+another.
+
+1. Open the level that has the part and click on it. `Shift`+click adds more,
+   `Ampliar` takes what is beside it, `Superficie` the whole wall or floor,
+   `Todo lo unido` the whole room.
+2. `Ctrl`+`C`.
+3. Open your level. To join the part to a wall, choose that wall and press
+   `Borrar` (`Del`): it opens a gap to walk through.
+4. `Ctrl`+`V`, then click where it goes. `R` turns it by 90 degrees, and its
+   nearest corner joins the room's.
+
+A part that was added can be dragged, turned, duplicated and removed like an
+object.
+
+**Doors to other levels:** the `Puertas` tab lists the doors of the level and
+makes new ones. A door has two sides, one in each level.
+
+1. Click on the wall where the door goes. If the corridor ends open, click on its
+   last piece of floor while looking out.
+2. Write the level it leads to and press `Crear puerta`. The gap opens by itself.
+3. Press `Poner el otro lado`. That level opens, looking the way the door needs.
+4. Click on the wall, press `Poner aquí` and save.
+
+A door marked `falta el otro lado` stays shut in the game until it has both.
+
+**A new level:** right-click a level in the list and give it a name. It starts as
+a copy; the original stays as it is. The levels of the demo can be opened to copy
+from them, but not changed.
+
+What it cannot do yet is in §8.
+
 ## 1. Two experiences
 
 | Experience | Content |

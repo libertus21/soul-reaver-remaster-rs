@@ -107,6 +107,7 @@ only).
 | `pickup_census.py <DAT>` | Every object Raziel takes by walking up to it (family 5): kind, amount, reach and the levels that place it (`player-health.md` §5b). Run it from `tools/py`, without `-I`, because it imports other scripts there. |
 | `wall_weapon_census.py <DAT>` | The weapons Raziel pulls out of walls and floors, with their raw records, and the levels that have them (`weapons.md` §9). Run it from `tools/py`, without `-I`, because it imports other scripts. | `level_params.py`, `monster_variants.py` |
 | `pe_find_refs.py <module> va <hex-va> [context]` / `... string <text> [context]` | Lists every 8-byte word in the module equal to an address, or to the place a string is stored, with the words around it. It found the kind registry: searching one kind table's address shows the (model flags, table) pairs around it (`monster-params.md` §8). | none |
+| `progress.py [--write\|--check]` | Counts the lines of `docs/state.md` and makes the table of percentages of `README.md`. It never reads the game. | none |
 | `pe_va_read.py <module> <hex-va> [count]` | Reads 8-byte words of the game module at a virtual address through its section table. | `--pe-read` |
 
 **How to extend.** Start a new layout guess as a Python script. Once a census

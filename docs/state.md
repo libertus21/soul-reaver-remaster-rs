@@ -1,0 +1,170 @@
+# How much of the game is done
+
+The list behind the percentages of the [README](../README.md). It covers Soul Reaver 1.
+Each line is one thing that the original does.
+
+| Mark | Meaning |
+|---|---|
+| `[x]` | **1:1**: the rule was read from the game and its numbers are the same |
+| `[~]` | **works, with differences**: a part is missing, simpler, or our own |
+| `[ ]` | **missing** |
+
+- **Playable** = (`[x]` + half of `[~]`) / all lines.
+- **1:1** = `[x]` / all lines.
+
+It is an estimate: every line counts the same, big or small, and a line that nobody has
+found yet is not here. "1:1" means that the rule was read, not that the two games were
+compared side by side: that was done for few things. What differs is under *Limits* in
+each note.
+
+After a change here, write the table of the README again:
+
+```text
+python -B tools/py/progress.py --write
+```
+
+## World and levels
+
+- [x] The 373 levels of the archive open, with rooms, textures and models ([notes](level-format.md))
+- [x] The cut levels and those of the 1998 demo open too ([notes](notes/loose-levels.md))
+- [x] The levels around Raziel are loaded, alive and visible ([notes](notes/unit-doorways.md))
+- [x] Doorways join 369 of the 373 levels from the first one
+- [x] Parts of a level that hide, show, open and move ([notes](notes/terrain-groups.md))
+- [x] Vertices that move: water, torchlight, beams of light ([notes](notes/vmo-table.md))
+- [~] Rooms are solid: Raziel is one simple shape, and in 5 levels of 326 a random walk falls out ([notes](notes/engine-collision.md))
+- [~] Flooding and draining rooms ([notes](notes/water.md))
+- [ ] The surface of a warp gate that fades while its room changes
+
+## Realms
+
+- [x] The world deforms between the material and the spectral realm ([notes](notes/realm-morph.md))
+- [x] Colour, light and fog of each realm
+- [x] Things that are only there in one realm come and go bit by bit
+- [x] The rules to go and to come back: health, portals ([notes](notes/player-health.md))
+- [x] Doors, lifts and bridges of the material realm stand still in the spectral one
+
+## Raziel's movement
+
+- [~] Walking, running, sneaking and turning, by key or stick ([notes](notes/player-physics.md))
+- [x] Jump, high jump and running jump
+- [~] Gliding, and rising air
+- [~] Sliding down steep ground, with his gestures
+- [~] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
+- [~] Climbing walls: he cannot climb over the top yet ([notes](notes/wall-climbing.md))
+- [~] Swimming, diving and darting out of the water ([notes](notes/swimming.md))
+- [~] Pushing, pulling and rolling blocks ([notes](notes/push-blocks.md))
+- [ ] Blocks that lock in their place
+- [x] Going through bars in the spectral realm ([notes](notes/bars.md))
+- [x] Looking round from his shoulder and aiming by hand ([notes](notes/look.md))
+- [~] The camera behind him: how it keeps off walls is ours ([notes](notes/follow-camera.md))
+
+## Animation
+
+- [x] The clips of Raziel and of every monster, with their blending and clock ([notes](notes/raziel-animation.md))
+- [x] The events of a clip: steps, blows, sparks ([notes](notes/sra-anim-list.md))
+- [x] The head and the body turn to what he looks at
+- [x] Idle clips chosen by weight ([notes](notes/monster-animation.md))
+- [~] Every clip that he plays while he carries, aims and swims
+
+## Combat and weapons
+
+- [x] Claw combos, standing and running ([notes](notes/player-combat.md))
+- [x] Health, damage and the pause after a blow ([notes](notes/player-health.md))
+- [~] Picking up, using and throwing weapons ([notes](notes/weapons.md))
+- [~] Impaling, burning, drowning and the sun ([notes](notes/vampire-deaths.md))
+- [x] Lifting a stunned monster and throwing it ([notes](notes/vampire-grab.md))
+- [x] Weapons in walls, urns that break
+- [x] Fires that light torches, and water that puts them out
+- [x] Finishing with the Soul Reaver, and the body in pieces ([notes](notes/soul-reaver.md))
+- [~] The Soul Reaver: its blows, trail, fire and conditions
+- [~] The force bolt ([notes](notes/force.md))
+- [ ] The failed blow of the Soul Reaver on a strong vampire
+
+## Monsters
+
+- [x] Seeing, hearing and feeling Raziel near ([notes](notes/monster-perception.md))
+- [x] Chasing, circling, dodging and attacking ([notes](notes/monster-combat.md))
+- [x] Being thrown back, stunned, healing and dying
+- [~] Finding a way round what is between ([notes](notes/path-planner.md))
+- [~] Shots from far: arrows, bolts, knives, flames
+- [x] Humans leave Raziel alone until he strikes them
+- [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))
+- [x] Weapons in the hands of humans, which fall when they die
+- [~] The special attacks of some kinds
+- [ ] The patrol of a monster that has not noticed him: ours is invented ([notes](notes/synthetic-locomotion.md))
+- [ ] Vampires that swim or climb after him
+
+## Bosses
+
+- [~] Melchiah, and going through bars ([notes](notes/melchiah.md))
+- [~] Kain at the Pillars, and the Soul Reaver ([notes](notes/kain.md))
+- [~] Zephon, and climbing ([notes](notes/zephon.md))
+- [~] Rahab, and swimming ([notes](notes/rahab.md))
+- [~] Dumah, his furnace, and constricting ([notes](notes/dumah.md))
+- [ ] Kain in `chrono1`, the end of the game
+
+## Souls, glyphs and abilities
+
+- [~] Souls rise, float, and fly to Raziel, who drinks them ([notes](notes/souls.md))
+- [x] The ring of the glyphs and their energy ([notes](notes/glyphs.md))
+- [~] The powers of the glyphs, with their cost, wave and light
+- [x] Abilities given by the levels, and kept ([notes](notes/abilities.md))
+- [~] Constricting: two laps at a run ([notes](notes/constrict.md))
+- [x] The objects that give health
+- [ ] Sucking the soul of a human that is alive
+
+## Doors, machines and puzzles
+
+- [~] Doors, gates, hatches, levers, cranks and valves ([notes](notes/physical-objects.md))
+- [~] Lifts, bridges and pistons that carry him ([notes](notes/object-paths.md))
+- [x] Bells, windows and doors that break ([notes](notes/struck-things.md))
+- [~] The scripts of the levels: most orders and questions ([notes](notes/event-runtime.md))
+- [x] The tutorial, `under1` to `train9`, can be passed ([notes](notes/new-game-path.md))
+- [x] Looking through a warp gate and walking to another ([notes](notes/warp-level-selection.md))
+- [~] The puzzles of the glyphs: solved in parts, not always in one go
+- [~] The puzzles of the machine rooms ([notes](notes/gas-and-steam-rooms.md))
+- [ ] The other puzzles, checked one by one
+- [ ] The whole game, played from the start to the end
+
+## Scenes and voices
+
+- [x] The 156 scenes of the levels run from their own scripts ([notes](notes/live-scenes.md))
+- [x] Cameras, fades and shaking of the scenes
+- [x] The voices, in every language of the installation
+- [~] Subtitles: the text is the original's, their place is ours
+- [ ] The films: intro, logos and ending
+
+## Effects and light
+
+- [x] Fire, smoke, sparks, streaks, glows, rings, bolts and flashes ([notes](notes/particles.md))
+- [x] Blood, and the marks of blows on the skin
+- [x] The trails of light of his blows
+- [x] Glass, water and light that are seen through ([notes](notes/transparent-faces.md))
+- [~] Light on Raziel, the monsters and the objects ([notes](notes/object-lighting.md))
+- [x] The flickering light of a torch ([notes](notes/torch-light.md))
+- [x] Night, dawn, day and dusk ([notes](notes/daytime.md))
+- [x] Snow, rain and fog ([notes](notes/weather.md))
+- [x] Drops, bubbles and rings on the water ([notes](notes/water.md))
+- [x] The picture turns and burns out when he dies ([notes](notes/player-health.md))
+- [ ] The effects around him when he dies
+- [ ] A few kinds of particles, and some colour tables of moving parts
+- [ ] The colour and the sway of the picture under water
+
+## Sound and music
+
+- [x] The music of each level and realm, with the original's driver and reverb ([notes](notes/music.md))
+- [~] The music that follows the danger
+- [x] Steps, blows, objects and places ([notes](notes/sounds.md))
+- [~] The sounds that the code plays: gliding, souls and some voices are missing
+- [ ] The reverb of the sound effects
+
+## Screen, menus and saving
+
+- [x] The health spiral ([notes](notes/player-health.md))
+- [x] The compass ([notes](notes/compass.md))
+- [x] The advice, with the keys that you chose ([notes](notes/advice.md))
+- [x] The title, the main menu, the pause and the options ([notes](notes/menus.md))
+- [~] Saving and loading, in 32 places ([notes](notes/saved-games.md))
+- [x] Keyboard, mouse and pad, which can be changed, and its shaking ([notes](notes/pad.md))
+- [ ] The map
+- [ ] The photo mode, and the switch between old and new graphics
