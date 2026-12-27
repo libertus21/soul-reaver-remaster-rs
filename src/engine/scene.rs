@@ -148,7 +148,7 @@ pub struct DrawItem {
     pub part: Option<ScreenPart>,
 }
 
-/// One particle: a square of a texture page that faces the camera.
+/// One particle: a square of a texture page that faces the camera, or lies flat.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sprite {
     /// Its middle in level units, and half of its side.
@@ -160,6 +160,7 @@ pub struct Sprite {
     /// 128 leaves the texture as it is.
     pub colour: [u8; 3],
     pub part: Option<ScreenPart>,
+    pub flat: bool,
 }
 
 /// Uniform transform that normalises the merged scene into the same unit

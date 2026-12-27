@@ -212,8 +212,8 @@ door and reaches `fire5` with the torch still in his hand, and out.
   - throwing, glyphs and soul eating in water.
 - The headless `--input-script` presses one button at a time, so the dive
   (jump and forward together) is checked by the tests only.
-- Not shown: the bubbles, the splashes, the bobbing and any underwater
-  colour.
+- Not shown: the bobbing and any underwater colour. The bubbles and the splashes are in
+  `water.md` §6.
 - Under water a face across bone 1's step stops him. The original's body
   collision is not reproduced.
 - The kick's alarm is counted from the clip's start, after its blend.

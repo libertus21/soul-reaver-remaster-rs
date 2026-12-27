@@ -617,6 +617,8 @@ pub struct RoomTriangles {
     /// The faces that nothing collides with, a flag each: the water's surface
     /// and textures with [`TEXTURE_PASSABLE`]. Faces past its end stop.
     pub passable: Vec<bool>,
+    /// The water's surface: the places of its faces in `faces`.
+    pub water: Vec<u32>,
     /// The faces with [`crate::engine::melchiah::TEXTURE_BARS`], a flag each.
     pub bars: Vec<bool>,
     /// The faces with [`crate::engine::zephon::TEXTURE_STINGS`], a flag each.
@@ -992,6 +994,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
                 triangles.climbable.push(face);
             }
             let water = data.get(at + FACE_ATTRIBUTES).is_some_and(|bits| bits & FACE_WATER != 0);
+            triangles.water.extend(water.then_some(triangles.faces.len() as u32 - 1));
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
             triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));

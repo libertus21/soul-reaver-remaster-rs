@@ -184,18 +184,20 @@ fn merge_beams(scene: &RenderScene, vertices: &mut Vec<render::TVertex>, indices
     ranges
 }
 
-/// Add the particles as squares that face the camera.
+/// Add the particles as squares that face the camera, or lie flat.
 fn merge_sprites(
     scene: &RenderScene,
     vertices: &mut Vec<render::TVertex>,
     indices: &mut Vec<u32>,
 ) -> Vec<(Option<ScreenPart>, u16, u32, u32)> {
-    let [right, up, _] = camera_axes(scene).map(|axis| axis.map(|way| way * scene.transform.scale));
+    let faces = camera_axes(scene).map(|axis| axis.map(|way| way * scene.transform.scale));
+    let lies = [[scene.transform.scale, 0.0, 0.0], [0.0, scene.transform.scale, 0.0]];
     let mut order: Vec<_> = scene.sprites.iter().collect();
     order.sort_by_key(|sprite| (sprite.part, sprite.page));
     let mut ranges: Vec<(Option<ScreenPart>, u16, u32, u32)> = Vec::new();
     for sprite in order {
         let base = vertices.len() as u32;
+        let [right, up] = if sprite.flat { lies } else { [faces[0], faces[1]] };
         let middle = scene.transform.apply(sprite.at);
         // From the middle of the first texel to that of the last: past them is
         // the next picture of the page, or its other side.
@@ -1120,7 +1122,7 @@ mod tests {
     #[test]
     fn particles_face_the_camera_after_the_meshes() {
         let mut scene = scene();
-        let light = Sprite { at: [5.0, 0.0, 0.0], half: 2.0, page: 9, uv: [0, 0, 255, 51], colour: [240, 64, 0], part: None };
+        let light = Sprite { at: [5.0, 0.0, 0.0], half: 2.0, page: 9, uv: [0, 0, 255, 51], colour: [240, 64, 0], part: None, flat: false };
         scene.sprites = vec![Sprite { page: 11, ..light }, light, light];
         let merged = merge_scene(&scene);
         assert_eq!(merged.sprites, vec![(None, 9, 6, 12), (None, 11, 18, 6)]);

@@ -104,6 +104,38 @@ pub struct Buttons {
     pub crouch_held: bool,
 }
 
+/// The bubbles that some of his bones leave in a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Breath {
+    pub bones: &'static [usize],
+    /// Pairs of bubbles of each bone.
+    pub pairs: u8,
+    /// They rise by themselves; otherwise they go with the bone.
+    pub rise: bool,
+}
+
+/// His forearms and his shins.
+const LIMBS: [usize; 4] = [0x20, 0x2A, 8, 0xC];
+const SHINS: [usize; 2] = [8, 0xC];
+
+impl Breath {
+    /// His feet go under the surface as he falls.
+    pub const FEET_IN: Self = Self { bones: &[9, 0xD], pairs: 4, rise: true };
+    /// He begins to swim.
+    pub const PLUNGE: Self = Self { bones: &[9, 0xD, 0x1F, 0x29], pairs: 1, rise: true };
+}
+
+/// He leaves bubbles as he sinks faster than this, per 1/30 s frame.
+const SINKS_FAST: i32 = 0x60;
+/// He does for this many ticks as he coils.
+const COIL_BREATH: u64 = 10;
+/// When the clips have him leave bubbles, by their events: the kick (twice as
+/// many from the second time), the surface kick, the dive and the dart.
+const KICK_BREATH: [i64; 3] = [300, 1100, 3000];
+const SURF_BREATH: std::ops::Range<i64> = 100..800;
+const DIVE_BREATH: std::ops::Range<i64> = 1200..2400;
+const DART_BREATH: std::ops::Range<i64> = 100..1300;
+
 /// What the water does with him this tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Out {
@@ -222,6 +254,23 @@ impl Swim {
         let (sin, cos) = sin_cos(self.pitch);
         let local = [0, (i64::from(pelvis) * sin >> 12) as i32, -(i64::from(pelvis) * cos >> 12) as i32];
         climb::point(self.pelvis(), self.facing, local)
+    }
+
+    /// The bubbles he leaves now, when he went up by `rise` in the last frame.
+    pub fn breath(&self, rise: i32) -> Option<Breath> {
+        let time = self.play.time();
+        let leaves = |bones, pairs, rise| Some(Breath { bones, pairs, rise });
+        match self.phase {
+            Phase::Sink | Phase::Under if rise < -SINKS_FAST => leaves(&LIMBS, 3, true),
+            Phase::Under if self.stroke == Stroke::Kick && (KICK_BREATH[0]..KICK_BREATH[2]).contains(&time) => {
+                leaves(&SHINS, 1 + u8::from(time >= KICK_BREATH[1]), false)
+            }
+            Phase::Surface if self.stroke == Stroke::SurfKick && SURF_BREATH.contains(&time) => leaves(&LIMBS, 1, false),
+            Phase::Dive if DIVE_BREATH.contains(&time) => leaves(&LIMBS, 1, false),
+            Phase::Coil if self.stroke == Stroke::Dart && DART_BREATH.contains(&time) => leaves(&LIMBS, 6, true),
+            Phase::Coil if self.stroke == Stroke::Coil && self.ticks < COIL_BREATH => leaves(&LIMBS, 3, true),
+            _ => None,
+        }
     }
 
     fn switch(&mut self, swims: &Swims, stroke: Stroke) {
@@ -678,6 +727,29 @@ pub(crate) mod tests {
             fastest = fastest.max(swim.speed());
         }
         assert_eq!(fastest, 150);
+    }
+
+    #[test]
+    fn he_leaves_bubbles_when_his_clips_say() {
+        let (swims, mut swim) = floating(3000);
+        assert_eq!(swim.breath(0), None, "he floats");
+        assert_eq!(swim.breath(-100), Some(Breath { bones: &LIMBS, pairs: 3, rise: true }), "he sinks fast");
+        let held = Buttons { crouch_held: true, ..Buttons::default() };
+        swim.tick(&swims, Buttons { crouch_pressed: true, ..held }, 0, &open_water());
+        while swim.phase != Phase::Coil {
+            swim.tick(&swims, held, 0, &open_water());
+        }
+        assert_eq!(swim.breath(0).map(|breath| breath.pairs), Some(3), "he coils");
+        for _ in 0..COIL_BREATH {
+            swim.tick(&swims, held, 0, &open_water());
+        }
+        assert_eq!(swim.breath(0), None);
+        swim.tick(&swims, Buttons { jump_pressed: true, ..held }, 0, &open_water());
+        let leaves = (0..40).filter(|_| {
+            swim.tick(&swims, held, 0, &open_water());
+            swim.stroke == Stroke::Dart && swim.breath(0).is_some_and(|breath| breath.pairs == 6)
+        });
+        assert_eq!(leaves.count(), 24, "from 100 to 1300 of the dart, 50 a tick");
     }
 
     #[test]

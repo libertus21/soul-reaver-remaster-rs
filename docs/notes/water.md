@@ -44,7 +44,10 @@ flag `0x100` is set.
   - `0x40`: treading, `-112 < Depth < 0`;
   - **`0x10`: deep, `Depth < -256`**;
   - `0x20`: above the surface;
-  - `0x100`/`0x200`: in or out of the water this frame (with splashes);
+  - `0x100`/`0x200`: in or out of the water this frame. Each runs a list of the level's
+    own commands (level header `+0xC4` and `+0xC8`, the same commands as other signals).
+    11 units have them, and all but one are empty: `fill1`'s only name a light group. No
+    splash comes from them (§6);
   - `0x400`/`0x800`: crossing the surface up, or down past the swim depth.
 
 ## 3. Deep water without the swim ability
@@ -80,11 +83,65 @@ and signal 99 takes it down to -6123. If the unit is not loaded the action waits
   `deep_water_in_material_forces_the_shift`,
   `shallow_water_and_the_spectral_realm_do_nothing`.
 
+## 6. What the water shows (CONFIRMED)
+
+The pictures are of the object `waterfx`: model 0 is a ring, model 1 a larger ring
+(120 to each side), and model 2 a bubble with three pictures, the records 1 to 3 after
+that of its second face. A frame is 1/30 s.
+
+**At the surface.** The game draws a line through whoever stands on the ground or falls,
+and keeps the water face that it crosses (face attribute `8`), if nothing solid is before it:
+
+| Who | From | To |
+|---|---|---|
+| Raziel | his bone 1 | `0x80` under his root, or as far as he fell in the frame |
+| Raziel swimming | 112 over his bone 1 | 1664 under it |
+| a monster not under water | 100 over its root, 400 in the air | 100 under it |
+
+While there is one, in material and with no morph, each frame leaves a flat light there:
+model 1, at full light, 8 frames, each time 7/8 of its size. Raziel on the ground leaves two,
+because his state asks twice.
+
+If his root went up or down more than 20 in that frame, there are also eight drops with each
+light: sprite 0 of `particle`, light `40 40 40`, size `0x18`, 20 frames. They start 32 from the
+middle and go 11 to 14 outward and 18 up, and fall by 2 a frame. The sound `1` plays at
+Raziel, whoever splashed (pitch 0, volume 75, reach 3500), unless it still sounds.
+A monster that goes under plays the same sound itself: pitch -200, volume 120, reach 10000.
+
+**The bubbles.** Only Raziel has them. Each time, a bone leaves two: one where it was in the
+last frame and one halfway to where it is.
+
+| When | Bones | Times | Rises |
+|---|---|---|---|
+| his feet go under as he falls, once | 9, 13 | 4 | by itself |
+| he begins to swim, once | 9, 13, 31, 41 | 1 | by itself |
+| he sinks more than 96 in a frame | 32, 42, 8, 12 | 3 | by itself |
+| the kick (clip 68), 300 to 1100 and to 3000 | 8, 12 | 1 and 2 | with the bone |
+| the surface kick (clip 66), 100 to 800 | 32, 42, 8, 12 | 1 | with the bone |
+| the dive (clip 64), 1200 to 2400 | 32, 42, 8, 12 | 1 | with the bone |
+| he coils, for 5 frames | 32, 42, 8, 12 | 3 | by itself |
+| the dart (clip 67), 100 to 1300 | 32, 42, 8, 12 | 6 | by itself |
+
+The times of the clips are events of theirs (type 2, commands 5 and 6).
+
+- *By itself*: 6 to 25 up a frame, 1 to 4 faster in each, until it goes 24 to 47; first
+  scale 1.0 to 1.5. *With the bone*: up as fast as the bone went, at least 1; 0.75 to 0.81.
+- Sideways it goes with the bone, up to 10 more or less, for 5 frames.
+- Half its side is 13 times its scale, which loses 32 to 47 of 4096 a frame. Under 128 it is gone.
+- Over the surface it is gone too. If its scale is more than half, it leaves a ring there:
+  model 0, flat, 8 to each side and 8 more in each of 16 frames, from twice its light to none.
+
+In the engine: `frame::wet` finds who goes through a surface, `Swim::breath` says when he
+leaves bubbles, and `engine::ripples` has the lights and bubbles, which `flames` draws.
+Tests: `the_surface_shows_who_goes_through_it`, `he_leaves_bubbles_when_his_clips_say`, and
+those of `ripples`.
+
 ## Limits
 
 - Depth is measured at bone 1's rest height, not the animated bone.
-- Swimming and treading are in `swimming.md`. The splashes and the
-  underwater camera are not shown.
+- Swimming and treading are in `swimming.md`.
+- The bubbles and lights of §6 were not compared with a capture of the original.
+- A monster's reach around the surface has two small additions in its record, not read here.
 - The swim ability comes from `aluka6`'s script, or with the Lost Levels
   and the demo (`abilities.md`).
 - The unit flag that makes a whole unit water is not read.
