@@ -600,6 +600,18 @@ impl SceneAssets {
         Ok(())
     }
 
+    /// Take the room of `look`, the unit `name`, and leave it the one that was here:
+    /// neither is read again, so both are there to draw at once.
+    pub fn trade(&mut self, look: &mut Look, name: &str) {
+        std::mem::swap(&mut self.level, &mut look.mesh);
+        std::mem::swap(&mut self.lights, &mut look.lights);
+        std::mem::swap(&mut self.room_shown, &mut look.shown);
+        std::mem::swap(&mut self.transform, &mut look.fit);
+        std::mem::swap(&mut self.spawn, &mut look.spawn);
+        self.fog = None;
+        self.unit = name.to_ascii_lowercase();
+    }
+
     pub fn transform(&self) -> SceneTransform {
         self.transform
     }
@@ -1527,6 +1539,22 @@ mod tests {
         assert_eq!(face(4), (Some(7), [7; 2], Some(7)));
         assert_eq!(face(5), (Some(9), [9; 2], Some(9)));
         assert_eq!(face(10), (Some(7), [7; 2], Some(7)));
+    }
+
+    #[test]
+    fn the_room_he_leaves_stays_beside_the_one_he_enters() {
+        use super::{Look, NextRooms, RoomShown};
+        let room = |side: f32| SourceMesh { positions: vec![[0.0; 3], [side, 0.0, 0.0], [0.0, side, 0.0]], indices: vec![0, 1, 2], ..SourceMesh::default() };
+        let mut assets = SceneAssets::for_test(room(1.0), &[]);
+        let fit = SceneTransform { center: [5.0; 3], scale: 2.0 };
+        let mut rooms = NextRooms::default();
+        rooms.put("next", Look { mesh: room(7.0), lights: None, shown: RoomShown::default(), fit, spawn: None, actors: Default::default() });
+        assert!(!rooms.enter(&mut assets, "first", "far"), "it is not ready");
+        assert!(rooms.enter(&mut assets, "first", "next"));
+        assert_eq!((&assets.level, assets.transform, assets.unit.as_str()), (&room(7.0), fit, "next"));
+        assert!(rooms.get("next").is_none() && rooms.get("first").is_some_and(|look| look.mesh == room(1.0)));
+        assert!(rooms.enter(&mut assets, "next", "first"), "and back");
+        assert_eq!((&assets.level, assets.transform), (&room(1.0), SceneTransform::identity()));
     }
 
     #[test]
