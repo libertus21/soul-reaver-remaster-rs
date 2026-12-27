@@ -29,6 +29,7 @@ use crate::campath::{Campath, CampathError};
 use crate::engine::cast::Manner;
 use crate::engine::doorway::Doorway;
 use crate::engine::follow_camera;
+use crate::engine::lighting::Shine;
 use crate::engine::torchlight::Glow;
 use crate::engine::weather::{Eye, Weather};
 use crate::engine::next_rooms::{self, NextRooms, Sight};
@@ -5436,16 +5437,17 @@ impl ApplicationHandler for PlayApp {
                 self.last_poses.clone_from(&poses);
                 let (torn, kept) = (&self.torn, &self.broken);
                 let debris = |frame: &FrameState, unit: Option<&str>, shift: [i32; 3], part| {
-                    let wrecks = frame.wrecks().to_vec().into_iter();
+                    let shines: Vec<_> = frame.wrecks().iter().map(|wreck| frame.shine(wreck.id)).collect();
+                    let wrecks = frame.wrecks().to_vec().into_iter().zip(shines);
                     let unit = unit.map(str::to_string);
                     let (flying, here) = (frame.flying(), unit.clone());
                     wrecks
-                        .map(move |wreck| {
+                        .map(move |(wreck, shine)| {
                             let pose = torn.clone().filter(|pose| pose.actor == wreck.id && wreck.object.class == RenderClass::Monster);
                             let pose = pose.or_else(|| kept.iter().find(|pose| pose.actor == wreck.id && unit.is_none()).cloned());
-                            Debris { wreck, unit: unit.clone(), shift, part, pose }
+                            Debris { wreck, unit: unit.clone(), shift, part, pose, shine }
                         })
-                        .chain(flying.into_iter().map(move |wreck| Debris { wreck, unit: here.clone(), shift, part, pose: None }))
+                        .chain(flying.into_iter().map(move |wreck| Debris { wreck, unit: here.clone(), shift, part, pose: None, shine: Shine::default() }))
                         .collect::<Vec<_>>()
                 };
                 let mut broken = debris(&self.frame, None, [0; 3], None);

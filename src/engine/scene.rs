@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::engine::class::RenderClass;
 use crate::engine::collision::CollisionMesh;
 use crate::engine::interaction;
-use crate::engine::lighting::{self, Floors, Lights, Shine};
+use crate::engine::lighting::{self, Floors, Lights, Shine, Whose};
 use crate::engine::live::{LiveArena, LiveId, LiveObject};
 use crate::engine::next_rooms::{Look, NextRooms, ScreenPart};
 use crate::engine::realm::{self, Realm};
@@ -500,6 +500,8 @@ pub struct SceneAssets {
     lights: Option<Lights>,
     weight: i32,
     floors: Floors,
+    /// The unit of the player, in small letters.
+    unit: String,
     shine: HashMap<LiveId, Shine>,
     skins: HashMap<LiveId, Skin>,
     debris: Vec<Debris>,
@@ -556,6 +558,7 @@ impl SceneAssets {
                 lights,
                 weight: 0,
                 floors: Floors::default(),
+                unit: unit.name.to_ascii_lowercase(),
                 shine: HashMap::new(),
                 skins: HashMap::new(),
             debris: Vec::new(),
@@ -590,7 +593,7 @@ impl SceneAssets {
         self.room_shown = RoomShown::default();
         self.fog = None;
         self.lights = load_lights(path, unit);
-        self.floors.clear();
+        self.unit = unit.name.to_ascii_lowercase();
         if self.resolver.is_none() {
             self.resolver = Some(ModelResolver::load(path)?);
         }
@@ -666,12 +669,12 @@ impl SceneAssets {
     }
 
     /// The colours of a level's light on an object, posed and placed as `mesh`
-    /// and standing at `at`: in this unit, or in one beside it. One without an
-    /// `id` has come here from another unit.
-    fn light(&mut self, id: Option<LiveId>, shine: Shine, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
+    /// and standing at `at`: in this unit, or in one beside it. One with a `home`
+    /// is of that unit, wherever it is.
+    fn light(&mut self, id: LiveId, home: Option<&str>, shine: Shine, class: RenderClass, at: [i32; 3], mesh: &mut MeshData, beside: Option<(&Look, [i32; 3])>) {
         let (lights, room) = beside.map_or((&self.lights, &self.level), |(look, _)| (&look.lights, &look.mesh));
         let Some(lights) = lights else { return };
-        let own = id.filter(|_| beside.is_none());
+        let own = Some(id).filter(|_| home.is_none());
         let shown = beside.map_or(&self.room_shown, |(look, _)| &look.shown);
         let hour = shown.light.map_or([realm::ONE; 3], |(scale, _)| scale);
         let hour = if shine.shaded { hour.map(|scale| scale / 2) } else { hour };
@@ -685,7 +688,11 @@ impl SceneAssets {
                 None => self.glow.filter(|glow| own.is_none() || glow.owner != own).map(|glow| glow.shed(at)),
             }
             .unwrap_or_default();
-            own.map_or_else(|| Floors::settled(floor, shed), |id| self.floors.follow(id, floor, shed))
+            let whose = match class {
+                RenderClass::Raziel if own.is_some() => Whose::Raziel,
+                _ => Whose::Of(home.unwrap_or(&self.unit).to_ascii_lowercase(), id),
+            };
+            self.floors.follow(whose, floor, shed, self.count, home.is_some())
         } else {
             [0; 3]
         };
@@ -958,9 +965,9 @@ impl SceneAssets {
                     let mut data = data;
                     let look = unit.and_then(|name| rooms.get(name)).map(|look| (look, shift));
                     if visits == Some(None) {
-                        self.light(None, shine, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
+                        self.light(id, unit, shine, object.class, [0, 1, 2].map(|axis| placed[axis] + shift[axis]), &mut data, None);
                     } else if unit.is_none() || look.is_some() {
-                        self.light(Some(id), shine, object.class, placed, &mut data, look);
+                        self.light(id, unit, shine, object.class, placed, &mut data, look);
                     }
                     if let Some((skin, rest)) = skin.as_ref().zip(self.object_mesh(&object.name)) {
                         skin.show(&mut data, &rest.positions);
@@ -988,7 +995,7 @@ impl SceneAssets {
         }
 
         let debris = std::mem::take(&mut self.debris);
-        for Debris { wreck, unit, shift, part, pose } in &debris {
+        for Debris { wreck, unit, shift, part, pose, shine } in &debris {
             // A body already looks where it looked.
             let posed = pose.as_ref().and_then(|pose| self.posed_mesh(&wreck.object.name, pose.yaw_binary, pose.animation.as_deref()));
             let turns = matches!(wreck.object.class, RenderClass::Raziel | RenderClass::Monster) && pose.as_ref().is_none_or(|pose| pose.rotation.is_none());
@@ -1009,8 +1016,7 @@ impl SceneAssets {
             let mut whole = remap_mesh(&mesh, &mut material_pages, &mut page_indices);
             let look = unit.as_ref().and_then(|name| rooms.get(name)).map(|look| (look, *shift));
             if unit.is_none() || look.is_some() {
-                let shine = self.shine.get(&wreck.id).copied().filter(|_| unit.is_none()).unwrap_or_default();
-                self.light(Some(wreck.id), shine, wreck.object.class, wreck.object.position, &mut whole, look);
+                self.light(wreck.id, unit.as_deref(), *shine, wreck.object.class, wreck.object.position, &mut whole, look);
             }
             items.push(DrawItem {
                 mesh: MeshHandle(meshes.len() as u32),
@@ -1159,6 +1165,7 @@ impl SceneAssets {
             lights: None,
             weight: 0,
             floors: Floors::default(),
+            unit: String::new(),
             shine: HashMap::new(),
             skins: HashMap::new(),
             debris: Vec::new(),
