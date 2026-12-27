@@ -146,6 +146,8 @@ pub struct RoomMesh {
     /// unresolved faces draw flat, never dropped.
     pub textured_faces: u32,
     pub unresolved_faces: u32,
+    /// The faces whose texture moves; empty unless `--textures` was requested.
+    pub moving: Vec<crate::object::MovingFace>,
 }
 
 /// One placed object behind header slot `0x00`. `object_type` is the high 16
@@ -497,6 +499,11 @@ const ROOM_FACE_OFFSET: usize = 0x20;
 /// Data-base-relative start/end of the per-room 12-byte texture record array.
 const ROOM_TEXTURE_START: usize = 0x34;
 const ROOM_TEXTURE_END: usize = 0x38;
+/// The textures that move, and the texture records that each of them moves.
+const ROOM_MOVING: usize = 0x28;
+const ROOM_MOVED: usize = 0x54;
+const MOVING_FRAMES: usize = 0x20;
+const MAX_MOVING: u32 = 4096;
 const TEXTURE_STRIDE: usize = 12;
 /// Face `+0x0A`: byte offset into the texture record array, or `0xFFFF`.
 const FACE_TEXTURE_OFFSET: usize = 0x0A;
@@ -1255,6 +1262,40 @@ pub(crate) fn face_texture_field(data: &[u8], face: usize) -> Option<usize> {
 pub struct RoomTextureFaces {
     pub faces: Vec<Option<FaceTexture>>,
     pub unresolved: u32,
+    pub moving: Vec<crate::object::MovingFace>,
+}
+
+/// A place in a page: its left and top, and the page.
+fn moving_place(data: &[u8], at: usize, page: usize) -> Option<([u8; 2], u16)> {
+    Some(([read_u16(data, at)? as u8, read_u16(data, at + 2)? as u8], read_u16(data, at + page)?))
+}
+
+/// What the texture records of a room that move show, by the number of the
+/// record. Each frame takes the corners as far as its place is from the first.
+fn moving_records(data: &[u8], room: usize, textures: usize) -> Option<HashMap<usize, (Arc<Vec<crate::object::FaceFrame>>, u32)>> {
+    let mut found = HashMap::new();
+    let table = read_u32(data, room + ROOM_MOVING).filter(|&at| at != 0)? as usize;
+    // The first word is how long the list is.
+    let mut list = read_u32(data, room + ROOM_MOVED).filter(|&at| at != 0)? as usize + 4;
+    for row in 0..read_u32(data, table)?.min(MAX_MOVING) as usize {
+        let at = read_u32(data, table + 4 + 4 * row)? as usize;
+        let (from, _) = moving_place(data, at, 8)?;
+        let (count, speed) = (read_u32(data, at + 0x18)?.min(MAX_MOVING) as usize, read_u32(data, at + 0x1C)?);
+        let places = (0..count).map(|frame| moving_place(data, at + MOVING_FRAMES + 8 * frame, 4)).collect::<Option<Vec<_>>>()?;
+        let moved = read_u32(data, list)? as usize;
+        for slot in 1..=moved {
+            let record = read_u32(data, list + 4 * slot)? as usize;
+            let bytes: &[u8; TEXTURE_STRIDE] = data.get(textures + record * TEXTURE_STRIDE..)?.first_chunk()?;
+            let word = u16::from_le_bytes([bytes[2], bytes[3]]);
+            let frames = places.iter().map(|(to, page)| crate::object::FaceFrame {
+                uvs: [0, 4, 8].map(|corner| [0, 1].map(|axis| bytes[corner + axis].wrapping_add(to[axis]).wrapping_sub(from[axis]))),
+                entry: crate::object::room_paint(word ^ (word ^ page) & 0x1FFF),
+            });
+            found.insert(record, (Arc::new(frames.collect()), speed));
+        }
+        list += 4 + 4 * moved;
+    }
+    Some(found)
 }
 
 /// Resolve every room face's `+0x0A` byte offset into the `+0x34` record array.
@@ -1287,6 +1328,7 @@ fn room_texture_faces(data: &[u8]) -> Result<RoomTextureFaces, LevelError> {
         .ok_or(LevelError::GeometryArrayOutOfRange)?;
     let mut out =
         RoomTextureFaces { faces: Vec::with_capacity(faces as usize), ..RoomTextureFaces::default() };
+    let records = moving_records(data, record, start).unwrap_or_default();
     for at in (face_start..face_end).step_by(FACE_STRIDE).filter(|&at| !is_trigger(data, at)) {
         let offset = read_u16(data, at + FACE_TEXTURE_OFFSET)
             .ok_or(LevelError::GeometryArrayOutOfRange)?;
@@ -1300,6 +1342,9 @@ fn room_texture_faces(data: &[u8]) -> Result<RoomTextureFaces, LevelError> {
             continue;
         };
         let word = read_u16(data, record_at + 2).ok_or(LevelError::RoomTextureArrayOutOfRange)?;
+        if let Some((frames, speed)) = records.get(&((record_at - start) / TEXTURE_STRIDE)) {
+            out.moving.push(crate::object::MovingFace { face: out.faces.len(), frames: frames.clone(), speed: *speed });
+        }
         out.faces.push(Some(FaceTexture {
             page: word & crate::object::TEXTURE_PAGE_MASK,
             word,
@@ -1332,6 +1377,7 @@ fn textured_room_mesh(data: &[u8]) -> Result<RoomMesh, LevelError> {
     }
     mesh.textured_faces = textures.faces.len() as u32 - textures.unresolved;
     mesh.unresolved_faces = textures.unresolved;
+    mesh.moving = textures.moving;
     Ok(mesh)
 }
 
@@ -1552,9 +1598,12 @@ fn append_textured_mesh(merged: &mut RoomMesh, room: RoomMesh) {
         pages,
         textured_faces,
         unresolved_faces,
+        moving,
         ..
     } = room;
     let base = merged.vertices.len() as u32;
+    // The rooms come before the objects, so there are only whole faces yet.
+    merged.moving.extend(moving.into_iter().map(|moving| crate::object::MovingFace { face: moving.face + base as usize / 3, ..moving }));
     for ((&uv, &material), position) in uvs.iter().zip(&material_indices).zip(vertices) {
         merged.vertices.push(position);
         merged.uvs.push(uv);
@@ -3744,6 +3793,33 @@ mod tests {
         assert_eq!(mesh.pages, vec![7, 9]);
         assert_eq!((mesh.textured_faces, mesh.unresolved_faces), (1, 0));
         assert_eq!(mesh.indices.len(), 3 + 3 + 36);
+    }
+
+    #[test]
+    fn a_face_of_a_room_moves_over_its_page_and_to_another() {
+        let mut bytes = textured_pcm(&[[0, 1, 2], [0, 1, 2]], &[0, 12], &[7, 0x4181]);
+        let base = data_base(2);
+        // The record of the room again, with space for its last field.
+        let (old, room) = (base + 16, bytes.len() - base);
+        bytes.extend_from_within(old..old + ROOM_MOVED);
+        let table = room as u32 + ROOM_MOVED as u32 + 4;
+        let (entry, list) = (table + 8, table + 8 + 32 + 16);
+        bytes.extend_from_slice(&list.to_le_bytes());
+        [1, entry].iter().for_each(|word| bytes.extend_from_slice(&word.to_le_bytes()));
+        for half in [64u16, 0, 64, 64, 385, 0, 0, 0, 0, 0, 0, 0, 2, 0, 3, 0, 0, 128, 379, 0, 64, 254, 385, 0] {
+            bytes.extend_from_slice(&half.to_le_bytes());
+        }
+        [3u32, 1, 1].iter().for_each(|word| bytes.extend_from_slice(&word.to_le_bytes()));
+        bytes[base + room + ROOM_MOVING..][..4].copy_from_slice(&table.to_le_bytes());
+        bytes[base + 4 * SLOT_ROOM_RECORD..][..4].copy_from_slice(&(room as u32).to_le_bytes());
+        let mesh = textured_room_mesh(&bytes[base..]).expect("must expand");
+        assert_eq!(mesh.moving.len(), 1, "the other face stays");
+        let (moving, paint) = (&mesh.moving[0], crate::object::room_paint);
+        let shown = |count| moving.at(count).map(|frame| (frame.uvs, frame.entry));
+        assert_eq!((moving.face, moving.speed), (1, 3));
+        assert_eq!(shown(2), Some(([[193, 130], [195, 132], [197, 134]], paint(0x4000 | 379))));
+        assert_eq!(shown(3), Some(([[1, 0], [3, 2], [5, 4]], paint(0x4000 | 385))));
+        assert_eq!(shown(6), shown(0));
     }
 
     #[test]

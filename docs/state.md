@@ -150,6 +150,7 @@ python -B tools/py/progress.py --write
 - [x] The parts of a level that move or change colour ([notes](notes/vmo-table.md))
 - [x] The spiral that covers a warp gate while its room changes ([notes](notes/warp-level-selection.md))
 - [x] Textures that move on objects, such as fountains and that spiral ([notes](notes/object-textures.md))
+- [x] Textures that move in rooms: the whirlpool where the game begins, waterfalls ([notes](notes/room-textures.md))
 - [x] The light over the picture while the glyphs open ([notes](notes/glyphs.md))
 
 ## Sound and music

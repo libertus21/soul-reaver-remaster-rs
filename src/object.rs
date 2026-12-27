@@ -106,7 +106,7 @@ impl TextureRef {
 
     /// The page list entry of an object's face. One with holes adds its light
     /// when the lowest bits of its last byte are 1.
-    pub(crate) fn paint(&self) -> u16 {
+    fn paint(&self) -> u16 {
         let word = self.texture_word;
         let paint = match word {
             _ if word & ADDED != 0 || (word & HOLES != 0 && self.colour >> 24 & 3 == 1) => Paint::Added,
@@ -123,13 +123,20 @@ impl TextureRef {
 pub struct MovingFace {
     /// Its place in the list of faces.
     pub face: usize,
-    pub frames: Vec<TextureRef>,
+    pub frames: Arc<Vec<FaceFrame>>,
     pub speed: u32,
+}
+
+/// What a face shows: the corners in the page, and its page list entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceFrame {
+    pub uvs: [[u8; 2]; 3],
+    pub entry: u16,
 }
 
 impl MovingFace {
     /// What it shows `count` frames after the game began.
-    pub fn at(&self, count: u32) -> Option<TextureRef> {
+    pub fn at(&self, count: u32) -> Option<FaceFrame> {
         self.frames.get((count / self.speed.max(1)) as usize % self.frames.len().max(1)).copied()
     }
 }
@@ -146,7 +153,8 @@ fn moving_faces(data: &[u8], model: usize, polygons: &[Polygon], textures: &[Opt
         let first = shown as usize + MATERIAL_STRIDE;
         let records = (count as usize).checked_mul(MATERIAL_STRIDE).and_then(|size| data.get(first..first.checked_add(size)?));
         let Some(records) = records.filter(|records| !records.is_empty()) else { continue };
-        let frames: Vec<TextureRef> = records.as_chunks().0.iter().map(TextureRef::from_record).collect();
+        let frames = records.as_chunks().0.iter().map(TextureRef::from_record).map(|record| FaceFrame { uvs: record.uvs, entry: record.paint() });
+        let frames = Arc::new(frames.collect::<Vec<_>>());
         let faces = polygons.iter().zip(textures).enumerate().filter(|(_, (polygon, texture))| texture.is_some() && polygon.3 == shown);
         moving.extend(faces.map(|(face, _)| MovingFace { face, frames: frames.clone(), speed }));
     }
@@ -1309,7 +1317,7 @@ mod tests {
         bytes[base + 120 + 0x30..][..4].copy_from_slice(&shown.to_le_bytes());
         let parsed = parse_object(&bytes).expect("model");
         assert_eq!(parsed.moving.len(), 1);
-        let page = |count| parsed.moving[0].at(count).expect("a record").page;
+        let page = |count| parsed.moving[0].at(count).expect("a record").entry & TEXTURE_PAGE_MASK;
         assert_eq!([0, 2, 3, 5, 6, 9].map(page), [8, 8, 9, 9, 8, 9]);
         assert_eq!(textured_mesh(&parsed).moving, parsed.moving);
     }
