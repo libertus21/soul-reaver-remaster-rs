@@ -6,7 +6,7 @@ use crate::engine::monster_fight::Play;
 use crate::engine::perception;
 use crate::player_moves::PlayerMoves;
 
-/// A blow over this throws him farther.
+/// A blow over this is a strong one: he stands and bends. A light one throws him back.
 const LIGHT: i64 = 0x1000;
 /// How far he turns to who struck him in a tick: `0x100` in a frame.
 const TURN: i64 = 0x80;

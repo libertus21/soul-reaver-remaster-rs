@@ -30,8 +30,8 @@ records, ended by `0`; an unused combo is `0`.
 the clip, 1/30 s.
 
 Which combo plays: `0` standing, `10` on the run, plus 1, 2, 4 or 3 with a held
-weapon of type 1, 2, 3 or the Soul Reaver. `5` to `9` end a fight with a special
-move (INFERRED from their push of 500 to 900).
+weapon of type 1, 2, 3 or the Soul Reaver. `5` to `9` are the same for the lunge at an
+enemy that he faces (`facing-an-enemy.md` §3). They push it 500 to 900 away.
 
 Bare hands:
 
@@ -42,6 +42,7 @@ Bare hands:
 | | 3 | 134 | 15 | 20 | 300 in 4 | `0x1770` |
 | running | 1, 3 | 139 | 16 | 1 | 200 in 4 | `0x1000` |
 | | 2 | 223 | 16 | 1 | 200 in 4 | `0x1000` |
+| lunge | all | 135 | 16 | 16 | 900 in 8 | `0x1000` |
 
 ## 2. The attack state
 
@@ -109,6 +110,5 @@ plus its root travel.
 
 Held weapons: `weapons.md` §5. The Soul Reaver: `soul-reaver.md` §5.
 
-**Not modelled:** the special moves, the glow,
-attacks from the crouch, aiming at a locked enemy, and the original's blend when
+**Not modelled:** the glow, attacks from the crouch, and the original's blend when
 only the torso changes its clip.
