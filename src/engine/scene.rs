@@ -75,6 +75,8 @@ pub struct SourceMesh {
     pub colors: Vec<[u8; 3]>,
     /// The faces whose texture moves; each has three vertices.
     pub moving: Arc<Vec<object::MovingFace>>,
+    /// How each vertex takes the light, or empty.
+    pub corners: Vec<object::Corner>,
 }
 
 impl SourceMesh {
@@ -101,6 +103,7 @@ impl SourceMesh {
             pages: room.pages,
             colors: Vec::new(),
             moving: Arc::new(room.moving),
+            corners: Vec::new(),
         }
     }
 
@@ -117,7 +120,14 @@ impl SourceMesh {
             pages: mesh.pages,
             colors: Vec::new(),
             moving: mesh.moving,
+            corners: mesh.corners,
         }
+    }
+
+    /// Turn it as a placed record says.
+    fn turn_placed(&mut self, rotation: [i16; 3]) {
+        let normals = self.corners.iter_mut().map(|corner| &mut corner.normal);
+        crate::pose::turn_placed(self.positions.iter_mut().chain(normals), rotation);
     }
 
     /// It with the textures its faces have `count` frames of 1/30 s after the
@@ -162,6 +172,8 @@ pub struct MeshData {
     pub rest: Vec<[f32; 3]>,
     /// How transparent it is, `0x1000` for all.
     pub faint: u16,
+    /// How each vertex takes the light, until it is lit.
+    pub corners: Vec<object::Corner>,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -669,9 +681,14 @@ impl SceneAssets {
         } else {
             [0; 3]
         };
-        mesh.colors = lighting::vertex_normals(&mesh.positions, &mesh.indices)
+        let corners = std::mem::take(&mut mesh.corners);
+        let lit: Vec<_> = if corners.len() == mesh.positions.len() {
+            corners.iter().map(|corner| group.colour(corner, back)).collect()
+        } else {
+            lighting::vertex_normals(&mesh.positions, &mesh.indices).into_iter().map(|normal| group.shade(normal, back)).collect()
+        };
+        mesh.colors = lit
             .into_iter()
-            .map(|normal| group.shade(normal, back))
             .map(|colour| if shine.charred { lighting::char(colour) } else { lighting::petrified(colour, shine.stone) })
             .collect();
         mesh.lit = true;
@@ -907,7 +924,7 @@ impl SceneAssets {
                 let placed = posed_by_id.get(&id).and_then(|pose| pose.position).unwrap_or(object.position);
                 let rotation = posed_by_id.get(&id).and_then(|pose| pose.rotation).unwrap_or(object.rotation);
                 if let Some(mesh) = posed.as_mut().filter(|_| !turns) {
-                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                    mesh.turn_placed(rotation);
                 }
                 let mut shine = from.map_or(&self.shine, |unit| &unit.shine).get(&id).copied().unwrap_or_default();
                 let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
@@ -923,7 +940,7 @@ impl SceneAssets {
                             handles.insert(key, handle);
                             self.object_mesh(&object.name)
                                 .map(|mut mesh| {
-                                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                                    mesh.turn_placed(rotation);
                                     mesh
                                 })
                                 .map(|mesh| remap_mesh(&mesh.moved(self.count), &mut material_pages, &mut page_indices))
@@ -970,13 +987,13 @@ impl SceneAssets {
             let posed = posed.map(|mut mesh| {
                 if !turns {
                     let rotation = pose.as_ref().and_then(|pose| pose.rotation).unwrap_or(wreck.object.rotation);
-                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                    mesh.turn_placed(rotation);
                 }
                 mesh
             });
             let Some(mesh) = posed.or_else(|| {
                 let mut mesh = self.object_mesh(&wreck.object.name)?.moved(self.count);
-                crate::pose::turn_placed(mesh.positions.iter_mut(), wreck.object.rotation);
+                mesh.turn_placed(wreck.object.rotation);
                 Some(mesh)
             }) else {
                 continue;
@@ -1408,6 +1425,7 @@ pub(crate) fn remap_mesh(
         marks: Vec::new(),
         rest: Vec::new(),
         faint: 0,
+        corners: source.corners.clone(),
     }
 }
 
@@ -1437,6 +1455,7 @@ mod tests {
             pages: vec![page],
             colors: Vec::new(),
             moving: Arc::default(),
+            corners: Vec::new(),
         }
     }
 

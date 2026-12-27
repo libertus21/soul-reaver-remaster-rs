@@ -186,7 +186,7 @@ with the engine's normal table. A renderer must add the bone chain translation
 | `+2` | 2 | `u16` vertex index 2 |
 | `+4` | 2 | `u16` vertex index 3 |
 | `+6` | 1 | normal id |
-| `+7` | 1 | flags; `0x02` is the texture-used bit |
+| `+7` | 1 | flags; `0x02` is the texture-used bit, the others are in `object-lighting.md` 4 |
 | `+8` | 4 | material offset (base-relative), or a colour when not textured |
 
 ### 2.4 Materials
