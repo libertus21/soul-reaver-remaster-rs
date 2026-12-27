@@ -142,11 +142,9 @@ a per-instance pointer at `+0x1C8` is set, with amount `0xA000`):
 - health becomes `50000`;
 - the world realm is set to spectral (`morph_type = 1`);
 - two player flags request the respawn;
-- four effect objects are spawned.
+- four sounds play where he is (`sounds.md` §5). There is no other effect.
 
 A script does the same at once, in any realm, with `player.6E`.
-
-**Not reproduced:** the effects.
 
 **In the engine:**
 - `Health::hit`, `Health::tick`, which returns `HealthEvent::Dying` or

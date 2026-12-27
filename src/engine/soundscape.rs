@@ -160,8 +160,8 @@ impl Cue {
         Self::new(0x182, -200, 0x70, 32767, at)
     }
 
-    /// His material health ran out and throws him to the spectral realm.
-    pub const fn thrown(at: [i32; 3]) -> [Self; 4] {
+    /// He dies.
+    pub const fn dies(at: [i32; 3]) -> [Self; 4] {
         [
             Self::new(0x1d9, 50, 120, 3500, at),
             Self::new(0x1d9, 25, 120, 3500, at),
