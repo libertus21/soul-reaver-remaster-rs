@@ -64,8 +64,8 @@ behind through, the railings of `intvaly1` are open, the round floor of
 
 ## Limits
 
-- The holes are cut where the filtered alpha is below one half. The original's
-  shaders cut at 0.9 in most cases, which eats a little more of the edge.
+- The holes are cut where alpha is below one half. The original's shaders have other limits, but a texel
+  of these pages is there or not, and nothing is smoothed (`room-textures.md` 5.4), so it is the same.
 - Fog takes the light of a face that adds. How the original fogs them was not
   read.
 - Whether a face that mixes hides those behind it in the original was not read.

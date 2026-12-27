@@ -283,6 +283,20 @@ renumber the second list.
 
 In code: `moving_records` in `src/level.rs`, `SourceMesh::turn_to` in `src/engine/scene.rs`. Limit: the editor shows them still.
 
+### 5.4 How a texture is drawn
+
+CONFIRMED in the PC remaster's code for its classic graphics, which use these pages:
+
+- **Each texel is a sharp square.** The pages, of rooms, objects and effects, are read without any
+  smoothing between texels, and a page does not go on at its other side. (The new graphics use
+  other, larger textures, and smooth them.)
+- **A stored corner is the edge of a texel**, not its middle: `u / 256` of the page.
+- **Of a room's face, the highest `u` and the highest `v` count two more.** So a texture whose corners
+  are stored at 0 and 62 shows all its 64 texels. Objects and effects are drawn with their corners as
+  they are stored.
+
+In the engine: `to_the_edge` and the sampler in `backend_wgpu.rs`.
+
 ## 6. Why `A` is not the page
 
 The first faces of `under1` make `A` look like a page id (`0xFFFF`, `0xFFFE`,

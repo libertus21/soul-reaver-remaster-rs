@@ -68,6 +68,7 @@ fn join(whole: &mut SourceMesh, part: &SourceMesh, place: [f32; 3]) {
     let (first, pages) = (whole.positions.len() as u32, whole.pages.len() as u16);
     whole.positions.extend(part.positions.iter().map(|point| -> [f32; 3] { std::array::from_fn(|axis| point[axis] + place[axis]) }));
     whole.uvs.extend(&part.uvs);
+    whole.room = part.room;
     whole.indices.extend(part.indices.iter().map(|index| index + first));
     // 0 and 1 are no page.
     whole.material_indices.extend(part.material_indices.iter().map(|&material| if material > 1 { material + pages } else { material }));
