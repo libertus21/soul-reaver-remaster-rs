@@ -45,7 +45,7 @@ impl Clip {
         let numbers = level::drawn_faces(&bytes).map_err(text)?;
         let room = SourceMesh::from_room(level::unit_room_mesh(bytes).map_err(text)?);
         let chosen: BTreeSet<usize> = faces.iter().collect();
-        let mut mesh = SourceMesh { pages: room.pages.clone(), ..SourceMesh::default() };
+        let mut mesh = SourceMesh { pages: room.pages.clone(), room: true, ..SourceMesh::default() };
         for (face, _) in numbers.iter().enumerate().filter(|(_, (number, _))| chosen.contains(number)) {
             for &corner in &room.indices[face * 3..face * 3 + 3] {
                 let corner = corner as usize;

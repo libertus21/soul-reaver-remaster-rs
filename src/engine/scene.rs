@@ -75,6 +75,8 @@ pub struct SourceMesh {
     pub colors: Vec<[u8; 3]>,
     /// The faces whose texture moves; each has three vertices.
     pub moving: Arc<Vec<object::MovingFace>>,
+    /// Of a room: each three vertices are a face, and its texture goes on past its corners.
+    pub room: bool,
 }
 
 impl SourceMesh {
@@ -101,6 +103,7 @@ impl SourceMesh {
             pages: room.pages,
             colors: Vec::new(),
             moving: Arc::new(room.moving),
+            room: true,
         }
     }
 
@@ -117,6 +120,7 @@ impl SourceMesh {
             pages: mesh.pages,
             colors: Vec::new(),
             moving: mesh.moving,
+            room: false,
         }
     }
 
@@ -162,6 +166,8 @@ pub struct MeshData {
     pub rest: Vec<[f32; 3]>,
     /// How transparent it is, `0x1000` for all.
     pub faint: u16,
+    /// Of a room: each three vertices are a face, and its texture goes on past its corners.
+    pub room: bool,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -1411,6 +1417,7 @@ pub(crate) fn remap_mesh(
         marks: Vec::new(),
         rest: Vec::new(),
         faint: 0,
+        room: source.room,
     }
 }
 
@@ -1440,6 +1447,7 @@ mod tests {
             pages: vec![page],
             colors: Vec::new(),
             moving: Arc::default(),
+            room: false,
         }
     }
 

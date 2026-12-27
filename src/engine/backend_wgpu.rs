@@ -91,7 +91,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
                 position[1] + world[1],
                 position[2] + world[2],
             ]);
-            let uv = mesh.uvs.get(index).copied().unwrap_or([0, 0]);
+            let uv = if mesh.room { to_the_edge(&mesh.uvs, index) } else { mesh.uvs.get(index).copied().unwrap_or_default().map(f32::from) };
             let [r, g, b] = mesh.colors.get(index).copied().unwrap_or([255, 255, 255]);
             // An alpha of 0 marks an object that carries the level's light.
             // One of 128 marks a colour that is drawn as it is.
@@ -99,8 +99,7 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
             let alpha = if plain { 128 } else if mesh.lit { 0 } else { 255 };
             vertices.push(render::TVertex {
                 pos: point,
-                // The middle of the texel: at the edge of a page the other side would mix in.
-                uv: uv.map(|side| (f32::from(side) + 0.5) / 256.0),
+                uv: uv.map(|side| side / 256.0),
                 color: u32::from_le_bytes([r, g, b, alpha]),
                 rest: mesh.rest.get(index).copied().unwrap_or_default(),
                 marked,
@@ -216,9 +215,7 @@ fn merge_sprites(
         let base = vertices.len() as u32;
         let [right, up] = if sprite.flat { lies } else { [faces[0], faces[1]] };
         let middle = scene.transform.apply(sprite.at);
-        // From the middle of the first texel to that of the last: past them is
-        // the next picture of the page, or its other side.
-        let [left, top, right_edge, bottom] = sprite.uv.map(|side| (f32::from(side) + 0.5) / 256.0);
+        let [left, top, right_edge, bottom] = sprite.uv.map(|side| f32::from(side) / 256.0);
         let [r, g, b] = sprite.colour;
         for (x, y, uv) in [(-1.0, 1.0, [left, top]), (1.0, 1.0, [right_edge, top]), (-1.0, -1.0, [left, bottom]), (1.0, -1.0, [right_edge, bottom])] {
             vertices.push(render::TVertex {
@@ -354,6 +351,17 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 fn painted(scene: &RenderScene, material: u16) -> (Paint, bool) {
     let entry = scene.material_pages.get(usize::from(material) - 1).copied().flatten().unwrap_or(0);
     (Paint::of(entry), entry & HOLES != 0)
+}
+
+/// Where a corner of a room's face is on its page. The corners that are farthest
+/// right and lowest are stored two texels before the edge of the picture.
+fn to_the_edge(uvs: &[[u8; 2]], index: usize) -> [f32; 2] {
+    let first = index - index % 3;
+    let Some(face) = uvs.get(first..first + 3) else { return [0.0; 2] };
+    [0, 1].map(|axis| {
+        let (side, last) = (face[index - first][axis], face.iter().map(|corner| corner[axis]).max());
+        f32::from(side) + if Some(side) == last { 2.0 } else { 0.0 }
+    })
 }
 
 /// The faces that mix with what is behind them, in the order to draw them.
@@ -598,11 +606,9 @@ impl WgpuBackend {
         let texture_layout = render::textured_texture_layout(&device, "engine texture layout");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("engine sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            // The original's classic look: each texel is a sharp square.
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
         // All is drawn in the values that are shown, as the original does.
@@ -1124,6 +1130,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_picture_of_a_rooms_face_goes_to_its_edge() {
+        let mut scene = scene();
+        let uvs = vec![[192, 0], [254, 0], [254, 62]];
+        for (room, last) in [(false, [254.0, 62.0]), (true, [256.0, 64.0])] {
+            for mesh in &mut scene.meshes {
+                (mesh.uvs, mesh.room) = (uvs.clone(), room);
+            }
+            let merged = merge_scene(&scene);
+            assert_eq!(merged.vertices[0].uv, [192.0 / 256.0, 0.0]);
+            assert_eq!(merged.vertices[1].uv, [last[0] / 256.0, 0.0]);
+            assert_eq!(merged.vertices[2].uv, last.map(|side| side / 256.0));
+        }
+    }
+
     fn scene() -> RenderScene {
         RenderScene {
             camera: CameraView::identity(),
@@ -1214,8 +1235,8 @@ mod tests {
         scene.sprites = vec![Sprite { page: 11, ..light }, light, light];
         let merged = merge_scene(&scene);
         assert_eq!(merged.sprites, vec![(None, 9, 6, 12), (None, 11, 18, 6)]);
-        assert_eq!((merged.vertices[6].pos, merged.vertices[6].uv), ([3.0, 2.0, 0.0], [0.5 / 256.0; 2]), "top left");
-        assert_eq!((merged.vertices[9].pos, merged.vertices[9].uv), ([7.0, -2.0, 0.0], [255.5 / 256.0, 51.5 / 256.0]), "bottom right");
+        assert_eq!((merged.vertices[6].pos, merged.vertices[6].uv), ([3.0, 2.0, 0.0], [0.0; 2]), "top left");
+        assert_eq!((merged.vertices[9].pos, merged.vertices[9].uv), ([7.0, -2.0, 0.0], [255.0 / 256.0, 51.0 / 256.0]), "bottom right");
     }
 
     #[test]

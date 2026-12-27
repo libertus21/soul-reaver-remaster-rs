@@ -175,7 +175,8 @@ Zephon comes (`notes/zephon.md`). The rest is UNKNOWN; copy it.
 **A page is a mosaic.** The box around a face's corners is the texture it shows.
 In the 372 released units 529,000 of 571,000 faces show one of 64 by 64 texels,
 whose corners are stored 62 apart and start at a multiple of 64, so 16 fit in a
-page. There are 12,493 different boxes on 888 pages. The space between them is
+page. All 64 texels show: the highest `u` and `v` of a face count two more when it is
+drawn (`notes/room-textures.md` 5.4). There are 12,493 different boxes on 888 pages. The space between them is
 plain blue or red filler.
 
 **Faces share records:** 86,000 records for those 571,000 faces, at most 1104 in
