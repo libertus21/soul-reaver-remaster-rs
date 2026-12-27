@@ -65,6 +65,8 @@ impl MeshHandle {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct SourceMesh {
     pub positions: Vec<[f32; 3]>,
+    /// How each vertex takes the light, or empty.
+    pub corners: Vec<object::Corner>,
     pub uvs: Vec<[u8; 2]>,
     pub indices: Vec<u32>,
     pub material_indices: Vec<u16>,
@@ -75,8 +77,6 @@ pub struct SourceMesh {
     pub colors: Vec<[u8; 3]>,
     /// The faces whose texture moves; each has three vertices.
     pub moving: Arc<Vec<object::MovingFace>>,
-    /// How each vertex takes the light, or empty.
-    pub corners: Vec<object::Corner>,
 }
 
 impl SourceMesh {
@@ -97,19 +97,20 @@ impl SourceMesh {
         };
         Self {
             positions: room.vertices,
+            corners: Vec::new(),
             uvs,
             indices: room.indices,
             material_indices,
             pages: room.pages,
             colors: Vec::new(),
             moving: Arc::new(room.moving),
-            corners: Vec::new(),
         }
     }
 
     pub(crate) fn from_textured(mesh: object::TexturedMesh) -> Self {
         Self {
             positions: mesh.positions,
+            corners: mesh.corners,
             uvs: mesh.uvs,
             indices: mesh.indices,
             material_indices: mesh
@@ -120,7 +121,6 @@ impl SourceMesh {
             pages: mesh.pages,
             colors: Vec::new(),
             moving: mesh.moving,
-            corners: mesh.corners,
         }
     }
 
@@ -158,6 +158,8 @@ impl SourceMesh {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
+    /// How each vertex takes the light, until it is lit.
+    pub corners: Vec<object::Corner>,
     pub uvs: Vec<[u8; 2]>,
     pub indices: Vec<u32>,
     pub material_indices: Vec<u16>,
@@ -172,8 +174,6 @@ pub struct MeshData {
     pub rest: Vec<[f32; 3]>,
     /// How transparent it is, `0x1000` for all.
     pub faint: u16,
-    /// How each vertex takes the light, until it is lit.
-    pub corners: Vec<object::Corner>,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -1415,6 +1415,7 @@ pub(crate) fn remap_mesh(
         .collect();
     MeshData {
         positions: source.positions.clone(),
+        corners: source.corners.clone(),
         uvs: source.uvs.clone(),
         indices: source.indices.clone(),
         material_indices,
@@ -1425,7 +1426,6 @@ pub(crate) fn remap_mesh(
         marks: Vec::new(),
         rest: Vec::new(),
         faint: 0,
-        corners: source.corners.clone(),
     }
 }
 
@@ -1449,13 +1449,13 @@ mod tests {
                 [0.0, 1.0, 0.0],
                 [2.0, 0.0, 0.0],
             ],
+            corners: Vec::new(),
             uvs: vec![[0, 0], [255, 0], [0, 255], [255, 255]],
             indices: vec![0, 1, 2, 1, 2, 3],
             material_indices: vec![1, 1, 1, 2],
             pages: vec![page],
             colors: Vec::new(),
             moving: Arc::default(),
-            corners: Vec::new(),
         }
     }
 
