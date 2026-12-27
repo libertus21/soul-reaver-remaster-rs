@@ -89,6 +89,17 @@ impl LightGroup {
             (i32::from(back[channel]) + NEUTRAL * lit / ONE).clamp(0, 255) as u8
         })
     }
+
+    /// The colour of a corner of a model's face.
+    pub fn colour(&self, corner: &crate::object::Corner, back: [u8; 3]) -> [u8; 3] {
+        match corner.colour {
+            Some(colour) if corner.own => colour,
+            colour => {
+                let lit = self.shade(corner.normal.map(|side| side as i32), back);
+                colour.map_or(lit, |colour| [0, 1, 2].map(|part| (u16::from(lit[part]) * u16::from(colour[part]) >> 8) as u8))
+            }
+        }
+    }
 }
 
 /// The lights of a level.

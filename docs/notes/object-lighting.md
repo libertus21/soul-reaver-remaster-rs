@@ -90,18 +90,35 @@ dimmed by it (`daytime.md` §2).
 A shown value of 128 draws the texture as it is, so light can make a texture up
 to twice as bright.
 
+### The normals (2026-12-27)
+
+A model does not hold its normals. It names them by number in a table of 244 vectors of length
+4096 in the program (`sr1.dll`), the first of them `0, 0, 4096`; after the last come other numbers.
+The flags of a face (`+0x07`, `object-models.md` 2.3) say how it takes the light:
+
+| Bit | Meaning |
+|---|---|
+| `0x01` | each corner has the normal of its vertex (`+0x06` of the vertex), turned with its bone. Without it the whole face has one, `+0x06` of the face |
+| `0x02` | it has a texture. Without it `+0x08` is its colour, and the light is multiplied by it: `light · colour / 256` |
+| `0x08` | it takes no light: it is drawn with the colour at `+0x0C` of its texture record |
+| `0x10` | it is not drawn (no model has it) |
+
+In the first models of the archive, some 23,900 faces are smooth and some 12,600 have one normal. The
+normals that follow from the shape are off by 10 degrees in half of the vertices and by more than
+37 in a tenth. The normal of a whole face turns with one bone of the object: the first, as far as was
+seen (INFERRED).
+
 ## 5. In the engine
 
 `engine::lighting` reads the lists and computes groups, back colours and vertex
 colours. The scene lights every object with those of its own level, and the
-shader draws those vertices without its own light. The normals come from the
-mesh, joining the faces at each place. Where the two sides of a pane undo each other, each
+shader draws those vertices without its own light. The normals come from
+`sr1.dll`, which `ModelResolver` looks for beside the archive and finds by its form. Without it they are worked
+out from the mesh, joining the faces at each place. Where the two sides of a pane undo each other, each
 has its own.
 
 ## Limits
 
-- The models' own normals (a number per vertex into a table of the program) are
-  not used.
 - An object flag that halves the light is not applied.
 - A realm shift mixes the light directions in a straight line. The original turns
   them when they are far apart.

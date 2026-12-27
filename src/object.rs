@@ -706,6 +706,70 @@ pub struct TexturedMesh {
     /// Pages and how their faces are drawn ([`Paint::of`]).
     pub pages: Vec<u16>,
     pub moving: Arc<Vec<MovingFace>>,
+    /// How each vertex takes the light; empty when the normals are not known.
+    pub corners: Vec<Corner>,
+}
+
+/// How a corner of a face takes the light (`docs/notes/object-lighting.md`).
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Corner {
+    /// Of length 4096, turned with its bone.
+    pub normal: [f32; 3],
+    /// The colour of the face, when it has one.
+    pub colour: Option<[u8; 3]>,
+    /// The face has that colour in any light.
+    pub own: bool,
+}
+
+/// How many normals the program has for the models, and their length.
+const NORMALS: usize = 244;
+const NORMAL_LENGTH: i32 = 4096;
+/// The bits of a face: its corners have a normal each, it has a texture, and
+/// it takes no light.
+const SMOOTH: u8 = 1;
+const TEXTURED: u8 = 2;
+const UNLIT: u8 = 8;
+
+/// The table of normals in the bytes of `sr1.dll`: vectors of one length, the
+/// first of them straight up.
+fn normals_in(program: &[u8]) -> Option<Vec<[i16; 3]>> {
+    let rows: Vec<[i16; 4]> = program.as_chunks::<8>().0.iter().map(|row| std::array::from_fn(|part| i16::from_le_bytes([row[2 * part], row[2 * part + 1]]))).collect();
+    let is_normal = |row: &[i16; 4]| {
+        let length: f64 = row.iter().map(|&part| f64::from(part).powi(2)).sum::<f64>().sqrt();
+        row[3] == 0 && (length - f64::from(NORMAL_LENGTH)).abs() < 8.0
+    };
+    let table = rows.windows(NORMALS).find(|table| table[0] == [0, 0, NORMAL_LENGTH as i16, 0] && table.iter().all(is_normal))?;
+    Some(table.iter().map(|&[x, y, z, _]| [x, y, z]).collect())
+}
+
+/// How every corner of every face takes the light, when `turns` are the turns of the bones.
+fn light_corners(model: &ObjectModel, normals: &[[i16; 3]], turns: &[pose::Mat3]) -> Vec<Corner> {
+    if normals.is_empty() {
+        return Vec::new();
+    }
+    let turned = |id: u16, bone: usize| {
+        let normal = normals.get(usize::from(id)).copied().unwrap_or_default().map(f32::from);
+        turns.get(bone).map_or(normal, |turn| turn.map(|row| row.iter().zip(normal).map(|(a, b)| a * b).sum()))
+    };
+    let mut own = vec![[0.0; 3]; model.vertices.len()];
+    for (index, bone) in model.bones.iter().enumerate().filter(|(_, bone)| bone.first_vertex != u16::MAX && bone.last_vertex != u16::MAX) {
+        for vertex in usize::from(bone.first_vertex)..=usize::from(bone.last_vertex) {
+            if let (Some(own), Some((_, id))) = (own.get_mut(vertex), model.vertices.get(vertex)) {
+                *own = turned(*id, index);
+            }
+        }
+    }
+    let face = |(&(corners, normal, flags, word), texture): (&Polygon, &Option<TextureRef>)| {
+        let unlit = flags & UNLIT != 0;
+        let colour = if flags & TEXTURED == 0 { Some(word) } else { texture.filter(|_| unlit).map(|texture| texture.colour) };
+        let colour = colour.map(|colour| [colour as u8, (colour >> 8) as u8, (colour >> 16) as u8]);
+        corners.map(|vertex| Corner {
+            normal: if flags & SMOOTH != 0 { own.get(usize::from(vertex)).copied().unwrap_or_default() } else { turned(normal.into(), 0) },
+            colour,
+            own: unlit && colour.is_some(),
+        })
+    };
+    model.polygons.iter().zip(&model.textures).flat_map(face).collect()
 }
 
 /// 1-based material index for `page`: flat is 1, then a stable page list.
@@ -770,6 +834,8 @@ pub struct ModelResolver {
     textured_cache: HashMap<String, Option<TexturedMesh>>,
     model_cache: HashMap<String, Option<ObjectModel>>,
     monster_cache: HashMap<String, Option<crate::monster_anim::MonsterAnimTable>>,
+    /// Those that the models name by number; empty without the game's program.
+    normals: Vec<[i16; 3]>,
 }
 
 impl ModelResolver {
@@ -788,6 +854,7 @@ impl ModelResolver {
             textured_cache: HashMap::new(),
             model_cache: HashMap::new(),
             monster_cache: HashMap::new(),
+            normals: std::fs::read(path.with_file_name("sr1.dll")).ok().and_then(|program| normals_in(&program)).unwrap_or_default(),
         })
     }
 
@@ -803,7 +870,9 @@ impl ModelResolver {
     /// Per-face textured mesh for `name`, cached separately from the flat mesh.
     pub fn textured(&mut self, name: &str) -> Option<TexturedMesh> {
         if !self.textured_cache.contains_key(name) {
-            let mesh = self.model(name).map(textured_mesh);
+            let normals = std::mem::take(&mut self.normals);
+            let mesh = self.model(name).map(|model| TexturedMesh { corners: light_corners(model, &normals, &[]), ..textured_mesh(model) });
+            self.normals = normals;
             self.textured_cache.insert(name.to_string(), mesh);
         }
         self.textured_cache.get(name).cloned().flatten()
@@ -811,7 +880,8 @@ impl ModelResolver {
 
     /// Model number `index` of `name`.
     pub fn textured_model(&self, name: &str, index: usize) -> Option<TexturedMesh> {
-        parse_object(&with_model(&self.read_bytes(name)?, index)?).ok().as_ref().map(textured_mesh)
+        let model = parse_object(&with_model(&self.read_bytes(name)?, index)?).ok()?;
+        Some(TexturedMesh { corners: light_corners(&model, &self.normals, &[]), ..textured_mesh(&model) })
     }
 
     /// The corners of `name` for the marks on its skin: which each bone has, where
@@ -885,7 +955,8 @@ impl ModelResolver {
         yaw_binary: f32,
         animation: Option<&[pose::SlotPose]>,
     ) -> Option<TexturedMesh> {
-        let model = self.model(name)?;
+        self.model(name)?;
+        let model = self.model_cache.get(name)?.as_ref()?;
         let hierarchy = BoneHierarchy::from_parents(bone_parents(&model.bones));
         let mut poses = match animation {
             Some(poses) => poses.to_vec(),
@@ -897,7 +968,8 @@ impl ModelResolver {
             }
         }
         let positions = pose::skin_positions_hierarchical(model, &hierarchy, &poses).ok()?;
-        Some(textured_mesh_with_positions(model, &positions))
+        let turns: Vec<_> = pose::compose_with_locals(&hierarchy, &poses, &[]).iter().map(|bone| bone.rotation).collect();
+        Some(TexturedMesh { corners: light_corners(model, &self.normals, &turns), ..textured_mesh_with_positions(model, &positions) })
     }
 
     fn model(&mut self, name: &str) -> Option<&ObjectModel> {
@@ -1048,6 +1120,40 @@ mod tests {
 
     fn model() -> Vec<u8> {
         synthetic_model()
+    }
+
+    #[test]
+    fn the_normals_are_a_run_of_vectors_of_one_length() {
+        let mut program = vec![0u8; 24];
+        let up = [0i16, 0, 4096, 0].map(i16::to_le_bytes).concat();
+        program.extend(up.repeat(NORMALS - 1));
+        assert_eq!(normals_in(&program), None, "one is missing");
+        program.extend([4096i16, 0, 0, 0].map(i16::to_le_bytes).concat());
+        program.extend([7u8; 16]);
+        let normals = normals_in(&program).expect("the table");
+        assert_eq!((normals.len(), normals[0], normals[NORMALS - 1]), (NORMALS, [0, 0, 4096], [4096, 0, 0]));
+    }
+
+    #[test]
+    fn a_face_takes_the_light_as_a_whole_or_by_its_corners() {
+        let bone = Bone { first_vertex: 0, last_vertex: 2, ..Bone::default() };
+        let texture = Some(TextureRef { colour: 0x0030_2010, ..TextureRef::default() });
+        let model = ObjectModel {
+            vertices: vec![([0; 3], 1), ([0; 3], 1), ([0; 3], 0)],
+            polygons: [SMOOTH | TEXTURED, TEXTURED, TEXTURED | UNLIT, 0].map(|flags| ([0, 1, 2], 0, flags, 0x0000_0040)).to_vec(),
+            textures: vec![texture, texture, texture, None],
+            bones: vec![bone],
+            ..ObjectModel::default()
+        };
+        let (up, ahead) = ([0, 0, 4096], [4096, 0, 0]);
+        let quarter = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let corners = light_corners(&model, &[up, ahead], &[quarter]);
+        assert_eq!(corners.len(), 12);
+        assert_eq!([corners[0].normal, corners[2].normal], [[0.0, 4096.0, 0.0], [0.0, 0.0, 4096.0]], "smooth, turned with the bone");
+        assert_eq!((corners[3].normal, corners[3].colour), ([0.0, 0.0, 4096.0], None), "flat");
+        assert_eq!((corners[6].colour, corners[6].own), (Some([0x10, 0x20, 0x30]), true), "in no light");
+        assert_eq!((corners[9].colour, corners[9].own), (Some([0x40, 0, 0]), false), "without a texture");
+        assert!(light_corners(&model, &[], &[quarter]).is_empty(), "without the table");
     }
 
     #[test]

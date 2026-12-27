@@ -65,6 +65,8 @@ impl MeshHandle {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct SourceMesh {
     pub positions: Vec<[f32; 3]>,
+    /// How each vertex takes the light, or empty.
+    pub corners: Vec<object::Corner>,
     pub uvs: Vec<[u8; 2]>,
     pub indices: Vec<u32>,
     pub material_indices: Vec<u16>,
@@ -97,6 +99,7 @@ impl SourceMesh {
         };
         Self {
             positions: room.vertices,
+            corners: Vec::new(),
             uvs,
             indices: room.indices,
             material_indices,
@@ -110,6 +113,7 @@ impl SourceMesh {
     pub(crate) fn from_textured(mesh: object::TexturedMesh) -> Self {
         Self {
             positions: mesh.positions,
+            corners: mesh.corners,
             uvs: mesh.uvs,
             indices: mesh.indices,
             material_indices: mesh
@@ -122,6 +126,12 @@ impl SourceMesh {
             moving: mesh.moving,
             room: false,
         }
+    }
+
+    /// Turn it as a placed record says.
+    fn turn_placed(&mut self, rotation: [i16; 3]) {
+        let normals = self.corners.iter_mut().map(|corner| &mut corner.normal);
+        crate::pose::turn_placed(self.positions.iter_mut().chain(normals), rotation);
     }
 
     /// It with the textures its faces have `count` frames of 1/30 s after the
@@ -152,6 +162,8 @@ impl SourceMesh {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
+    /// How each vertex takes the light, until it is lit.
+    pub corners: Vec<object::Corner>,
     pub uvs: Vec<[u8; 2]>,
     pub indices: Vec<u32>,
     pub material_indices: Vec<u16>,
@@ -676,9 +688,14 @@ impl SceneAssets {
         } else {
             [0; 3]
         };
-        mesh.colors = lighting::vertex_normals(&mesh.positions, &mesh.indices)
+        let corners = std::mem::take(&mut mesh.corners);
+        let lit: Vec<_> = if corners.len() == mesh.positions.len() {
+            corners.iter().map(|corner| group.colour(corner, back)).collect()
+        } else {
+            lighting::vertex_normals(&mesh.positions, &mesh.indices).into_iter().map(|normal| group.shade(normal, back)).collect()
+        };
+        mesh.colors = lit
             .into_iter()
-            .map(|normal| group.shade(normal, back))
             .map(|colour| if shine.charred { lighting::char(colour) } else { lighting::petrified(colour, shine.stone) })
             .collect();
         mesh.lit = true;
@@ -914,7 +931,7 @@ impl SceneAssets {
                 let placed = posed_by_id.get(&id).and_then(|pose| pose.position).unwrap_or(object.position);
                 let rotation = posed_by_id.get(&id).and_then(|pose| pose.rotation).unwrap_or(object.rotation);
                 if let Some(mesh) = posed.as_mut().filter(|_| !turns) {
-                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                    mesh.turn_placed(rotation);
                 }
                 let mut shine = from.map_or(&self.shine, |unit| &unit.shine).get(&id).copied().unwrap_or_default();
                 let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
@@ -930,7 +947,7 @@ impl SceneAssets {
                             handles.insert(key, handle);
                             self.object_mesh(&object.name)
                                 .map(|mut mesh| {
-                                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                                    mesh.turn_placed(rotation);
                                     mesh
                                 })
                                 .map(|mesh| remap_mesh(&mesh.moved(self.count), &mut material_pages, &mut page_indices))
@@ -977,13 +994,13 @@ impl SceneAssets {
             let posed = posed.map(|mut mesh| {
                 if !turns {
                     let rotation = pose.as_ref().and_then(|pose| pose.rotation).unwrap_or(wreck.object.rotation);
-                    crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
+                    mesh.turn_placed(rotation);
                 }
                 mesh
             });
             let Some(mesh) = posed.or_else(|| {
                 let mut mesh = self.object_mesh(&wreck.object.name)?.moved(self.count);
-                crate::pose::turn_placed(mesh.positions.iter_mut(), wreck.object.rotation);
+                mesh.turn_placed(wreck.object.rotation);
                 Some(mesh)
             }) else {
                 continue;
@@ -1406,6 +1423,7 @@ pub(crate) fn remap_mesh(
         .collect();
     MeshData {
         positions: source.positions.clone(),
+        corners: source.corners.clone(),
         uvs: source.uvs.clone(),
         indices: source.indices.clone(),
         material_indices,
@@ -1440,6 +1458,7 @@ mod tests {
                 [0.0, 1.0, 0.0],
                 [2.0, 0.0, 0.0],
             ],
+            corners: Vec::new(),
             uvs: vec![[0, 0], [255, 0], [0, 255], [255, 255]],
             indices: vec![0, 1, 2, 1, 2, 3],
             material_indices: vec![1, 1, 1, 2],
