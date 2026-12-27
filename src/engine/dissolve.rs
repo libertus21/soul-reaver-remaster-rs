@@ -35,8 +35,6 @@ impl Pulse {
     /// A frame counts 33 milliseconds, and has two ticks.
     const TICK: i32 = 33;
     const COLOUR: [u8; 3] = [0x10, 0x80, 0xFF];
-    /// Half as wide as the ring.
-    const HALF: f32 = 1.0;
 
     pub fn new(milliseconds: i32, turn: i32) -> Self {
         Self { whole: 2 * milliseconds, left: 2 * milliseconds, turn }
@@ -58,17 +56,50 @@ impl Pulse {
 
     /// The same `mesh`, with the ring on it.
     pub fn shows(&self, mesh: &MeshData) -> MeshData {
-        let plane = self.plane();
+        self.plane().ringed(mesh, Self::COLOUR)
+    }
+}
+
+/// The bars that a body goes through, in its level: a point of them, and the way that
+/// they face, 4096 long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sieve {
+    pub normal: [i32; 3],
+    pub at: [i32; 3],
+}
+
+impl Sieve {
+    /// Of the ring where they cut the body, and of its sparks.
+    pub const COLOUR: [u8; 3] = [0x40, 0xFF, 0x20];
+
+    /// The same plane for a body that stands at `place`.
+    pub fn cut(&self, place: [i32; 3]) -> Cut {
+        let normal = self.normal.map(|side| side as f32 / 4096.0);
+        Cut { normal, at: (0..3).map(|axis| normal[axis] * (self.at[axis] - place[axis]) as f32).sum() }
+    }
+
+    /// The body with the ring on it.
+    pub fn shows(&self, mesh: &MeshData, place: [i32; 3]) -> MeshData {
+        self.cut(place).ringed(mesh, Self::COLOUR)
+    }
+}
+
+impl Cut {
+    /// Half as wide as a ring.
+    const HALF: f32 = 1.0;
+
+    /// The same `mesh`, with a ring where the plane cuts it.
+    fn ringed(&self, mesh: &MeshData, colour: [u8; 3]) -> MeshData {
         let mut rest = MeshData { lit: mesh.lit, marks: mesh.marks.clone(), ..MeshData::default() };
         let mut ring = MeshData::default();
         for face in mesh.indices.chunks_exact(3) {
-            let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, &plane)).collect();
+            let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, self)).collect();
             let material = mesh.material_indices.get(face[0] as usize).copied().unwrap_or(1);
             add(&mut rest, &half(&corners, Self::HALF, true), material);
             add(&mut rest, &half(&corners, -Self::HALF, false), material);
             add(&mut ring, &half(&half(&corners, Self::HALF, false), -Self::HALF, true), material);
         }
-        rest.with_plain(ring, Self::COLOUR)
+        rest.with_plain(ring, colour)
     }
 }
 

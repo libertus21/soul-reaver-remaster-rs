@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::engine::dissolve::spark;
+use crate::engine::dissolve::{Sieve, spark};
 use crate::engine::blood::{self, Bleeding, Blood, Flow, Wound, GUSH_DROPS};
 use crate::engine::fading;
 use crate::engine::frame::FrameState;
@@ -724,14 +724,21 @@ impl Flames {
         let Some(look) = self.common.iter().flatten().find_map(|common| look(common, 0, 1)) else { return };
         let mut sparks = Vec::new();
         for pose in poses {
-            let Some(body) = unit.shine(pose.actor).dissolving else { continue };
+            let shine = unit.shine(pose.actor);
+            if shine.dissolving.is_none() && shine.sieve.is_none() {
+                continue;
+            }
             let Some(object) = unit.live().get(pose.actor).ok().filter(|object| object.visible) else { continue };
-            let Some((cut, (positions, indices))) = assets.cut(object, Some(pose), body).zip(assets.body(object, pose)) else { continue };
             let place = pose.position.unwrap_or(object.position);
+            let (cut, colour) = match shine.dissolving {
+                Some(body) => (assets.cut(object, Some(pose), body), spark::COLOUR),
+                None => (shine.sieve.map(|sieve| sieve.cut(place)), Sieve::COLOUR),
+            };
+            let Some((cut, (positions, indices))) = cut.zip(assets.body(object, pose)) else { continue };
             for point in cut.crossings(&positions, &indices) {
                 let Some((off, speed)) = spark::thrown(self.roll() << 15 | self.roll()) else { continue };
                 let at = [0, 1, 2].map(|axis| place[axis] + point[axis].round() as i32 + off[axis]);
-                sparks.push(Particle { gain: spark::FALLS, ..mote(look, at, speed, spark::SIZE, spark::LIVES, spark::COLOUR) });
+                sparks.push(Particle { gain: spark::FALLS, ..mote(look, at, speed, spark::SIZE, spark::LIVES, colour) });
             }
         }
         if let Some(burning) = self.units.get_mut(name) {

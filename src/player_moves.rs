@@ -71,6 +71,10 @@ const TURN_BLEND: u8 = 2;
 const CROUCH_WALK: usize = 74;
 const CROUCH_WALK_BLEND: u8 = 3;
 
+/// Pushing against a wall, stepping back from it, and going through bars, with
+/// their blend-in (`docs/notes/bars.md`).
+const SHOVES: [(usize, u8); 3] = [(81, 10), (82, 3), (108, 5)];
+
 /// What he does when he has stood idle for long.
 pub const FIDGET_CLIP: usize = 24;
 pub const FIDGET_BLEND: i64 = 3;
@@ -199,6 +203,8 @@ pub struct PlayerMoves {
     pub climbs: Option<Climbs>,
     /// The clips at a ledge: taking hold, hanging, pulling up.
     pub ledges: Option<[Gait; 3]>,
+    /// Pushing against a wall, stepping back, and going through bars.
+    pub shoves: Option<[Gait; 3]>,
     /// The swim clips and tuning.
     pub swims: Option<Swims>,
     /// The clips of the soul suck state.
@@ -718,6 +724,8 @@ impl PlayerMoves {
             ])
         })();
         let pelvis = rest_height(model, 1);
+        let shove = |index: usize| Gait::of([SHOVES[index].0; 3], SHOVES[index].1, animation);
+        let shoves = shove(0).zip(shove(1)).zip(shove(2)).map(|((push, back), through)| [push, back, through]);
         let swims = swims(data, block, animation);
         let devours = devours(model, animation);
         let grips = grips(data, block, model, animation);
@@ -731,7 +739,7 @@ impl PlayerMoves {
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, swims, devours, grips, lifts, drops, stab, torch, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

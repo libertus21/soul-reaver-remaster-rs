@@ -194,9 +194,10 @@ again every frame. The second only grows (`engine::frame::near`):
 | 11 | use a warp gate: nearer than 256 to its `warpg` mark |
 | 13 | shift at a portal, from the spectral realm |
 | 10 | throw his [force bolt](force.md); he has thrown it |
-| 14, 16 | slow a glide, go through a gate: not answered yet |
+| 16 | go [through bars](bars.md); he has gone through |
+| 14 | slow a glide: not answered yet |
 
-All CONFIRMED. The last two wait for those moves.
+All CONFIRMED. The last one waits for that move.
 
 Two levels at the start depend on this. In `under3` Raziel steps on the platform of
 the warp gate; its scene opens the invisible wall in front of the way out. In

@@ -135,6 +135,7 @@ struct Slide {
 const WAITS: u32 = 8;
 
 pub mod gate;
+pub mod bars;
 mod death;
 mod fades;
 mod brood;
@@ -859,6 +860,9 @@ pub struct FrameState {
     blocks: BTreeMap<LiveId, Block>,
     player_hold: Option<Hold>,
     player_slide: Option<Slide>,
+    /// He pushes against a wall, or goes through bars (`frame/bars.rs`).
+    player_shove: Option<bars::Shove>,
+    player_against: bars::Against,
     /// The blocks here that belong to other units, and what lies behind the
     /// doorways around the one that he holds, as it stood there.
     strays: BTreeMap<LiveId, strays::Home>,
@@ -1099,6 +1103,8 @@ impl FrameState {
             blocks: BTreeMap::new(),
             player_hold: None,
             player_slide: None,
+            player_shove: None,
+            player_against: bars::Against::default(),
             strays: BTreeMap::new(),
             sides: None,
             stride: Stride::Still,
@@ -1409,6 +1415,7 @@ impl FrameState {
         (self.player_lift, self.player_stab) = (None, None);
         (self.player_toss, self.player_force, self.player_look) = (None, None, None);
         (self.ring, self.player_rite, self.wave) = (None, None, None);
+        (self.player_shove, self.player_slide) = (None, None);
         self.player_moving = false;
         self.player_yaw = None;
         self.player_yaw_binary = None;
@@ -1510,6 +1517,7 @@ impl FrameState {
             if let Some(look) = &mut self.player_look {
                 look.shift(shift);
             }
+            self.shift_shove(shift);
             if let (Some(_), Some(before)) = (self.player_hold, self.player_before) {
                 // With a block he stands on the floor: that of the unit he
                 // left may end right at the doorway.
@@ -1993,7 +2001,7 @@ impl FrameState {
             // The dying state: clip 214 with 3 interpolation frames, once.
             return Some(PlayerClip::once(214, 3));
         }
-        if let Some(clip) = self.egg_clip().or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()) {
+        if let Some(clip) = self.egg_clip().or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()).or_else(|| self.shove_clip()) {
             return Some(clip);
         }
         if let (Some(ledges), Some(hang)) = (self.player_moves.ledges.as_ref(), self.player_ledge.as_ref()) {
@@ -2258,7 +2266,7 @@ impl FrameState {
     /// How an object is lit, as the scripts have it.
     pub fn shine(&self, id: LiveId) -> Shine {
         if Some(id) == self.player {
-            return self.player_shine;
+            return Shine { sieve: self.sieve(), ..self.player_shine };
         }
         let monster = self.monsters.get(&id);
         let charred = monster.is_some_and(MonsterBrain::charred);
@@ -2722,6 +2730,7 @@ impl FrameState {
             || self.player_use.is_some()
             || self.player_lift.is_some()
             || self.player_hold.is_some()
+            || self.player_shove.is_some()
             || self.gate.is_some();
         let Some(down) = self.downhill().filter(|_| !busy) else { return false };
         if last.is_none() && self.stands_after(down) {
@@ -5676,7 +5685,7 @@ impl FrameState {
         if !slides {
             self.tick_look();
         }
-        if !slides && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip()) {
+        if !slides && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
             self.player_moving = false;
             return;
         }
@@ -8385,6 +8394,61 @@ pub(crate) mod tests {
         frame.solids.remove(&id);
         frame.grab_ledge(&[]);
         assert!(frame.player_ledge.is_none());
+    }
+
+    /// Raziel before a wall across `y = -300`, of bars or not, and walks at it for
+    /// `ticks`: his clips, whether bars had him, and where he ends.
+    fn against_a_wall(abilities: u32, spectral: bool, bars: bool, ticks: u64) -> (Vec<usize>, bool, [i32; 3]) {
+        use crate::player_moves::Gait;
+        let gait = |clip: usize, travel: i32| Gait {
+            clips: [clip; 3],
+            blend: 3,
+            looping: false,
+            motion: crate::monster_moves::MonsterClip {
+                speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100,
+                root: (0..=10).map(|key| [0, -travel * key / 10, 0]).collect(),
+            },
+        };
+        let mut world = world_with_floor(0, 0);
+        let vertices = [
+            [-1000, -300, 0], [1000, -300, 0], [1000, -300, 1000], [-1000, -300, 1000],
+            [-3000, -3000, 0], [3000, -3000, 0], [3000, 3000, 0], [-3000, 3000, 0],
+        ];
+        let wall = [[0u32, 1, 2], [0, 2, 3]];
+        let all: Vec<_> = wall.iter().chain(&[[4u32, 5, 6], [4, 6, 7]]).copied().collect();
+        world.collision = CollisionMesh::from_room_triangles(&vertices, &all);
+        world.gratings = bars.then(|| CollisionMesh::from_room_triangles(&vertices, &wall));
+        let mut frame = FrameState::new(world);
+        frame.player_abilities = abilities;
+        if spectral {
+            frame.realm = crate::engine::realm::Realm::settled_spectral();
+        }
+        frame.set_player_moves(super::PlayerMoves { shoves: Some([gait(81, 0), gait(82, 0), gait(108, 600)]), pelvis: 400, ..Default::default() });
+        assert!(frame.place_player([0, -100, 0]));
+        frame.player_facing = Some(3072);
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Back));
+        let (mut clips, mut caught) = (Vec::new(), false);
+        for index in 1..ticks {
+            tick(&mut frame, index);
+            clips.extend(frame.player_clip().map(|clip| clip.clip).filter(|clip| [81, 82, 108].contains(clip)));
+            caught |= frame.sieve().is_some_and(|sieve| sieve.normal == [0, 4096, 0] && sieve.at[1] == -300);
+        }
+        clips.dedup();
+        (clips, caught, frame.player_position().expect("a player"))
+    }
+
+    #[test]
+    fn he_goes_through_bars_in_the_spectral_realm_with_the_ability() {
+        let (clips, caught, at) = against_a_wall(1, true, true, 100);
+        assert_eq!((clips, caught), (vec![81, 108], true));
+        assert!(at[1] < -300 && at[2] == 0, "{at:?}");
+        // Anywhere else he only pushes, and steps back.
+        for (abilities, spectral, bars) in [(0, true, true), (1, false, true), (1, true, false)] {
+            let (clips, caught, at) = against_a_wall(abilities, spectral, bars, 90);
+            assert_eq!((clips, caught), (vec![81, 82], false));
+            assert!(at[1] > -300, "{at:?}");
+        }
     }
 
     #[test]

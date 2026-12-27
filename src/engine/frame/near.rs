@@ -22,6 +22,7 @@ pub const AIM: u32 = 1 << 9;
 pub const FORCE: u32 = 1 << 10;
 pub const GATE: u32 = 1 << 11;
 pub const PORTAL: u32 = 1 << 13;
+pub const BARS: u32 = 1 << 16;
 /// He has heard that a warp gate is closed.
 pub const REFUSED: u32 = 1 << 17;
 
@@ -46,6 +47,7 @@ impl FrameState {
             && self.player_devour.is_none()
             && self.player_grip.is_none()
             && self.player_stab.is_none()
+            && self.player_shove.is_none()
     }
 
     /// Where the thing is that he could use now, for the mark over it
@@ -94,6 +96,7 @@ impl FrameState {
         mark(AIM, self.player_toss.is_some() && self.player_force.is_none());
         mark(FORCE, self.has_force() || self.has_shot());
         mark(GATE, self.warp_mark(at).is_some());
+        mark(BARS, stands && self.at_bars());
         mark(PORTAL, !material && self.player_at_planar_portal(player));
         near
     }

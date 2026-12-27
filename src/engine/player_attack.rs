@@ -227,6 +227,7 @@ pub(crate) mod tests {
             gaits: None,
             climbs: None,
             ledges: None,
+            shoves: None,
             swims: None,
             devours: None,
             grips: None,

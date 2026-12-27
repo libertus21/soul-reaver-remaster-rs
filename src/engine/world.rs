@@ -67,6 +67,8 @@ pub struct World {
     /// In the lair of Melchiah: the bars he can pass, alone, and what stops
     /// monsters without them.
     pub bars: Option<[CollisionMesh; 2]>,
+    /// The bars that stop Raziel, which he can learn to go through.
+    pub gratings: Option<CollisionMesh>,
     /// The faces Raziel can climb, alone (`docs/notes/wall-climbing.md`).
     pub climbable: CollisionMesh,
     pub room: RoomTriangles,
@@ -122,6 +124,13 @@ impl World {
         if self.bars.is_some() {
             self.raise_bars(vertices);
         }
+        self.gratings = self.room.bars.contains(&true).then(|| {
+            let bars = |face: usize| self.room.bars.get(face).copied().unwrap_or(false);
+            let faces = self.room.faces_for(Who::Raziel).zip(self.room.flags_that_stop(Who::Raziel)).filter(|((face, _), _)| bars(*face));
+            let (faces, flags): (Vec<_>, Vec<_>) = faces.unzip();
+            let (vertices, faces) = self.room.moved(vertices, faces);
+            CollisionMesh::of_room(&vertices, &faces, &flags)
+        });
         let (vertices, faces) = self.room.moved(vertices, self.room.faces_in_the_way().collect());
         self.ways = Arc::new(Ways::new(&vertices, &faces).with_marks_of(&self.ways));
     }
@@ -208,6 +217,7 @@ impl World {
             camera_walls: None,
             marks: Vec::new(),
             bars: None,
+            gratings: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
@@ -284,6 +294,7 @@ impl World {
             camera_walls: None,
             marks: Vec::new(),
             bars: None,
+            gratings: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
