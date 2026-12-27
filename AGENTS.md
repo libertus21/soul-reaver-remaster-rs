@@ -20,7 +20,8 @@ mark it UNKNOWN in `docs/notes/`.
    files, decompiled code, Ghidra DBs, retail offsets/addresses.
 4. Ghidra is DEFERRED until community formats/tools are exhausted.
 5. Conventional Commits, no AI attribution trailers.
-6. Keep `README.md` "What works / What's missing" current per slice.
+6. Keep `docs/state.md` current per slice, then run
+   `python -B tools/py/progress.py --write` for the percentages of `README.md`.
 7. Delivery: force-chained slices, ≤400 changed lines each.
 8. Test command: `cargo test`. Slices that touch rendering also need a
    manual playtest note (what file, what was seen) in the commit/PR body.
