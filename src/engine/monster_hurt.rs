@@ -74,6 +74,8 @@ const ON_LEVEL_SPIKE: usize = 0x20;
 const ON_STEEP_SPIKE: usize = 0x1F;
 /// Stone, by the glyph of that name.
 pub const PETRIFIED: i32 = 30;
+/// It steps aside from a finishing blow that came too soon.
+pub const DODGING: i32 = 22;
 /// How long: 7000 ms, and it turns back in the last 1000.
 const STONE_TICKS: u64 = 420;
 const STONE_FADES: u64 = 60;
@@ -240,6 +242,20 @@ impl MonsterBrain {
         let busy = self.defeated() || self.falls() || matches!(self.state(), GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING);
         let weak = self.setup.model_flags & VAMPIRE != 0 && self.clock() < self.hurt.weak_until;
         !self.setup.boss && !busy && self.hurt.cause.is_none() && (self.mortal() || weak)
+    }
+
+    /// He can try to finish it, whether that works or not.
+    pub fn invites_a_try(&self) -> bool {
+        !self.setup.boss && self.setup.model_flags & (VAMPIRE | HUMAN) != 0 && !self.defeated() && !self.petrified() && self.hurt.cause.is_none()
+    }
+
+    /// He tried it too soon: it looks at him and steps aside, unless it is busy with
+    /// something else.
+    pub fn dodge(&mut self, toward: i64) {
+        if matches!(self.state(), 1 | 2 | 5 | 13) {
+            self.face(toward);
+            self.switch(DODGING);
+        }
     }
 
     /// `0x1000023`: he begins to finish it, and it stands stunned.

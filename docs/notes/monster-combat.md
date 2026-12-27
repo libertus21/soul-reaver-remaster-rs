@@ -127,6 +127,9 @@ It runs (action 3), or walks (action 2) when one more pass of the walk clip
 reaches the goal. It turns at that gait's rate, or twice as fast when
 `(speed << 12) / rate > distance * 3`.
 
+**State 22** plays action 9 once, a step to the right, and goes to 13: a finishing blow came too
+soon ([Soul Reaver](soul-reaver.md) §5).
+
 **State 25** plays action `0x1D` once and ends with it. With allies around it
 plays `0x2A` and calls them.
 

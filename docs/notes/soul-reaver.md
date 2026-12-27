@@ -132,6 +132,15 @@ in reach plays clip 212. Record `+0xC0` of his table of sections: 212, 212, 0, b
   All vampires and humans have these numbers. The pieces are those of the
   [broken things](weapons.md): one for each bone.
 
+**Too soon.** The button takes the nearest monster in reach, whatever it does, unless it is dead or
+burns. A vampire that is well is tried all the same, and he does not aim the bolt then:
+
+- He goes to it and plays the whole of clip 212, with its light. At 3500 nothing happens.
+- The vampire turns to him at once and goes to its state 22: action 9 once, a step to the right,
+  then state 13. Only one in state 1, 2, 5 or 13 does so; another goes on with what it does.
+
+A weapon in his hand does the same with that button ([weapons](weapons.md) §6 and §8).
+
 The clip also throws light along the blade: streaks, sparks, three bolts and a cloud
 ([particles](particles.md) §19). They are blue, and red with the one of fire.
 
@@ -178,7 +187,6 @@ frames where the bolt stopped, with a ring across its way.
 
 ## Limits
 
-- A try at a vampire that is not weak does nothing. The original plays a failed blow.
 - Monster state 30, in which it can also be finished, is not modelled.
 - Bosses are never finished (INFERRED), and a monster it sets on fire burns for 10 s
   (INFERRED).

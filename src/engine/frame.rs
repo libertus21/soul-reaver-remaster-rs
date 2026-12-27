@@ -3527,12 +3527,17 @@ impl FrameState {
     /// The vampire that the weapon in his hand could finish, how far it is,
     /// where, and which way.
     fn monster_to_stab(&self, feet: [i32; 3], means: Means) -> Option<(i64, LiveId, [i32; 3], i64)> {
+        self.monster_ahead(feet, |brain| if means == Means::Reaver { brain.open_to_the_reaver() } else { brain.open_to_a_stab() })
+    }
+
+    /// The nearest one in his reach that `fits`: how far, where, and the way to it.
+    fn monster_ahead(&self, feet: [i32; 3], fits: impl Fn(&crate::engine::monster::MonsterBrain) -> bool) -> Option<(i64, LiveId, [i32; 3], i64)> {
         use crate::engine::weapons::{STAB_ABOVE, STAB_BELOW, STAB_REACH};
         let facing = self.player_facing.unwrap_or(1024);
         self
             .monsters
             .iter()
-            .filter(|(_, brain)| if means == Means::Reaver { brain.open_to_the_reaver() } else { brain.open_to_a_stab() })
+            .filter(|(_, brain)| fits(brain))
             .filter(|(id, brain)| self.awake(brain) && !self.cast.away(**id))
             .filter_map(|(&id, _)| {
                 let at = self.live.get(id).ok()?.position;
@@ -3643,13 +3648,15 @@ impl FrameState {
         let moves = Arc::clone(&self.player_moves);
         let (Some(feet), Some(player)) = (self.player_position(), self.player) else { return false };
         // The one under way, or the one that what he holds would do.
-        let Some(means) = self.player_stab.as_ref().map(|stab| stab.means).or_else(|| self.means()) else { return false };
-        let Some(gait) = moves.finishes(means) else { return false };
+        let spent = self.held_weapon().is_some_and(crate::engine::weapons::Weapon::spent_torch);
+        let held = || self.means().or(spent.then_some(Means::Torch));
+        let Some(means) = self.player_stab.as_ref().map(|stab| stab.means).or_else(held) else { return false };
         if self.player_health.dying() {
             self.player_stab = None;
             return false;
         }
         if let Some(mut stab) = self.player_stab.take() {
+            let Some(gait) = (if stab.fails { moves.misses(means) } else { moves.finishes(means) }) else { return false };
             let tick = stab.tick(gait);
             if let Ok(object) = self.live.get_mut(player) {
                 object.position = tick.at;
@@ -3699,14 +3706,16 @@ impl FrameState {
         if !ready || !pressed {
             return false;
         }
-        let Some((_, id, at, toward)) = self.monster_to_stab(feet, means) else { return false };
+        if self.current_input.is_pressed(InputButton::Throw) && self.try_too_soon(feet, means, spent) {
+            return true;
+        }
+        let Some((_, id, at, toward)) = self.monster_to_stab(feet, means).filter(|_| !spent) else { return false };
+        let Some(gait) = moves.finishes(means) else { return false };
         let facing = toward & 0xfff;
         if means == Means::Reaver && let Some(brain) = self.monsters.get_mut(&id) {
             brain.quail();
         }
-        let end = step_ahead(at, facing + 0x800, means.apart());
-        let body = self.player_body;
-        let end = monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], at, body);
+        let end = self.beside(feet, at, facing, means);
         self.player_facing = Some(facing);
         self.player_crouching = false;
         self.climb_plays += 1;
@@ -3714,9 +3723,43 @@ impl FrameState {
         true
     }
 
+    /// Where he ends up to finish a monster that is `at`, looking at it.
+    fn beside(&self, feet: [i32; 3], at: [i32; 3], facing: i64, means: Means) -> [i32; 3] {
+        let end = step_ahead(at, facing + 0x800, means.apart());
+        monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], at, self.player_body)
+    }
+
+    /// The throw button at a monster that is well, or with a torch that is out: he
+    /// tries, and it steps aside (`docs/notes/soul-reaver.md` §5). Returns whether
+    /// he does it. Without the Soul Reaver a human is not worth a try.
+    fn try_too_soon(&mut self, feet: [i32; 3], means: Means, spent: bool) -> bool {
+        let reaves = means == Means::Reaver;
+        let nearest = self.monster_ahead(feet, |brain| brain.invites_a_try() && (reaves || !brain.is_human()));
+        let Some((_, id, at, toward)) = nearest else { return false };
+        let ready = |brain: &crate::engine::monster::MonsterBrain| if reaves { brain.open_to_the_reaver() } else { brain.open_to_a_stab() };
+        if !spent && self.monsters.get(&id).is_some_and(ready) {
+            return false;
+        }
+        let moves = Arc::clone(&self.player_moves);
+        let Some(gait) = moves.misses(means) else { return false };
+        if let Some(brain) = self.monsters.get_mut(&id) {
+            brain.dodge(perception::facing_toward(at, feet));
+        }
+        // Only with the Soul Reaver he goes to it.
+        let mut end = feet;
+        if reaves {
+            end = self.beside(feet, at, toward & 0xfff, means);
+            self.player_facing = Some(toward & 0xfff);
+        }
+        self.player_crouching = false;
+        self.climb_plays += 1;
+        self.player_stab = Some(crate::engine::weapons::Stab::start(gait, id, [feet, end], means, self.climb_plays).failing());
+        true
+    }
+
     fn stab_clip(&self) -> Option<PlayerClip> {
         let stab = self.player_stab.as_ref()?;
-        let gait = self.player_moves.finishes(stab.means)?;
+        let gait = if stab.fails { self.player_moves.misses(stab.means) } else { self.player_moves.finishes(stab.means) }?;
         let clip = PlayerClip::once(gait.clips[0], gait.blend);
         Some(PlayerClip { serial: stab.play.serial(), sections: Some(gait.clips), leave_frames: gait.blend, ..clip })
     }
@@ -5182,7 +5225,7 @@ impl FrameState {
 
     /// The monster that he is finishing with it.
     pub fn torn(&self) -> Option<LiveId> {
-        self.player_stab.as_ref().filter(|stab| stab.means == Means::Reaver).map(|stab| stab.monster)
+        self.player_stab.as_ref().filter(|stab| stab.means == Means::Reaver && !stab.fails).map(|stab| stab.monster)
     }
 
     /// A blow in the material realm takes it away until he is whole again
@@ -9532,9 +9575,27 @@ pub(crate) mod tests {
     fn the_soul_reaver_tears_a_weak_vampire_and_its_body_breaks() {
         use crate::engine::monster_hurt::STUNNED;
         let (mut frame, vampire) = with_the_reaver(reaver::MATERIAL, crate::engine::monster_hurt::tests::wounded(0x42));
+        frame.monsters.get_mut(&vampire).expect("alive").switch(13);
         tap(&mut frame, InputButton::Throw);
         tick(&mut frame, 5);
-        assert!(frame.player_stab.is_none(), "not one that is well");
+        assert!(frame.player_stab.as_ref().is_some_and(|stab| stab.fails) && frame.torn().is_none(), "one that is well steps aside");
+        assert_eq!((clip_of(&frame), frame.monsters[&vampire].state()), (Some(212), crate::engine::monster_hurt::DODGING));
+        let health = frame.monsters[&vampire].health();
+        let mut states = vec![crate::engine::monster_hurt::DODGING];
+        for index in 6..240 {
+            tick(&mut frame, index);
+            states.push(frame.monsters[&vampire].state());
+            if frame.player_stab.is_none() {
+                break;
+            }
+        }
+        assert!(frame.player_stab.is_none() && frame.wrecks().is_empty(), "nothing came of it");
+        assert_eq!(frame.monsters[&vampire].health(), health);
+        states.dedup();
+        assert!(states.len() > 1 && !states.contains(&STUNNED), "{states:?}");
+        (frame.player_swing, frame.player_facing) = (None, Some(1024));
+        let player = frame.player.expect("he is there");
+        frame.live.get_mut(player).expect("live").position = [0; 3];
         frame.monsters.get_mut(&vampire).expect("alive").switch(STUNNED);
         frame.live.get_mut(vampire).expect("live").position = [0, 500, 0];
         tap(&mut frame, InputButton::Action);
@@ -9555,6 +9616,27 @@ pub(crate) mod tests {
         tick(&mut frame, index);
         assert!(!frame.monsters.contains_key(&vampire) && frame.live.get(vampire).is_err());
         assert_eq!(frame.souls.len(), 1);
+    }
+
+    #[test]
+    fn a_torch_that_is_out_fails_even_with_a_stunned_vampire() {
+        use crate::engine::monster_hurt::STUNNED;
+        let (mut frame, torch, vampire) = with_torch(false, 500);
+        frame.player_held = Some(torch);
+        let mut moves = crate::engine::player_attack::tests::moves();
+        let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 20] };
+        moves.missed[1] = Some(crate::player_moves::Gait { clips: [138; 3], blend: 3, looping: false, motion });
+        frame.set_player_moves(moves);
+        let mut brain = crate::engine::monster_hurt::tests::wounded(0x42);
+        brain.switch(STUNNED);
+        frame.monsters.insert(vampire, brain);
+        let feet = frame.player_position();
+        tap(&mut frame, InputButton::Throw);
+        tick(&mut frame, 1);
+        assert_eq!((clip_of(&frame), frame.player_toss.is_some()), (Some(138), false));
+        (2..30).for_each(|index| tick(&mut frame, index));
+        assert_eq!((frame.player_position(), frame.monsters[&vampire].state()), (feet, STUNNED), "neither of them moves");
+        assert!(frame.monsters[&vampire].bleeding().is_empty() && frame.player_stab.as_ref().is_some_and(|stab| stab.fails));
     }
 
     #[test]
