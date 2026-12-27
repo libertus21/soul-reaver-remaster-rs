@@ -240,6 +240,7 @@ pub(crate) mod tests {
             shot: None,
             torch: None,
             missed: [None, None],
+            flinches: [None, None],
             reave: None,
             blade: None,
             hand: [0; 3],

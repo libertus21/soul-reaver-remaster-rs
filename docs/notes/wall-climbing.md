@@ -73,8 +73,8 @@ the hold as well.
 
 **Letting go.** The jump button lets go of the wall: clip 35, no blend,
 once, and the fall state. The original also turns his velocity back
-(`× -2`), which pushes him off the wall. A hit does the same; that is not
-reproduced here.
+(`× -2`), which pushes him off the wall. Here he only lets
+go, also when he is hit (`player-health.md` §3c).
 
 ## 5. In the engine
 

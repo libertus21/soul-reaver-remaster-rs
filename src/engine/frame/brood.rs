@@ -319,7 +319,7 @@ impl FrameState {
                 let time = ((clock - since) * 50) as i64;
                 let hits = !hit && self.prey().is_some_and(|prey| sting.hits(at, yaw, time, &prey));
                 if hits {
-                    self.hit_player(sting.damage);
+                    self.strike_player(sting.damage, at);
                 }
                 if time > sting.lasts() {
                     self.despawn_queue.push(id);

@@ -139,6 +139,7 @@ pub mod bars;
 pub mod arms;
 mod death;
 mod fades;
+pub mod flinch;
 mod brood;
 mod lair;
 mod near;
@@ -907,6 +908,9 @@ pub struct FrameState {
     player_lift: Option<crate::engine::weapons::Lift>,
     /// He is running a vampire through, and the staffs in bodies.
     player_stab: Option<crate::engine::weapons::Stab>,
+    /// He reels from a blow, and one that he feels when his hands are free.
+    player_flinch: Option<flinch::Flinch>,
+    blow_waits: Option<(i64, [i32; 3])>,
     skewers: BTreeMap<LiveId, LiveId>,
     /// The weapons in the hands of monsters.
     arms: BTreeMap<LiveId, arms::Arm>,
@@ -1012,7 +1016,7 @@ pub struct FrameState {
     gate_awake: bool,
     /// Somebody has seen this unit through a gate.
     gate_seen: bool,
-    guest_damage: i64,
+    guest_blow: Option<(i64, [i32; 3])>,
     guest_holds: u64,
     guest_drains: i64,
     /// What Zephon makes in his fight.
@@ -1149,6 +1153,8 @@ impl FrameState {
             shining: None,
             player_lift: None,
             player_stab: None,
+            player_flinch: None,
+            blow_waits: None,
             skewers: BTreeMap::new(),
             arms: BTreeMap::new(),
             spare_knife: None,
@@ -1212,7 +1218,7 @@ impl FrameState {
             gate: None,
             gate_awake: false,
             gate_seen: false,
-            guest_damage: 0,
+            guest_blow: None,
             guest_holds: 0,
             guest_drains: 0,
             brood: brood::Brood::default(),
@@ -1449,6 +1455,7 @@ impl FrameState {
         self.player_devour = None;
         self.player_grip = None;
         (self.player_lift, self.player_stab) = (None, None);
+        (self.player_flinch, self.blow_waits) = (None, None);
         (self.player_toss, self.player_force, self.player_look) = (None, None, None);
         (self.ring, self.player_rite, self.wave) = (None, None, None);
         (self.player_shove, self.player_slide) = (None, None);
@@ -1557,6 +1564,10 @@ impl FrameState {
             if let Some(look) = &mut self.player_look {
                 look.shift(shift);
             }
+            let blow = self.blow_waits.as_mut().map(|(_, from)| from);
+            for from in self.player_flinch.as_mut().map(|flinch| &mut flinch.from).into_iter().chain(blow) {
+                *from = std::array::from_fn(|axis| from[axis] + shift[axis]);
+            }
             self.shift_shove(shift);
             if let (Some(_), Some(before)) = (self.player_hold, self.player_before) {
                 // With a block he stands on the floor: that of the unit he
@@ -1638,9 +1649,8 @@ impl FrameState {
         }
         main.hold_him(std::mem::take(&mut self.guest_holds));
         main.drain_him(std::mem::take(&mut self.guest_drains));
-        let damage = std::mem::take(&mut self.guest_damage);
-        if damage > 0 {
-            main.hit_player(damage);
+        if let Some((damage, from)) = self.guest_blow.take() {
+            main.strike_player(damage, std::array::from_fn(|axis| from[axis] - shift[axis]));
         }
         let hands: Vec<_> = main.open_hands().into_iter().map(|(at, radius)| (moved(at), radius)).collect();
         self.strike_things(&hands);
@@ -2056,6 +2066,9 @@ impl FrameState {
             };
             let clip = if gait.looping { PlayerClip::looped(gait.clips[0], gait.blend) } else { PlayerClip::once(gait.clips[0], gait.blend) };
             return Some(PlayerClip { serial: hang.play().serial(), sections: Some(gait.clips), ..clip });
+        }
+        if let Some(clip) = self.flinch_clip() {
+            return Some(clip);
         }
         if let Some(slide) = &self.player_slide {
             return Some(PlayerClip::looped(SLIDE_CLIPS[usize::from(slide.back)], SLIDE_BLEND));
@@ -2776,6 +2789,7 @@ impl FrameState {
     fn tick_slide(&mut self, last: Option<Slide>) -> bool {
         let busy = self.puppet.is_some()
             || self.player_look.is_some()
+            || self.player_flinch.is_some()
             || self.player_rite.is_some()
             || self.player_stab.is_some()
             || self.player_toss.is_some()
@@ -3102,7 +3116,7 @@ impl FrameState {
         let mut eaten = 0;
         let mut births = Vec::new();
         let mut wounds = Vec::new();
-        let mut drops = Vec::new();
+        let mut blow = None;
         let mut broken = Vec::new();
         let (mut shots, mut draws, mut cries) = (Vec::new(), Vec::new(), Vec::new());
         for (id, brain) in &mut self.monsters {
@@ -3218,22 +3232,7 @@ impl FrameState {
             if let Some(damage) = act.damage.or(scorches.map(|(_, damage)| damage)) {
                 let bone = brain.striking_bone();
                 wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, flow: Flow::Drops(PLAYER_DROPS), blood: Blood::Blue, on: None, burns: false }));
-                if self.player_rite.is_some() {
-                    // Nothing hurts him while he uses a power of a glyph.
-                } else if self.player.is_some() {
-                    // A blow that lands makes him drop what he holds.
-                    if self.player_health.hit(damage) {
-                        if self.realm.player_plane() == crate::engine::realm::Plane::Material {
-                            self.reaver.iter_mut().for_each(|reaver| reaver.turn_into(reaver::MATERIAL));
-                        }
-                        self.shocks.push(Shock::HURT);
-                        if let Some(grip) = self.player_grip.take() {
-                            drops.push(grip.monster);
-                        }
-                    }
-                } else {
-                    self.guest_damage += damage;
-                }
+                blow = blow.or(Some((damage, object.position)));
             }
             if let Some(juice) = brain.soul() {
                 let mut soul = Soul::born(object.position, juice);
@@ -3298,9 +3297,8 @@ impl FrameState {
         for _ in 0..eaten {
             self.gulp(crate::engine::soul::PLACED_JUICE);
         }
-        let facing = self.player_facing.unwrap_or(1024);
-        for id in drops {
-            self.throw_monster(id, facing, [crate::engine::grip::DROP_POWER, crate::engine::grip::THROW_LIFT]);
+        if let Some((damage, from)) = blow {
+            self.blow_lands(damage, from);
         }
         self.plan_net(&prey);
         self.tick_brood();
@@ -4041,7 +4039,7 @@ impl FrameState {
             bolt.at = next;
             if let Some(damage) = bolt.foe {
                 if self.guest.or_else(|| self.prey()).is_some_and(|prey| crate::engine::zephon::strikes(next, bolt.radius(), &prey)) {
-                    self.shot_hits_him(damage);
+                    self.blow_lands(damage, start);
                     return false;
                 }
                 continue;
@@ -4056,14 +4054,12 @@ impl FrameState {
         true
     }
 
-    /// The bolt of a monster hits him, in this unit or in the next.
-    fn shot_hits_him(&mut self, damage: i64) {
-        if self.player_rite.is_some() {
-            // Nothing hurts him while he uses a power of a glyph.
-        } else if self.player.is_none() {
-            self.guest_damage += damage;
+    /// A monster or its bolt hits him, in this unit or in the next.
+    fn blow_lands(&mut self, damage: i64, from: [i32; 3]) {
+        if self.player.is_none() {
+            self.guest_blow.get_or_insert((damage, from));
         } else {
-            self.hit_player(damage);
+            self.strike_player(damage, from);
         }
     }
 
@@ -5882,16 +5878,18 @@ impl FrameState {
             return;
         }
         let slides = self.tick_slide(slide);
-        if !slides {
+        self.tick_blow_that_waits();
+        let reels = self.player_flinch.is_some();
+        if !slides && !reels {
             self.tick_look();
         }
-        if !slides && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
+        if !slides && !reels && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
             self.player_moving = false;
             return;
         }
-        let used = if slides { None } else { self.tick_use(player) };
-        self.action_taken = !slides && used.is_none() && self.tick_lift();
-        let busy = slides || used.is_some();
+        let used = if slides || reels { None } else { self.tick_use(player) };
+        self.action_taken = !slides && !reels && used.is_none() && self.tick_lift();
+        let busy = slides || reels || used.is_some();
         let [right, forward] = if busy { [0; 2] } else { self.current_input.stick() };
         let axis_held = right != 0 || forward != 0;
         if axis_held {
@@ -5998,7 +5996,11 @@ impl FrameState {
             _ => {}
         }
         self.update_glide_request();
-        let swung = if busy { used } else { self.tick_swing(self.aim([right, forward])) };
+        let swung = if reels {
+            self.tick_flinch()
+        } else if busy {
+            used
+        } else { self.tick_swing(self.aim([right, forward])) };
         self.strike_blocks();
         let led = if self.player_jump.is_none() { self.led_step() } else { None };
         let planned = match self.player_jump {
@@ -6182,7 +6184,7 @@ impl FrameState {
     /// He jumps, falls or glides, and did not let go of a wall or ledge since he
     /// last stood.
     fn may_take_hold(&self) -> bool {
-        let airborne = !self.player_grounded && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
+        let airborne = !self.player_grounded && self.player_flinch.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
         airborne && !self.let_go_of_wall && self.player_climb.is_none() && self.player_ledge.is_none()
     }
 
