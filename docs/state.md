@@ -89,6 +89,7 @@ python -B tools/py/progress.py --write
 - [x] Chasing, circling, dodging and attacking ([notes](notes/monster-combat.md))
 - [x] A blow that lands only where the claw or the weapon touches ([notes](notes/monster-combat.md))
 - [x] Monsters that call their kind, and sluagh that are only brave in company ([notes](notes/monster-combat.md))
+- [x] Monsters of a kind that attack in turns, make room and do not walk through one another ([notes](notes/monster-combat.md))
 - [x] Vampires that a wraith has taken drink from Raziel ([notes](notes/monster-combat.md))
 - [x] Wraiths that enter the body of a dead vampire, and drowned ones that rise when the water goes ([notes](notes/weapons.md))
 - [x] Adult vampires with their own body, and each kind with its own size ([notes](notes/monster-params.md))

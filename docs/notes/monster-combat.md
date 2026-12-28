@@ -152,10 +152,12 @@ It always turns toward the enemy at the standing rate. In this order:
 | he is more than 150 farther than the attack's distance | step in |
 | he is more than 150 closer | step back |
 | he is more than 45° off its front, or out of sight | wait |
+| the nearest ally is in its attack (§8e) | wait |
 | the way to him is clear of walls | attack: state 6 |
 
 6. **Repositioning**, when no step is playing. One clip, once: action 6 ahead,
    7 back, 8 and 9 to the sides.
+   - With an ally closer than 700 (§8e): to the side that the ally is not on, before anything else.
    - Waiting and closer than the crowded distance: step back.
    - Waiting otherwise: circle him, but only while he looks at the monster. It
      goes to the side he is not looking at, then to the side free of walls, and
@@ -383,11 +385,21 @@ that calls. If it does not know of that enemy it takes it for one, whatever its 
 goes to state 25 with its triggered behaviour: so it calls too.
 
 **Company.** An ally closer than senses `+0x10` (9600) is known, and closer than combat `+0x0E`
-(700, 3000 for `sluagh`) it is near, until it is 300 farther than that. Only `sluagh` cares:
+(700, 3000 for `sluagh`) it is near, until it is 300 farther than that. Any monster steps aside for its nearest ally and waits while that one is in state 6 (§6), so
+those of a kind attack in turns. Only `sluagh` does more:
 - Alone, it does not chase an enemy that is beyond its reach: it runs away (state 19).
 - With an ally that is not near, state 1 goes to that ally first.
 - Running away, it comes back (state 1) when an ally is closer than the enemy.
 - Hurt, it stays while an ally is near (§8b).
+
+## 8f. Bodies that meet (CONFIRMED)
+
+When a body sphere (id 8) of a monster overlaps one of another monster, each is moved away
+from the other by the whole overlap: the two radii less the distance, along the line between
+the centres. One that has not moved in that frame stays where it is. The spheres are switched
+off while it is dead, impaled, held or thrown.
+
+Raziel has a collision function of his own, which was not read.
 
 ## 9. In the engine
 
@@ -414,7 +426,9 @@ goes to state 25 with its triggered behaviour: so it calls too.
 **Differences from the original:**
 - An 11th monster at once runs in a straight line. Those that swim or climb find
   only ways over floors (`path-planner.md` §6).
-- The bodies are kept 150 units apart, instead of by their collision spheres.
+- Raziel and a monster are kept 150 units apart, instead of by their collision spheres.
+- Of two bodies only the spheres that overlap most count. Bosses, their parts and those
+  that a scene leads are not moved. The original has its own functions for some bosses.
 - A blow only hurts Raziel, never another monster. His spheres are where the middle of
   his clip has them, without the blend.
 - Without the clips on disk, a blow lands when he is within the attack's distance
@@ -438,9 +452,8 @@ goes to state 25 with its triggered behaviour: so it calls too.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - The way back into an allowed unit is not modelled: it waits.
 - Only the monsters that run in this unit hear a call.
-- A `sluagh` knows of the others at every tick, not at its turn, and takes no account
+- A monster knows of its allies at every tick, not at its turn, and takes no account
   of those without health.
-- A monster with an ally closer than 700 does not step aside to make room for it.
 - The soul lists no clip for its actions, so its state 25 still does not end.
 
 **Measured**, 10 s standing at the start: Raziel is hit in 19 of the game's
