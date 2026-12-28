@@ -482,7 +482,7 @@ impl MonsterBrain {
     }
 
     /// The bone to which the life goes that he drinks now.
-    pub fn drinks_with(&self) -> Option<usize> {
+    pub(super) fn dumah_drinks_with(&self) -> Option<usize> {
         self.dumah.as_ref().filter(|boss| boss.binds == Binds::Drinks).map(|boss| boss.traits.looks_from)
     }
 

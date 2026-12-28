@@ -41,6 +41,7 @@ pub mod cast;
 #[allow(dead_code)]
 /// Live area event monitors and armed-signal trigger runtime.
 #[allow(dead_code)]
+pub mod drinking;
 pub mod dumah;
 pub mod planner;
 pub mod event_runtime;

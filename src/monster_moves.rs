@@ -112,6 +112,16 @@ impl Hand {
     }
 }
 
+/// How a vampire drinks from Raziel.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Drink {
+    /// 16 for each time as much as he loses by himself.
+    pub rate: i16,
+    /// It does so from this near, and for so long.
+    pub within: i16,
+    pub lasts_ms: i16,
+}
+
 /// The combat block of a variant (its third pointer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonsterCombat {
@@ -133,6 +143,8 @@ pub struct MonsterCombat {
     pub reach: i16,
     /// `+0x14`: closer than this it steps back when it has no attack.
     pub crowded: i16,
+    /// `+0x16`, `+0x18` and `+0x1A`: how it drinks from Raziel.
+    pub drink: Drink,
     /// `+0x20`: percent chance of a dodge per thing the enemy is doing.
     pub dodge: [i8; 12],
     /// `+0x2C`, count at `+0x1D`: the attacks it chooses from.
@@ -646,6 +658,7 @@ fn parse_combat(data: &[u8], at: usize) -> Option<MonsterCombat> {
         threat: [i16_at(data, at + 0x10)?, i16_at(data, at + 0x12)?],
         reach: i16_at(data, at + 0x0A)?,
         crowded: i16_at(data, at + 0x14)?,
+        drink: Drink { rate: i16_at(data, at + 0x16)?, within: i16_at(data, at + 0x18)?, lasts_ms: i16_at(data, at + 0x1A)? },
         dodge: signed(data, at + 0x20)?,
         attacks: attacks.iter().map(|&index| usize::from(index)).collect(),
         ranged: usize::try_from(*data.get(at + 0x1E)? as i8).ok(),
