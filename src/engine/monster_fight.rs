@@ -745,6 +745,18 @@ impl MonsterBrain {
         self.fight.weapon = weapon;
     }
 
+    /// Where the spheres are that a blow can hit: as its clip has them, or as it
+    /// stands, or at rest without the clips.
+    pub fn body(&self, position: [i32; 3]) -> Vec<([i32; 3], i32)> {
+        if let Some(own) = self.posed_body(position) {
+            return own;
+        }
+        let Some(moves) = self.setup.moves.as_ref() else { return Vec::new() };
+        let (anim, time) = self.fight.play.map_or((moves.stands, 0), |play| (Some(play.anim), play.time()));
+        let body = anim.and_then(|anim| moves.body_at(anim, time)).unwrap_or_else(|| moves.body.clone());
+        body.into_iter().map(|(centre, radius)| (perception::body_point(position, centre, self.facing()), radius)).collect()
+    }
+
     /// The bone its attack strikes with.
     pub fn striking_bone(&self) -> Option<usize> {
         let attack = self.setup.moves.as_ref()?.attacks.get(self.fight.attack?)?;
@@ -991,6 +1003,23 @@ pub(crate) mod tests {
         assert!(!hits(him(0, 0), 0x600, None), "a small one does not get there");
         assert!(!hits(him(0, 0), 0x1000, Some(Vec::new())), "its weapon is in the other hand");
         assert!(hits(him(250, 0), 0x1000, Some(vec![([150, 0, 0], 80)])), "a weapon gets farther");
+    }
+
+    #[test]
+    fn a_body_is_hit_where_its_clip_has_it() {
+        let mut brain = fighter(6);
+        let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+        moves.body = vec![([0, 0, 400], 90)];
+        moves.postures = vec![vec![vec![[0, 0, 300]], vec![[0, -200, 100]]]; 2];
+        let step = moves.clip(0).expect("a clip").key_time;
+        assert_eq!(moves.body_at(0, 0), Some(vec![([0, 0, 300], 90)]));
+        assert_eq!(moves.body_at(0, step / 2), Some(vec![([0, -100, 200], 90)]), "between two keys");
+        assert_eq!(moves.body_at(0, step * 9), Some(vec![([0, -200, 100], 90)]), "it stays at the last one");
+        assert_eq!(moves.body_at(9, 0), None);
+        brain.stand();
+        assert_eq!(brain.body([10, 20, 30])[0].0[2], 430, "at rest, when it is not known how it stands");
+        Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).stands = Some(0);
+        assert_eq!(brain.body([10, 20, 30])[0], ([10, 20, 330], 90));
     }
 
     #[test]

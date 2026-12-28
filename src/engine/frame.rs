@@ -4586,9 +4586,7 @@ impl FrameState {
                 return None;
             }
             let at = self.live.get(*id).ok()?.position;
-            let moves = brain.setup.moves.as_ref()?;
-            let resting = || moves.body.iter().map(|&(centre, radius)| (perception::body_point(at, centre, brain.facing()), radius)).collect();
-            let hand = brain.posed_body(at).unwrap_or_else(resting).into_iter().find_map(|(centre, radius)| {
+            let hand = brain.body(at).into_iter().find_map(|(centre, radius)| {
                 hands.iter().position(|&(hand, reach)| {
                     let gap: i64 = (0..3).map(|axis| i64::from(hand[axis] - centre[axis]).pow(2)).sum();
                     gap <= i64::from(reach + radius).pow(2)

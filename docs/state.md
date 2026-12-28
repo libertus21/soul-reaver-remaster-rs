@@ -68,6 +68,7 @@ python -B tools/py/progress.py --write
 ## Combat and weapons
 
 - [x] Claw combos, standing and running ([notes](notes/player-combat.md))
+- [x] Blows that land where the body of the monster is as it moves ([notes](notes/monster-combat.md))
 - [x] Health, damage and the pause after a blow ([notes](notes/player-health.md))
 - [x] Raziel reels from a blow, and it ends what he was doing ([notes](notes/player-health.md))
 - [x] Facing an enemy: the stance, stepping around it, dodging and lunging ([notes](notes/facing-an-enemy.md))

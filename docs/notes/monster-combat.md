@@ -373,8 +373,9 @@ The picture is in `particles.md` §22.
 - A weakened `sluagh` always runs: the ally that makes it stay is not modelled.
 - Running, it also leaves a way its body does not fit. State 5 goes straight to
   its place and gives up after 4000 ms.
-- The bodies that Raziel hits are the spheres of the resting model, not of the
-  clip the monster plays.
+- The bodies that Raziel, his weapons and his bolts hit are where the clip of the
+  monster has them, without the blend from the clip before. One that stands idle has them as
+  its first idle clip begins. Walls, impaling markers and throws still take the resting model.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
 - Grabs of Raziel (27) are not modelled.
 - The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
