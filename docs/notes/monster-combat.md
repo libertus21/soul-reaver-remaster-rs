@@ -231,9 +231,8 @@ second one.
 **When it runs** (states 2, 5 and 13 ask): the enemy is closer than the close
 range, and one of these holds.
 - Its behaviour is 9.
-- It is a `sluagh` or a `vwraith` with less than `0x2000` health, and no ally
-  that it knows of is in its attack (record bit `0x200`, INFERRED).
-- It is one of them without health.
+- It is a `sluagh` with less than `0x2000` health, and no ally is near it (§8e).
+- It is a `sluagh` or a `vwraith` without health.
 
 **State 19** plays action 3 in a loop.
 - It turns away from the enemy at the variant's fourth turn rate (`+0x22`),
@@ -363,6 +362,33 @@ The light and the sparks are in `particles.md` §13. Raziel can move and strike 
 
 In the engine: `src/engine/drinking.rs`.
 
+## 8e. Allies (CONFIRMED)
+
+The second type mask of a variant says who its allies are.
+
+| Kind | Allies |
+|---|---|
+| `skinner`, `wallcr`, `morlock`, `aluka`, `sluagh` | its own kind |
+| `hunter` | villagers |
+| villagers | hunters and villagers |
+| `wrshp` | hunters |
+| `ronin`, `vwraith`, `soul`, `kain`, most bosses | none |
+
+**The call.** State 25, which begins when it notices an enemy beyond the notice range (1920),
+calls its allies. It plays action `0x2A` for it, and `0x1D` if it has none. Command 17 of a
+placed monster makes it call nobody.
+
+**Who hears it.** Every ally closer than senses `+0x0E` (7680) to the **enemy**, not to the one
+that calls. If it does not know of that enemy it takes it for one, whatever its mask says, and
+goes to state 25 with its triggered behaviour: so it calls too.
+
+**Company.** An ally closer than senses `+0x10` (9600) is known, and closer than combat `+0x0E`
+(700, 3000 for `sluagh`) it is near, until it is 300 farther than that. Only `sluagh` cares:
+- Alone, it does not chase an enemy that is beyond its reach: it runs away (state 19).
+- With an ally that is not near, state 1 goes to that ally first.
+- Running away, it comes back (state 1) when an ally is closer than the enemy.
+- Hurt, it stays while an ally is near (§8b).
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -399,7 +425,6 @@ In the engine: `src/engine/drinking.rs`.
   of eight directions per frame.
 - Each monster has its own random sequence. The original shares one.
 - Chance entries 6 and 7 stay off: nothing grabs him yet.
-- A weakened `sluagh` always runs: the ally that makes it stay is not modelled.
 - Running, it also leaves a way its body does not fit. State 5 goes straight to
   its place and gives up after 4000 ms.
 - The bodies that Raziel, his weapons and his bolts hit are where the clip of the
@@ -412,7 +437,10 @@ In the engine: `src/engine/drinking.rs`.
 - A knife begins to turn from upright, not from how the hand held it.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - The way back into an allowed unit is not modelled: it waits.
-- It does not call its allies.
+- Only the monsters that run in this unit hear a call.
+- A `sluagh` knows of the others at every tick, not at its turn, and takes no account
+  of those without health.
+- A monster with an ally closer than 700 does not step aside to make room for it.
 - The soul lists no clip for its actions, so its state 25 still does not end.
 
 **Measured**, 10 s standing at the start: Raziel is hit in 19 of the game's

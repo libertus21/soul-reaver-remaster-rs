@@ -141,6 +141,7 @@ mod death;
 mod fades;
 pub mod flinch;
 mod brood;
+mod flocks;
 mod lair;
 mod near;
 pub mod look;
@@ -3182,6 +3183,7 @@ impl FrameState {
         for body in awake.iter().filter(dried).copied().collect::<Vec<_>>() {
             self.wake_body(body);
         }
+        self.gather_flocks(&awake);
         if !self.frozen {
             self.plan_paths(&awake, &prey);
         }
@@ -3190,6 +3192,7 @@ impl FrameState {
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes) = (0, 0, false);
+        let mut calls = Vec::new();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
@@ -3263,6 +3266,7 @@ impl FrameState {
             if brain.killed_by_him() {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
+            calls.extend(brain.takes_call().map(|kind| (*id, kind)));
             if brain.takes_cry() {
                 cries.push(object.position);
             }
@@ -3291,6 +3295,7 @@ impl FrameState {
                 self.despawn_queue.extend(sword.filter(|_| brain.has_left()));
             }
         }
+        self.carry_calls(&calls, &awake, &prey);
         if self.guest.is_some() {
             self.guest_holds = self.guest_holds.max(holds);
         } else {

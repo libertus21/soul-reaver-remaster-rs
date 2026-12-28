@@ -359,7 +359,9 @@ impl MonsterBrain {
 
     /// State 25's entry: the alert clip, once.
     pub(super) fn play_alert(&mut self) {
-        if !self.play(self.action(ALERT), false) {
+        self.calling = self.calls_out();
+        let clip = if self.calling { crate::engine::monster_allies::CALL } else { ALERT };
+        if !self.play(self.action(clip), false) {
             self.stand();
         }
     }
@@ -439,7 +441,7 @@ impl MonsterBrain {
             return None;
         }
         let homeward = self.setup.behaviour == 7 && flat_distance(position, self.home()) > i64::from(self.setup.distance_b);
-        if homeward { Some(self.home()) } else { self.sensed().map(|_| prey.position) }
+        if homeward { Some(self.home()) } else { self.sensed().map(|_| self.joins().map_or(prey.position, |ally| ally.at)) }
     }
 
     pub fn has_path(&self) -> bool {
@@ -488,7 +490,7 @@ impl MonsterBrain {
             Some(_) if self.thirsty => return self.switch(DRINKING),
             Some(enemy) if self.fires_at(&enemy) => return self.switch(FIRING),
             Some(_) if leashed && flat_distance(prey.position, self.home()) > leash => return self.switch(2),
-            Some(_) => (prey.position, self.reach() - 200),
+            Some(_) => self.joins().map_or((prey.position, self.reach() - 200), |ally| (ally.at, 0)),
         };
         let distance = flat_distance(position, target);
         if distance < limit {
@@ -539,7 +541,8 @@ impl MonsterBrain {
             return self.switch(FLEEING);
         }
         if record.distance >= self.reach() && self.setup.behaviour != 10 {
-            return self.switch(if self.setup.behaviour == 9 { 5 } else { 1 });
+            let alone = self.flocks() && self.ally.is_none();
+            return self.switch(if self.setup.behaviour == 9 { 5 } else if alone { FLEEING } else { 1 });
         }
         if self.stands_off() && self.fires_at(&record) {
             return self.switch(FIRING);

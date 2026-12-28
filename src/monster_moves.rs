@@ -141,6 +141,8 @@ pub struct MonsterCombat {
     /// `+0x0A`: closer than this it fights, farther it chases. Stored as `0` it
     /// becomes the longest attack distance plus 200.
     pub reach: i16,
+    /// `+0x0E`: an ally closer than this is near.
+    pub ally_apart: i16,
     /// `+0x14`: closer than this it steps back when it has no attack.
     pub crowded: i16,
     /// `+0x16`, `+0x18` and `+0x1A`: how it drinks from Raziel.
@@ -657,6 +659,7 @@ fn parse_combat(data: &[u8], at: usize) -> Option<MonsterCombat> {
         hold_ms: i16_at(data, at + 8)?,
         threat: [i16_at(data, at + 0x10)?, i16_at(data, at + 0x12)?],
         reach: i16_at(data, at + 0x0A)?,
+        ally_apart: i16_at(data, at + 0x0E)?,
         crowded: i16_at(data, at + 0x14)?,
         drink: Drink { rate: i16_at(data, at + 0x16)?, within: i16_at(data, at + 0x18)?, lasts_ms: i16_at(data, at + 0x1A)? },
         dodge: signed(data, at + 0x20)?,
