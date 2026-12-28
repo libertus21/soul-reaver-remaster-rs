@@ -44,6 +44,7 @@ attacks; the soul has none.
 | `+0x0E` i16 | distance kept behind an ally while low on health | 700, 3000 or 9600 |
 | `+0x10`, `+0x12` i16 | how near Raziel's attack worries it, standing and running | 750, 1000 |
 | `+0x14` i16 | crowded: closer it steps back | 500 |
+| `+0x16`, `+0x18`, `+0x1A` i16 | how it drinks from Raziel: how much, from how near, how long (§8d) | |
 | `+0x1C` i8 | health, × `0x100` (§8) | 0..96 |
 | `+0x1D` u8 | attack count | 0..7 |
 | `+0x1E` i8 | projectile record, `-1` = none | |
@@ -334,6 +335,34 @@ the weapon, not from a column, so it is not quite where the model points.
 Raziel's second without hits after each one still counts. Other enemies catch fire.
 The picture is in `particles.md` §22.
 
+## 8d. Drinking from Raziel (CONFIRMED)
+
+A vampire (model flag 2) of variant 2 can drink. When a `vwraith` enters the body of a dead
+vampire with three or more variants, the body rises as variant 2. So these are vampires that a wraith has taken, and the levels also place them:
+`ronin`, `morlock`, `wallcr`, `aluka` and `skinner`, in 27 units.
+
+- When a blow of it lands on its enemy, it keeps that in mind.
+- In state 1 or 13 it then goes to **state 27**: action `0x1E` over and over, turning to its
+  enemy at its standing rate.
+- It goes on for `+0x1A` ms, while it sees its enemy and that one is not farther than `+0x18`.
+- In every frame the enemy loses `+0x16` / 16 times as much as Raziel loses by himself in a
+  frame (`player-health.md`), and the vampire gets `+0x16` / 8 of health, up to `0x6000`,
+  which is more than it is made with.
+- Then it goes to state 13. Whatever ends the state, also a blow, ends the thirst. It needs
+  another blow that lands.
+
+The light and the sparks are in `particles.md` §13. Raziel can move and strike meanwhile.
+
+| Variant 2 of | `+0x16` | `+0x18` | `+0x1A` |
+|---|---|---|---|
+| `skinner` | 750 | 2560 | 3000 |
+| `ronin` | 500 | 3000 | 3000 |
+| `wallcr` | 1000 | 2560 | 3000 |
+| `morlock` | 1500 | 2560 | 3000 |
+| `aluka` | 1250 | 2560 | 3000 |
+
+In the engine: `src/engine/drinking.rs`.
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -377,7 +406,7 @@ The picture is in `particles.md` §22.
   monster has them, without the blend from the clip before. One that stands idle has them as
   its first idle clip begins. Walls, impaling markers and throws still take the resting model.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
-- Grabs of Raziel (27) are not modelled.
+- No `vwraith` enters a dead body, so only the placed ones of variant 2 drink (§8d).
 - The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
   from throwing.
 - A wall between the monster and the bone that throws does not stop what it throws. The original looks.

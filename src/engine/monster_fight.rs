@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
+use crate::engine::drinking::DRINKING;
 use crate::engine::monster::{Duty, MonsterBrain};
 use crate::engine::flame_thrower::FIRING;
 use crate::engine::monster_ghost::FLEEING;
@@ -484,6 +485,7 @@ impl MonsterBrain {
         let (target, limit) = match enemy {
             _ if homeward => (self.home(), 0),
             None => return self.switch(2),
+            Some(_) if self.thirsty => return self.switch(DRINKING),
             Some(enemy) if self.fires_at(&enemy) => return self.switch(FIRING),
             Some(_) if leashed && flat_distance(prey.position, self.home()) > leash => return self.switch(2),
             Some(_) => (prey.position, self.reach() - 200),
@@ -727,6 +729,7 @@ impl MonsterBrain {
         if self.fight.hitting && self.touches(attack, position, prey) {
             (self.fight.hitting, self.fight.landed) = (false, true);
             damage = Some(attack.damage);
+            self.tastes();
         }
         if play.ended {
             self.fight.chain_step += 1;

@@ -12,6 +12,7 @@ use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
+use crate::engine::drinking::DRINKING;
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
@@ -67,6 +68,7 @@ pub struct MonsterSetup {
     pub model_flags: u32,
     /// The look-from bone's rest position in the model.
     pub eye: [i32; 3],
+    pub eye_bone: usize,
     /// The authored facing (the placed record's rotation about z).
     pub facing: i64,
     /// The model's attacks and clips.
@@ -140,6 +142,7 @@ impl MonsterSetup {
             boss: attributes.flags & 0x10000 != 0,
             model_flags: attributes.flags,
             eye: attributes.eye.get(variant_index).copied().unwrap_or_default(),
+            eye_bone: attributes.eye_bone.into(),
             facing: 0,
             moves: attributes.moves.get(variant_index).cloned().flatten(),
         };
@@ -235,7 +238,7 @@ pub enum Footing {
 }
 
 /// Engine ticks per second.
-const TICKS_PER_SECOND: u64 = 60;
+pub(super) const TICKS_PER_SECOND: u64 = 60;
 
 /// The kinds whose own creation routine switches to state 2 after the
 /// default one, unconditionally for a fresh monster: the soul (`4`) and four
@@ -274,6 +277,9 @@ pub struct MonsterBrain {
     /// Raziel hurt it: he is its enemy until it forgets him.
     pub(super) wronged: bool,
     pub(super) hurt: Hurt,
+    /// Its blow has landed on him and it has not drunk yet, and when it stops.
+    pub(super) thirsty: bool,
+    pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
     /// How transparent it is by itself.
     pub(super) fading: Fading,
@@ -298,6 +304,8 @@ impl MonsterBrain {
         let facing = setup.facing & 0xfff;
         Self {
             hurt: Hurt::of(setup.lost),
+            thirsty: false,
+            drinks_until: 0,
             setup,
             state: NO_STATE,
             previous: NO_STATE,
@@ -411,6 +419,7 @@ impl MonsterBrain {
         if !self.entry_pending {
             self.previous = self.state;
         }
+        self.thirsty &= self.state != DRINKING;
         self.state = state;
         self.stays = false;
         self.entry_pending = true;
@@ -426,6 +435,7 @@ impl MonsterBrain {
             crate::engine::melchiah::PROWLING if self.melchiah.is_some() => {}
             6 => self.start_attack(),
             FIRING => self.enter_firing(),
+            DRINKING => self.starts_to_drink(),
             25 => self.play_alert(),
             DODGING => self.step_aside(),
             FLEEING => self.start_running(),
@@ -572,6 +582,7 @@ impl MonsterBrain {
         }
         self.heal();
         let enemy = if self.is_enemy() { self.sensed } else { None };
+        self.thirsty &= enemy.is_some();
         let notice = enemy.filter(|record| record.fresh).map(|record| {
             match self.setup.variant.notice_range {
                 Some(range) if i64::from(range) > record.distance => 24,
@@ -614,6 +625,8 @@ impl MonsterBrain {
             }
             // Its step ends, or it knows none.
             DODGING if !self.entry_pending && (self.shown().is_none() || self.alert_played()) => self.switch(13),
+            13 if self.thirsty && enemy.is_some() => self.switch(DRINKING),
+            DRINKING => self.drink(position, prey, enemy, &mut act),
             1 => self.chase(position, prey, enemy, allowed),
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wander(position, prey, enemy, walls),

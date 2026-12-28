@@ -352,7 +352,7 @@ While a monster drinks somebody's life:
 - every frame a spark (sprite 0, `60 60 FF`, size 24, 20 frames) leaves one of Raziel's bones,
   from the 14th on, for the same bone of the monster, and goes 1/48 of the way in a frame.
 
-Dumah does so, and the monsters that hold somebody. Those holds are not modelled yet. A victim that is
+Dumah does so, and the vampires that a wraith has taken (`monster-combat.md` §8d). A victim that is
 not Raziel gives only sparks, from any bone.
 
 ## 14. A body that burns away (CONFIRMED)

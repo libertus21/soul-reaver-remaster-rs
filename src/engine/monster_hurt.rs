@@ -68,7 +68,7 @@ const RISE: usize = 0x17;
 /// A weapon that never goes in lets it go this long after its clip (1000 ms).
 const LET_GO: u64 = 60;
 /// The model flag of vampires.
-const VAMPIRE: u32 = 2;
+pub(super) const VAMPIRE: u32 = 2;
 /// Its clips on a marker: a level one (a spike out of a wall), or a steep one.
 const ON_LEVEL_SPIKE: usize = 0x20;
 const ON_STEEP_SPIKE: usize = 0x1F;
@@ -195,7 +195,7 @@ pub(super) fn ticks(ms: i16) -> u64 {
 }
 
 impl MonsterBrain {
-    fn combat(&self) -> Option<&MonsterCombat> {
+    pub(super) fn combat(&self) -> Option<&MonsterCombat> {
         self.setup.moves.as_ref()?.variants.get(self.setup.variant_index)?.combat.as_ref()
     }
 
@@ -794,6 +794,15 @@ impl MonsterBrain {
             let then = if on { now * 2 } else { (now + 1) / 2 };
             self.hurt.doubled = on;
             self.hurt.lost -= (then - now) << 12;
+        }
+    }
+
+    /// It drinks so much health in a frame of 1/30 s, also more than it had.
+    pub(super) fn gains(&mut self, amount: i64) {
+        const MOST: i64 = 0x6000;
+        let full = self.combat().map_or(0, |combat| combat.health);
+        if full != 0 {
+            self.hurt.lost = (self.hurt.lost - amount * TIME_MULT_PER_TICK).max((full - MOST) << 12);
         }
     }
 
