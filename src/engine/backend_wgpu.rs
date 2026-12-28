@@ -118,11 +118,12 @@ pub(crate) fn merge_scene(scene: &RenderScene) -> MergedMesh {
             let slot = usize::from(material)
                 .min(by_material.len() - 1)
                 .max(1);
-            by_material[slot].extend([
-                base + triangle[0],
-                base + triangle[1],
-                base + triangle[2],
-            ]);
+            // Only the front of a face is drawn.
+            let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|corner| base + corner);
+            by_material[slot].extend([a, b, c]);
+            if mesh.both_sides {
+                by_material[slot].extend([a, c, b]);
+            }
         }
     }
 
@@ -645,7 +646,7 @@ impl WgpuBackend {
         // All is drawn in the values that are shown, as the original does.
         let shown = shown_format(&config);
         let layouts = [&uniform_layout, &texture_layout];
-        let faces = |faces, label| render::build_face_pipeline(&device, shown, layouts, faces, !shown.is_srgb(), label);
+        let faces = |faces, label| render::build_face_pipeline(&device, shown, layouts, faces, [!shown.is_srgb(), true], label);
         let pipeline = faces(Faces::Solid, "engine play");
         let holes_pipeline = faces(Faces::Holes, "engine holes");
         let faint_pipeline = faces(Faces::Faint, "engine transparent bodies");
@@ -1319,6 +1320,15 @@ mod tests {
             "the second item is translated by its integer world position"
         );
         assert_eq!(merged.indices, vec![0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn what_flies_apart_is_seen_from_behind_too() {
+        let mut scene = scene();
+        scene.meshes[1].both_sides = true;
+        let merged = merge_scene(&scene);
+        assert_eq!(merged.indices, [0, 1, 2, 3, 4, 5, 3, 5, 4]);
+        assert_eq!(merged.ranges, [(None, 1, 0, 3), (None, 2, 3, 6)]);
     }
 
     #[test]

@@ -99,6 +99,10 @@ better it stays.
 While the player turns it, it only comes nearer. In the water it only comes nearer
 too, and under water by 150 more, down to 400.
 
+Its lines meet only the terrain, not the objects: it does go into a block or a monster, in the
+original too. From inside nothing of them is seen, because faces are drawn from the front only
+([render](engine-render.md)). One that stands between it and him does hide him.
+
 ## 5. In the engine
 
 - `FrameState::follow_player` starts it, for the window and for headless runs.

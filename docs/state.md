@@ -148,6 +148,7 @@ python -B tools/py/progress.py --write
 - [x] Fire, smoke, sparks, streaks, glows, rings, bolts and flashes ([notes](notes/particles.md))
 - [x] Blood, and the marks of blows and fire on the skin
 - [x] The trails of light of his blows
+- [x] Faces are drawn from their front only ([notes](notes/engine-render.md))
 - [x] Glass, water and light that are seen through ([notes](notes/transparent-faces.md))
 - [~] Light on Raziel, the monsters and the objects ([notes](notes/object-lighting.md))
 - [x] The shadow under Raziel and the monsters ([notes](notes/shadows.md))

@@ -31,10 +31,10 @@ Soul Reaver 1:
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
-| [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 16 · 1 · 0 |
+| [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 120 lines** | | **75%** | **60%** | 72 · 37 · 11 |
+| **All 121 lines** | | **75%** | **60%** | 73 · 37 · 11 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.

@@ -1970,7 +1970,7 @@ pub(crate) fn build_textured_pipeline(
     texture_layout: &wgpu::BindGroupLayout,
     label: &str,
 ) -> wgpu::RenderPipeline {
-    build_face_pipeline(device, format, [uniform_layout, texture_layout], Faces::Solid, false, label)
+    build_face_pipeline(device, format, [uniform_layout, texture_layout], Faces::Solid, [false; 2], label)
 }
 
 /// The faces a pipeline of the textured shader draws.
@@ -1985,13 +1985,14 @@ pub(crate) enum Faces {
     Mixed { light: f64, cover: f64 },
 }
 
-/// `shown` when the target takes the values as they are shown.
+/// `shown` when the target takes the values as they are shown, `one_side` when
+/// a face seen from behind is not drawn.
 pub(crate) fn build_face_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     layouts: [&wgpu::BindGroupLayout; 2],
     faces: Faces,
-    shown: bool,
+    [shown, one_side]: [bool; 2],
     label: &str,
 ) -> wgpu::RenderPipeline {
     let (entry, mut constants, blend) = match faces {
@@ -2054,7 +2055,7 @@ pub(crate) fn build_face_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         primitive: wgpu::PrimitiveState {
-            cull_mode: None,
+            cull_mode: one_side.then_some(wgpu::Face::Back),
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

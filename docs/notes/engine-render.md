@@ -73,6 +73,23 @@ the room geometry; live objects are resolved by name through the existing
 object parser and textured-mesh builder. An unresolved name gets a stable empty
 handle rather than changing the handle numbering.
 
+## Faces seen from behind
+
+The game draws only the front of a face: of the rooms, the objects, the monsters and Raziel. A face
+to be seen from both sides is twice in its file, once each way round
+([object models](object-models.md)). The files of the rooms and of the models go round a face the
+same way. This is CONFIRMED: the original asks for it once, and each of its shaders says whether it
+wants it.
+
+What it does draw from behind are the flat particles of the effects, and the pieces of something
+that broke are among them (INFERRED from the shape of their record). Here
+`MeshData::both_sides` marks the pieces and the grey sheet of a warp gate, and `merge_scene` adds
+their faces a second time, the other way round. The viewers of single files and the editor go on
+drawing both sides of everything.
+
+It shows most when the camera goes into something: from inside a pushable block nothing of the block
+is drawn. Until 2026-12-28 its inside filled the screen, as when Raziel drops into the pit of `push1`.
+
 ## Determinism
 
 Scene construction is a pure function of the live state and the static assets:

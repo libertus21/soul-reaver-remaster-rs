@@ -236,8 +236,8 @@ hierarchical skinning as `world[child] = world[parent] * local[child]`. See
 Vertices are duplicated for hard shading, so a surface check must weld equal
 rest-pose positions first. Faces are also duplicated with opposite winding for
 two-sided drawing; a surface check must merge those pairs. Both normalisations
-are test-only; the renderer keeps every triangle because both sides are real
-draw calls.
+are test-only; the renderer keeps every triangle, and draws each from its front only
+([render](engine-render.md)).
 
 Named examples (counts only):
 
