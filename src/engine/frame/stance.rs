@@ -18,6 +18,10 @@ const BACK: i64 = 0x600;
 /// What he steps toward: the enemy, to his right, back, to his left. How far
 /// his body is turned from the way he goes, so that it looks at the enemy.
 const TURNED: [i64; 4] = [0, 0x400, 0x800, -0x400];
+/// The first blow on the run turns him to an enemy for 4 frames, if it is no
+/// farther than this from his front.
+const HOMES: u8 = 8;
+const IN_FRONT: i64 = 0x2AB;
 
 /// The enemy that he faces.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -27,6 +31,8 @@ pub struct Foe {
     last: Option<LiveId>,
     /// Ticks since the button was let go.
     free: u8,
+    /// Ticks left in which a blow on the run takes him to the enemy.
+    homes: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +76,16 @@ impl FrameState {
                 return;
             }
         }
-        let Some(at) = self.player_position() else { return };
+        let near = self.near_foes();
+        let pressed = held && before.free > 0;
+        let stays = self.foe.target.filter(|target| !pressed && near.iter().any(|(_, id)| id == target));
+        let other = |(_, id): &&(i64, LiveId)| Some(*id) != self.foe.last || !pressed;
+        self.foe.target = stays.or_else(|| near.iter().find(other).map(|(_, id)| *id));
+    }
+
+    /// The enemies that are near enough, the nearest one first.
+    fn near_foes(&self) -> Vec<(i64, LiveId)> {
+        let Some(at) = self.player_position() else { return Vec::new() };
         let mut near: Vec<_> = self
             .monsters
             .iter()
@@ -83,16 +98,37 @@ impl FrameState {
             })
             .collect();
         near.sort_unstable();
-        let pressed = held && before.free > 0;
-        let stays = self.foe.target.filter(|target| !pressed && near.iter().any(|(_, id)| id == target));
-        let other = |(_, id): &&(i64, LiveId)| Some(*id) != self.foe.last || !pressed;
-        self.foe.target = stays.or_else(|| near.iter().find(other).map(|(_, id)| *id));
+        near
     }
 
     /// The angle to the enemy he faces.
     fn toward_foe(&self) -> Option<i64> {
-        let there = self.live.get(self.foe.target?).ok()?.position;
+        self.toward(self.foe.target?)
+    }
+
+    fn toward(&self, id: LiveId) -> Option<i64> {
+        let there = self.live.get(id).ok()?.position;
         Some((perception::facing_toward(self.player_position()?, there) - 0x400) & 0xfff)
+    }
+
+    /// A blow on the run begins: with an enemy near, the stick lets go of him.
+    pub(super) fn begin_homing(&mut self) {
+        self.foe.homes = if self.near_foes().is_empty() { 0 } else { HOMES };
+    }
+
+    /// Where he runs in this tick with the stick at `stick`: a blow on the run
+    /// takes him to the nearest enemy, if that one is before him.
+    pub(super) fn homing(&mut self, stick: Option<i64>) -> Option<i64> {
+        let running = self.player_swing.as_ref().is_some_and(|swing| swing.running());
+        let (Some(facing), Some(_)) = (self.player_facing.filter(|_| running && self.foe.homes > 0), stick) else {
+            self.foe.homes = 0;
+            return stick;
+        };
+        self.foe.homes -= 1;
+        let toward = self.near_foes().first().and_then(|(_, id)| self.toward(*id));
+        let toward = toward.filter(|toward| angle_diff(facing, *toward).abs() < IN_FRONT);
+        self.player_facing = Some(toward.map_or(facing, |toward| approach(facing, toward, TURN)));
+        self.player_facing
     }
 
     /// While the button is held a blow turns him to the enemy. Returns whether
@@ -297,6 +333,32 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn a_blow_on_the_run_takes_him_to_the_enemy_before_him() {
+        // He runs along +X and strikes with the enemy that far to his left.
+        let turned = |at: [i32; 3], ticks: u64| {
+            let (mut frame, id) = facing();
+            frame.queue_input(InputEvent::release(InputButton::Sneak));
+            tick(&mut frame, 2);
+            frame.queue_input(InputEvent::press(InputButton::Right));
+            (3..18).for_each(|index| tick(&mut frame, index));
+            let here = frame.player_position().unwrap();
+            frame.live.get_mut(id).unwrap().position = [here[0] + at[0], here[1] + at[1], 0];
+            frame.player_facing = Some(0);
+            assert!(frame.player_moving && frame.player_stance.is_none());
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            (18..18 + ticks).for_each(|index| tick(&mut frame, index));
+            assert!(frame.player_swing.as_ref().is_some_and(|swing| swing.running()));
+            angle_diff(0, frame.player_facing.unwrap())
+        };
+        assert_eq!(turned([1500, 700, 0], 2), 0x80, "by 0x40 in a tick");
+        let there = turned([1500, 700, 0], 8);
+        // 25 degrees, and a little more for each step that he has gone.
+        assert!((284..360).contains(&there), "{there}");
+        assert_eq!(turned([0, 1000, 0], 8), 0, "it is not before him");
+        assert_eq!(turned([3000, 700, 0], 8), 0, "it is too far");
     }
 
     #[test]
