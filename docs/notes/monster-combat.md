@@ -399,7 +399,12 @@ from the other by the whole overlap: the two radii less the distance, along the 
 the centres. One that has not moved in that frame stays where it is. The spheres are switched
 off while it is dead, impaled, held or thrown.
 
-Raziel has a collision function of his own, which was not read.
+Raziel gives way too, and even when he stands still: he moves by the whole overlap, and a
+monster that ran into him moves by it the other way. Nothing pushes him while bit `0x1000`
+of his state word is set: finishing or holding a monster, sucking a soul in, holding a
+block, on a wall or a ledge, casting a glyph's power, using a switch, or led by a scene
+(which states these are is INFERRED from their clips and messages).
+All body spheres of the monsters and bosses have the flag (`0x2000`) that this needs.
 
 ## 9. In the engine
 
@@ -426,7 +431,8 @@ Raziel has a collision function of his own, which was not read.
 **Differences from the original:**
 - An 11th monster at once runs in a straight line. Those that swim or climb find
   only ways over floors (`path-planner.md` §6).
-- Raziel and a monster are kept 150 units apart, instead of by their collision spheres.
+- Raziel's spheres are where the middle of his clip has them, not where that moment does.
+- A boss does not give way to him.
 - Of two bodies only the spheres that overlap most count. Bosses, their parts and those
   that a scene leads are not moved. The original has its own functions for some bosses.
 - A blow only hurts Raziel, never another monster. His spheres are where the middle of

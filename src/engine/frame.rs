@@ -654,8 +654,7 @@ impl fmt::Display for FrameError {
 
 impl std::error::Error for FrameError {}
 
-/// A monster never gets closer to the player than this by its own step. The
-/// original keeps the bodies apart with their collision spheres.
+/// A monster closer than this is in his way when he looks for room ahead.
 const MONSTER_BODY_GAP: i64 = 150;
 /// Farther apart in height than this, bodies pass each other.
 const MONSTER_BODY_HEIGHT: i32 = 400;
@@ -664,8 +663,6 @@ const MONSTER_STEP_HEIGHT: i32 = 128;
 /// A model flag of monsters the water check skips.
 const AQUATIC: u32 = 4;
 
-/// Move a monster by its clip's step: stopped by walls, by the player's body
-/// and at the edge of the floor.
 /// A monster's widest body sphere, in the world, and its radius.
 fn widest_sphere(brain: &MonsterBrain, position: [i32; 3]) -> Option<([i32; 3], i32)> {
     let moves = brain.setup.moves.as_ref()?;
@@ -691,19 +688,14 @@ fn step_ahead(at: [i32; 3], angle: i64, distance: i64) -> [i32; 2] {
     [at[HORIZONTAL_A] + part(radians.cos()), at[HORIZONTAL_B] + part(radians.sin())]
 }
 
-fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], step: [i32; 2], player: [i32; 3], body: Body) -> [i32; 3] {
+/// Move a monster by its clip's step: stopped by walls and at the edge of the
+/// floor.
+fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], step: [i32; 2], body: Body) -> [i32; 3] {
     let mut delta = [0; 3];
     delta[HORIZONTAL_A] = step[0];
     delta[HORIZONTAL_B] = step[1];
     let joined = beyond.filter(|beyond| beyond.has_walls()).map(|beyond| walls.joined_near(from, beyond::WALL_REACH, beyond));
     let mut to = joined.as_ref().unwrap_or(walls).sweep(from, delta, body);
-    let gap = |point: [i32; 3]| {
-        let part = |axis: usize| i64::from(point[axis]) - i64::from(player[axis]);
-        crate::engine::player_health::approx_distance(part(HORIZONTAL_A), part(HORIZONTAL_B))
-    };
-    if gap(to) < MONSTER_BODY_GAP && gap(to) < gap(from) {
-        return from;
-    }
     if walls.has_ground() {
         let top = to[UP].saturating_add(MONSTER_STEP_HEIGHT);
         let ground = |mesh: &CollisionMesh| mesh.ground_height(to[HORIZONTAL_A], to[HORIZONTAL_B], top);
@@ -3229,7 +3221,7 @@ impl FrameState {
             if act.step != [0; 2] {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
-                let mut to = monster_step(walls, brain.is_free().then_some(&self.roamer_ground), object.position, act.step, prey.position, body);
+                let mut to = monster_step(walls, brain.is_free().then_some(&self.roamer_ground), object.position, act.step, body);
                 if bars.is_some() && !ghost && lair::blocked(&gates, object.position, to, body) {
                     to = object.position;
                 }
@@ -3297,7 +3289,8 @@ impl FrameState {
             }
         }
         self.carry_calls(&calls, &awake, &prey);
-        self.part_bodies(&stood, &prey);
+        self.part_bodies(&stood);
+        self.part_from_player(&stood, &prey);
         if self.guest.is_some() {
             self.guest_holds = self.guest_holds.max(holds);
         } else {
@@ -3828,7 +3821,7 @@ impl FrameState {
     /// Where he ends up to finish a monster that is `at`, looking at it.
     fn beside(&self, feet: [i32; 3], at: [i32; 3], facing: i64, means: Means) -> [i32; 3] {
         let end = step_ahead(at, facing + 0x800, means.apart());
-        monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], at, self.player_body)
+        monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
     }
 
     /// The throw button at a monster that is well, or with a torch that is out: he
@@ -4488,6 +4481,27 @@ impl FrameState {
         let body = (*self.player_moves.bodies.get(clip)?)?;
         let facing = self.body_facing().unwrap_or(1024) + 0x400;
         Some(body.map(|(centre, radius)| (perception::body_point(position, centre, facing), radius)))
+    }
+
+    /// Where a step takes him, stopped by walls, closed doors and solid objects.
+    fn swept(&mut self, before: [i32; 3], delta: [i32; 3]) -> [i32; 3] {
+        // Closed doors add their walls to the room walls for the horizontal
+        // sweep only; open doors and the room-alone case keep the old path.
+        self.interaction.rebuild(&self.world.collision);
+        let collision = self.interaction.combined().unwrap_or(&self.world.collision);
+        // Those of the next units go into the same sweep: at a doorway he comes to
+        // rest at the same place whichever unit is his.
+        let joined = self.walls_beyond.has_walls().then(|| collision.joined_near(before, beyond::WALL_REACH, &self.walls_beyond));
+        let collision = joined.as_ref().unwrap_or(collision);
+        let mut after = collision.sweep(before, delta, self.player_body);
+        for (_, solid) in self.solids.iter().filter(|(id, _)| !self.cast.away(**id)) {
+            let free = after;
+            after = solid.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
+            if after != free {
+                after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
+            }
+        }
+        after
     }
 
     /// Whether a step of the player runs into the body of a standing monster.
@@ -6125,29 +6139,8 @@ impl FrameState {
             let mut delta = [0i32; 3];
             delta[HORIZONTAL_A] = step_a;
             delta[HORIZONTAL_B] = step_b;
-            // Closed doors add their walls to the room walls for the horizontal
-            // sweep only; open doors and the room-alone case keep the old path.
-            self.interaction.rebuild(&self.world.collision);
-            let collision = self
-                .interaction
-                .combined()
-                .unwrap_or(&self.world.collision);
             let before = self.live.get(player).map_or([0; 3], |object| object.position);
-            // Those of the next units go into the same sweep: at a doorway he comes to
-            // rest at the same place whichever unit is his.
-            let joined = self.walls_beyond.has_walls().then(|| collision.joined_near(before, beyond::WALL_REACH, &self.walls_beyond));
-            let collision = joined.as_ref().unwrap_or(collision);
-            let mut after = collision.sweep(before, delta, self.player_body);
-            for (_, solid) in self.solids.iter().filter(|(id, _)| !self.cast.away(**id)) {
-                let free = after;
-                after = solid.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
-                if after != free {
-                    after = collision.sweep(before, [0, 1, 2].map(|axis| after[axis] - before[axis]), self.player_body);
-                }
-            }
-            if self.body_in_the_way(before, after) {
-                after = before;
-            }
+            let after = self.swept(before, delta);
             if let Ok(object) = self.live.get_mut(player) {
                 object.position = after;
                 horizontal_delta = Some([
@@ -8408,7 +8401,7 @@ pub(crate) mod tests {
 
     /// The clips a player with attacks shows, and where he ends, when `held`
     /// is held and the attack button is tapped every `tap` ticks.
-    fn attack_run(held: Option<InputButton>, tap: u64, ticks: u64) -> (Vec<Option<usize>>, FrameState) {
+    pub(crate) fn attack_run(held: Option<InputButton>, tap: u64, ticks: u64) -> (Vec<Option<usize>>, FrameState) {
         let mut world = world_with_floor(0, 0);
         world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
         let mut frame = FrameState::new(world);
