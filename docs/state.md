@@ -87,7 +87,7 @@ python -B tools/py/progress.py --write
 - [x] Seeing, hearing and feeling Raziel near ([notes](notes/monster-perception.md))
 - [x] Chasing, circling, dodging and attacking ([notes](notes/monster-combat.md))
 - [x] A blow that lands only where the claw or the weapon touches ([notes](notes/monster-combat.md))
-- [ ] Adult vampires with their own body and size: all are drawn as the first model
+- [x] Adult vampires with their own body, and each kind with its own size ([notes](notes/monster-params.md))
 - [x] Being thrown back, stunned, healing and dying
 - [~] Finding a way round what is between ([notes](notes/path-planner.md))
 - [~] Shots from far: arrows, bolts, knives, flames

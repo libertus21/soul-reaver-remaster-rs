@@ -120,7 +120,6 @@ impl MonsterSetup {
         }
         let variant_index = usize::from(selector).min(count - 1);
         let variant = attributes.variants[variant_index];
-        let model = usize::from(variant.model);
         let mut setup = Self {
             variant_index,
             variant,
@@ -140,9 +139,9 @@ impl MonsterSetup {
             spectral: variant.spectral,
             boss: attributes.flags & 0x10000 != 0,
             model_flags: attributes.flags,
-            eye: attributes.eye.get(model).copied().unwrap_or_default(),
+            eye: attributes.eye.get(variant_index).copied().unwrap_or_default(),
             facing: 0,
-            moves: attributes.moves.get(model).cloned().flatten(),
+            moves: attributes.moves.get(variant_index).cloned().flatten(),
         };
         // Pass 3: the held commands. Distances and the radius apply only
         // when non-zero.
@@ -694,9 +693,8 @@ mod tests {
         let setup = MonsterSetup::new(&model, &list).unwrap();
         assert_eq!(setup.variant_index, 1, "selector 5 clamps to the last variant");
         let mut grown = model.clone();
-        grown.variants[1].model = 1;
         grown.eye = vec![[0, 0, 500], [0, 0, 700]];
-        assert_eq!(MonsterSetup::new(&grown, &list).unwrap().eye, [0, 0, 700], "the bones of its own model");
+        assert_eq!(MonsterSetup::new(&grown, &list).unwrap().eye, [0, 0, 700], "the bones of its variant");
         assert_eq!((setup.behaviour, setup.triggered_behaviour), (4, 8));
         assert_eq!(setup.sense_radius, 6000);
         assert_eq!(setup.cone, [1024, 0x400], "90 degrees");

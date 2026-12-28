@@ -253,6 +253,7 @@ pub(crate) mod tests {
             visible: true,
             slot: None,
             anim_index: 0,
+            form: Default::default(),
             actor: None,
         };
         let mut wreck = Wreck { id: LiveId { index: 3, generation: 1 }, object, splinters: URN, age: 0 };
@@ -290,6 +291,7 @@ pub(crate) mod tests {
             visible: true,
             slot: None,
             anim_index: 0,
+            form: Default::default(),
             actor: None,
         };
         let gate = Splinters { speed: 30, rise: 50, spread: 0, scatter: 0, life: 60, turn: 0, fall: -4, whole: false, lands: false };

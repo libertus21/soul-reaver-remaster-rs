@@ -479,7 +479,11 @@ impl MonsterBrain {
             let (part, play) = (self.zephon.as_ref()?, self.fight.play?);
             let clip = self.setup.moves.as_ref()?.clip(play.anim)?;
             let (posed, (_, about, angle)) = (part.posed(), part.bend());
-            let place = |point: &Point| (perception::body_point(position, posed.at(point, play.anim, clip, play.time(), (about, angle)), self.facing()), point.radius);
+            let sized = |side: i32| side * i32::from(self.setup.variant.scale) >> 12;
+            let place = |point: &Point| {
+                let at = posed.at(point, play.anim, clip, play.time(), (about, angle)).map(sized);
+                (perception::body_point(position, at, self.facing()), sized(point.radius))
+            };
             Some(posed.points.iter().filter(|point| which(point)).map(place).collect())
         };
         found().unwrap_or_default()

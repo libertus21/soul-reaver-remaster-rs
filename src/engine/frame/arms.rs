@@ -59,7 +59,7 @@ impl FrameState {
     pub(super) fn arm(&mut self, holder: LiveId, arms: Vec<Made>) {
         for (name, hand, weapon) in arms {
             let Ok(position) = self.live.get(holder).map(|object| object.position) else { return };
-            let object = LiveObject { class: crate::engine::class::classify(name), name: name.to_string(), position, rotation: [0; 3], visible: true, slot: None, anim_index: 0, actor: None };
+            let object = LiveObject { class: crate::engine::class::classify(name), name: name.to_string(), position, rotation: [0; 3], visible: true, slot: None, anim_index: 0, form: Default::default(), actor: None };
             let id = self.live.spawn(object);
             self.weapons.insert(id, weapon);
             self.arms.insert(id, Arm { holder, hand });

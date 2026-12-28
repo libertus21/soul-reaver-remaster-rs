@@ -174,7 +174,7 @@ the variant count: "row 5, column 1" in the old reading.
 | `+0x08` | pointer to the combat block, null for the soul | perception, combat |
 | `+0x0C` | pointer to the type masks (enemies, allies, prey) | perception |
 | `+0x24` | memory, in seconds | perception |
-| `+0x14` | scale, `0x1000` = 1 (3500..4946 shipped) | instance scale |
+| `+0x14` | scale, `0x1000` = 1 (3500..4946 shipped) | instance scale: the whole body below its root grows, not the ground it covers in a step. What hangs from a bone keeps its own size (CONFIRMED) |
 | `+0x18` | sense radius (640, or 0 for `kain`/`soul`) | command 22 |
 | `+0x1A` | close range (3840 everywhere) | the flee test of states 2 and 13 |
 | `+0x1C` | turn rate (48..256) | state 2's turn |
@@ -306,3 +306,21 @@ The `stone2` exception is a `skinner` 464 units above its floor.
 **Not yet:**
 - most state entries and processes (done: `monster-perception.md` §7);
 - monster state in the determinism hash.
+
+## The body of each variant (CONFIRMED)
+
+The variant picks the model of the object (`+0x26`) and its size (`+0x14`). The
+models of one object have the same bones, so they play the same clips.
+
+| Monster | Variant 0 | Variants 1 and 2 |
+|---|---|---|
+| `skinner`, `ronin` | model 0, 0.85 | model 1, 1 |
+| `morlock`, `hunter`, `wrshp`, `vlgra`, `vlgrb` | model 0, 1 | model 1, 1 |
+| `wallcr` | model 0, 1 | model 1, 1.21 |
+| `aluka` | model 0, 1 | model 1, 1.2 |
+| `walboss`, `walbosb` (Zephon and his legs) | model 0, 1.2 | the same |
+
+Everything else has one model of size 1. `hunter` and those of its line have no variant 2.
+
+In the engine a live object has a `Form` with both. It is drawn, marked, broken, held
+and lit with them, and its eye and its body spheres follow.

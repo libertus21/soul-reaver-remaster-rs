@@ -160,6 +160,8 @@ When he has no life left, event 4 begins −4: there he gets 0, and Raziel the c
 egg and the floor. `play` turns the waist and leans the legs (`bend_monsters`), and loads
 the egg and the sting with a unit that places `walboss`.
 
+- He and his legs are 1.2 times the size of their models (`monster-params.md`), and so are
+  the spheres that strike and that are struck. From too near, a blow at a leg meets his body.
 - INFERRED: a leg and the body tell each other things within the same tick.
 - The egg falls and rolls as any thrown weapon does here.
 - The pieces of the shell start from its rest pose, not from the open one, and make the

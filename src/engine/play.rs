@@ -3933,9 +3933,9 @@ fn bend_monsters(assets: &mut SceneAssets, poses: &mut [ActorPose], unit: &Frame
             continue;
         }
         let Some(slots) = poses.iter_mut().find(|pose| pose.actor == id).and_then(|pose| pose.animation.as_mut()) else { continue };
-        let Some(name) = unit.live().get(id).ok().map(|object| object.name.clone()) else { continue };
+        let Ok(object) = unit.live().get(id) else { continue };
         for (bone, about, angle) in bends {
-            let Some((bones, parent)) = assets.bones_of(&name, slots, bone) else { continue };
+            let Some((bones, parent)) = assets.bones_of(object, slots, bone) else { continue };
             let mut turn = [0.0; 3];
             turn[about] = angle as f32;
             gaze::turn_about(&bones, (parent != bone && parent < bones.len()).then_some(parent), bone, turn, slots);
@@ -3949,7 +3949,7 @@ fn hang_body(assets: &mut SceneAssets, poses: &mut [ActorPose], unit: &FrameStat
     let mut bones = |id: LiveId, bone: usize| {
         let object = unit.live().get(id).ok()?;
         let pose = poses.iter().find(|pose| pose.actor == id)?;
-        let (bones, _) = assets.bones_of(&object.name, pose.animation.as_ref()?, bone)?;
+        let (bones, _) = assets.bones_of(object, pose.animation.as_ref()?, bone)?;
         Some((pose.position.unwrap_or(object.position), pose.yaw_binary, bones))
     };
     let ((at, yaw, arm), (_, _, hung)) = (bones(holder, crate::player_moves::HAND)?, bones(body, 3)?);
@@ -3966,7 +3966,7 @@ fn hang_weapons(assets: &mut SceneAssets, poses: &mut Vec<ActorPose>, unit: &Fra
         let Ok(body) = unit.live().get(holder) else { continue };
         let Some(pose) = poses.iter().find(|pose| pose.actor == holder) else { continue };
         let Some(slots) = &pose.animation else { continue };
-        let Some((bones, _)) = assets.bones_of(&body.name, slots, bone) else { continue };
+        let Some((bones, _)) = assets.bones_of(body, slots, bone) else { continue };
         let Some(hold) = bones.get(bone) else { continue };
         let (position, rotation) = weapons::grasped(pose.position.unwrap_or(body.position), pose.yaw_binary, hold, grip);
         poses.retain(|pose| pose.actor != weapon);
@@ -4652,20 +4652,20 @@ impl PlayApp {
         let Some(pose) = poses.iter_mut().find(|pose| pose.actor == player) else { return };
         let at = pose.position.unwrap_or(body.position);
         if let Some(slots) = &mut pose.animation
-            && let Some((bones, neck)) = self.assets.bones_of(&body.name, slots, gaze::HEAD)
+            && let Some((bones, neck)) = self.assets.bones_of(body, slots, gaze::HEAD)
         {
             self.head.turn(self.frame.gaze(), self.frame.ticks(), at, pose.yaw_binary, neck, &bones, slots);
         }
         let chest = self.frame.chest_turn();
         if chest != 0
             && let Some(slots) = &mut pose.animation
-            && let Some((bones, parent)) = self.assets.bones_of(&body.name, slots, gaze::CHEST)
+            && let Some((bones, parent)) = self.assets.bones_of(body, slots, gaze::CHEST)
         {
             gaze::bend(&bones, [parent, gaze::CHEST], [chest as f32, 0.0], slots);
         }
         let (Some(look), Some(slots)) = (self.frame.look(), &mut pose.animation) else { return };
         for &(bone, share) in gaze::bends(self.frame.aims()) {
-            if let Some((bones, parent)) = self.assets.bones_of(&body.name, slots, bone) {
+            if let Some((bones, parent)) = self.assets.bones_of(body, slots, bone) {
                 gaze::bend(&bones, [parent, bone], [look.left as f32 * share, look.up as f32 * share], slots);
             }
         }
