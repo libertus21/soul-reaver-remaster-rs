@@ -19,7 +19,7 @@ units per turn.
 | `+0x08` | hearing range | 4000 (2560 `wrshp`) | 1200 | 2560 |
 | `+0x0A` | hearing, vertical half cone | 1024 (90°) | 1024 | 1024 |
 | `+0x0C` | near range | 300..400 | 640 | 0 or 13000 |
-| `+0x0E` | UNKNOWN | 7680 | 7680 | 7680 |
+| `+0x0E` | how far from the enemy a call is heard (`monster-combat.md` §8e) | 7680 | 7680 | 7680 |
 | `+0x10` | ally range | 9600 (0 for villagers) | 9600 | 9600 |
 
 Ranges are compared unsigned, so the `-1` of `skinbos` means no limit.
@@ -174,7 +174,7 @@ same outcome for turning and timers.
 
 ## 8. UNKNOWN
 
-- Senses `+0x0E` and the fourth type mask.
+- The fourth type mask.
 - The player states behind the silent bits `0x100`, `0x10000`, `0x20000` and
   `0x80000`.
 - How line-of-sight treats transparent or special surfaces.

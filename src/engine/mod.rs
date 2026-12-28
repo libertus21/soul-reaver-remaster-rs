@@ -76,6 +76,7 @@ pub mod zephon;
 #[allow(dead_code)]
 pub mod melchiah;
 pub mod monster;
+pub mod monster_allies;
 pub mod monster_fight;
 pub mod monster_ghost;
 pub mod monster_hurt;

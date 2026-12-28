@@ -17,6 +17,7 @@ use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
 use crate::engine::player_physics::{TIME_MULT_PER_TICK, approach};
+use crate::engine::monster_allies::Ally;
 use crate::level::InstanceParam;
 use crate::monster_data::{MonsterAttributes, MonsterVariant};
 use crate::monster_moves::MonsterMoves;
@@ -57,6 +58,8 @@ pub struct MonsterSetup {
     /// when it is a wraith that gets into it.
     pub soul_id: u32,
     pub possessed: Option<(usize, MonsterVariant)>,
+    /// Command 17: it calls nobody.
+    pub quiet: bool,
     /// Command 16: how a monster placed dead died; `0` is run through.
     pub death: u8,
     /// The health it has lost before, in 1/4096 units.
@@ -97,7 +100,7 @@ impl MonsterSetup {
         let mut zones = Vec::new();
         let mut soul = None;
         let (mut soul_id, mut death) = (0, 0);
-        let mut toggle_realm = false;
+        let (mut toggle_realm, mut quiet) = (false, false);
         let (mut initial, mut triggered) = (None, None);
         let (mut distance_a, mut distance_b, mut sense) = (0, 0, 0);
         for param in params {
@@ -111,6 +114,7 @@ impl MonsterSetup {
                 9 => soul = Some(if param.args.is_empty() { 0 } else { first(param) as i16 }),
                 15 => soul_id = first(param) as u32,
                 16 => death = first(param) as u8,
+                17 => quiet = true,
                 14 => zones = param.args.iter().map(|&arg| arg as i16).collect(),
                 22 => sense = first(param),
                 23 => cone[0] = degrees_to_angle(first(param)),
@@ -144,6 +148,7 @@ impl MonsterSetup {
             lost: 0,
             freed: false,
             death,
+            quiet,
             spectral: variant.spectral,
             boss: attributes.flags & 0x10000 != 0,
             model_flags: attributes.flags,
@@ -282,6 +287,11 @@ pub struct MonsterBrain {
     pub(super) throw: crate::engine::thrown::Throw,
     /// Raziel hurt it: he is its enemy until it forgets him.
     pub(super) wronged: bool,
+    /// It has just called its kind, and it has been called.
+    pub(super) calling: bool,
+    pub(super) called: bool,
+    /// The nearest of its kind, for one that looks for company.
+    pub(super) ally: Option<Ally>,
     pub(super) hurt: Hurt,
     /// Its blow has landed on him and it has not drunk yet, and when it stops.
     pub(super) thirsty: bool,
@@ -328,6 +338,9 @@ impl MonsterBrain {
             jet: Jet::default(),
             throw: Default::default(),
             wronged: false,
+            calling: false,
+            called: false,
+            ally: None,
             ghost: Ghost::default(),
             fading: Fading::default(),
             peek: Peek::default(),
@@ -589,9 +602,10 @@ impl MonsterBrain {
         self.heal();
         let enemy = if self.is_enemy() { self.sensed } else { None };
         self.thirsty &= enemy.is_some();
+        let called = std::mem::take(&mut self.called);
         let notice = enemy.filter(|record| record.fresh).map(|record| {
             match self.setup.variant.notice_range {
-                Some(range) if i64::from(range) > record.distance => 24,
+                Some(range) if !called && i64::from(range) > record.distance => 24,
                 _ => 25,
             }
         });

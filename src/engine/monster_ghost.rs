@@ -18,7 +18,7 @@ pub const FLEEING: i32 = 19;
 pub(super) const TIMID: u8 = 9;
 
 /// The models of `sluagh` and `vwraith`.
-const SLUAGH: u32 = 0x802;
+pub(super) const SLUAGH: u32 = 0x802;
 pub(super) const WRAITH: u32 = 0x1002;
 const GHOSTS: [u32; 2] = [SLUAGH, WRAITH];
 /// The glow of a `sluagh` is this half as wide and high; that of a `vwraith`
@@ -177,7 +177,7 @@ impl MonsterBrain {
     /// `true` when it runs from an enemy that near.
     pub(super) fn scared(&self, distance: i64) -> bool {
         let near = distance < i64::from(self.setup.variant.close_range);
-        near && (self.setup.behaviour == TIMID || self.ghostly() && self.health() < HURT_ENOUGH)
+        near && (self.setup.behaviour == TIMID || self.flocks() && self.health() < HURT_ENOUGH && !self.has_company() || self.weak())
     }
 
     /// Where he sucks from in this tick, if he does.
@@ -251,6 +251,10 @@ impl MonsterBrain {
     /// State 19: away from the enemy, and from walls, until he is far.
     pub(super) fn flee(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, allowed: bool, walls: &CollisionMesh) {
         let Some(record) = enemy else { return self.switch(2) };
+        // One of its kind is nearer than the enemy: they go for him.
+        if self.flocks() && self.ally.is_some_and(|ally| ally.distance < record.distance) && !self.weak() {
+            return self.switch(1);
+        }
         if record.distance > i64::from(self.setup.variant.close_range) {
             return self.switch(WANDERING);
         }
@@ -306,11 +310,11 @@ impl MonsterBrain {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::engine::monster_hurt::{tests::wounded, Blow, DYING};
 
-    fn prey(y: i32) -> Prey {
+    pub(in crate::engine) fn prey(y: i32) -> Prey {
         Prey { position: [0, y, 0], sight_point: [0, y, 317], silent: false, moving: false, attacking: false, facing: 0x800, body: None }
     }
 
