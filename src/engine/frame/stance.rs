@@ -168,7 +168,9 @@ impl FrameState {
         let strikes = self.current_input.is_pressed(InputButton::Action) && !self.action_taken;
         if strikes || self.current_input.is_pressed(InputButton::Crouch) {
             self.leave_stance();
-            self.player_crouching = !strikes;
+            if !strikes {
+                self.sink();
+            }
             return false;
         }
         if self.player_stance.is_none() {

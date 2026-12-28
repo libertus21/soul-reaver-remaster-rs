@@ -100,7 +100,7 @@ impl FrameState {
             return None;
         }
         if self.player_grounded && self.current_input.is_pressed(InputButton::Crouch) {
-            self.player_crouching = true;
+            self.sink();
             return Some([0; 2]);
         }
         let toward = (perception::facing_toward(at, flinch.from) - 0x400) & 0xfff;

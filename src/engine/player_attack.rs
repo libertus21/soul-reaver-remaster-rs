@@ -234,6 +234,7 @@ pub(crate) mod tests {
             lifts: Vec::new(),
             drops: Vec::new(),
             lays: Vec::new(),
+            sinks: Vec::new(),
             stab: None,
             tosses: Vec::new(),
             force: None,

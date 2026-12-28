@@ -773,6 +773,8 @@ pub struct FrameState {
     player_air_clip: Option<PlayerClip>,
     /// In the crouch state (`player-physics.md` §5f).
     player_crouching: bool,
+    /// He is going down to the crouch.
+    player_sinks: Option<Play>,
     /// Raziel's attacks, the one in progress, how many there were, and what is
     /// left of the last step of its clip in 1/4096 units.
     player_moves: Arc<PlayerMoves>,
@@ -1087,6 +1089,7 @@ impl FrameState {
             player_glide_requested: false,
             player_air_clip: None,
             player_crouching: false,
+            player_sinks: None,
             player_moves: Arc::default(),
             player_swing: None,
             player_swings: 0,
@@ -2103,6 +2106,9 @@ impl FrameState {
                 Hands::Lay if !self.player_crouching => {}
                 Hands::Lay | Hands::Put => return Some(PlayerClip { sections: Some(lift.gait.clips), ..clip }),
             }
+        }
+        if let Some((play, gait)) = self.player_sinks.as_ref().filter(|_| self.player_crouching).zip(self.sinking()) {
+            return Some(PlayerClip { serial: play.serial(), sections: Some(gait.clips), ..PlayerClip::once(gait.clips[0], gait.blend) });
         }
         if self.player_crouching {
             // The crouch state's hold: clip 4, 8 interpolation frames, loop.
@@ -3684,6 +3690,27 @@ impl FrameState {
         }
         self.carry_weapon();
         taken
+    }
+
+    /// What he plays going down to the crouch with what he has in his hand.
+    fn sinking(&self) -> Option<&crate::player_moves::Gait> {
+        let class = self.held_weapon().map_or(0, |weapon| usize::from(weapon.class).min(4));
+        self.player_moves.sinks.get(class)?.as_ref()
+    }
+
+    /// He goes down to the crouch. From a crouched walk he is down already.
+    fn sink(&mut self) {
+        self.player_crouching = true;
+        self.climb_plays += 1;
+        self.player_sinks = self.sinking().map(|gait| Play::new(gait.clips[1], &gait.motion, false, self.climb_plays));
+    }
+
+    /// One tick of it. Standing up or laying a weapon down ends it.
+    fn tick_sink(&mut self) {
+        let Some(mut play) = self.player_sinks.take().filter(|_| self.player_crouching && self.player_lift.is_none()) else { return };
+        let Some(gait) = self.sinking() else { return };
+        play.advance(&gait.motion);
+        self.player_sinks = (!play.ended).then_some(play);
     }
 
     /// Crouched, the action button lays down what he holds, and does nothing with
@@ -6034,6 +6061,7 @@ impl FrameState {
         // holds Raziel in place. The release or leaving the ground stands him
         // up; the stick makes him walk crouched. A jump press there is the high jump.
         let mut stood_up_by_stick = false;
+        self.tick_sink();
         let faces = self.takes_stance(busy);
         if self.player_crouching {
             // He does not stand up before the weapon is on the floor.
@@ -6057,7 +6085,7 @@ impl FrameState {
             && !busy
             && self.current_input.is_pressed(InputButton::Crouch)
         {
-            self.player_crouching = true;
+            self.sink();
         }
         let mut jump_pressed = !busy && !faces && self.current_input.is_pressed(InputButton::Jump);
         let mut jump_from_swing = false;
@@ -9384,6 +9412,37 @@ pub(crate) mod tests {
         frame.weapons.get_mut(&held).expect("held").class = 8;
         (frame.player_held, frame.player_crouching) = (Some(held), true);
         assert_eq!(sections(&frame), Some([4, 9, 9]));
+    }
+
+    #[test]
+    fn he_goes_down_once_and_then_stays_crouched() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 3, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 5] };
+        let gait = |clips| Some(crate::player_moves::Gait { clips, blend: 3, looping: false, motion: motion.clone() });
+        frame.set_player_moves(super::PlayerMoves { sinks: vec![gait([3; 3])], ..Default::default() });
+        tick(&mut frame, 0);
+        let clip = |frame: &FrameState| frame.player_clip().map(|clip| (clip.clip, clip.looping));
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        tick(&mut frame, 1);
+        assert_eq!(clip(&frame), Some((3, false)));
+        let down = (2..60).find(|&index| {
+            tick(&mut frame, index);
+            clip(&frame) == Some((4, true))
+        });
+        // 3 frames of blend and 5 keys, at two ticks for each.
+        assert!(down.is_some_and(|index| (14..20).contains(&index)), "{down:?}");
+        frame.queue_input(InputEvent::release(InputButton::Crouch));
+        tick(&mut frame, 60);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        tick(&mut frame, 61);
+        assert_eq!(clip(&frame), Some((3, false)), "and again");
+        frame.queue_input(InputEvent::release(InputButton::Crouch));
+        tick(&mut frame, 62);
+        assert!(!frame.player_crouching && clip(&frame).is_none_or(|(clip, _)| clip != 3), "letting go stands him up at once");
+        // From a crouched walk he is down already.
+        tick(&mut frame, 63);
+        frame.player_crouching = true;
+        assert_eq!(clip(&frame), Some((4, true)));
     }
 
     /// Crouched with a torch in his hand, and with clips to lay it down.

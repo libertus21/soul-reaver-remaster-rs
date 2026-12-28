@@ -262,8 +262,10 @@ state through the shared handler. The move state ignores the press (§5d). On
 entry the crouch state:
 - selects physics mode 0 (no push, no turn);
 - sets jump mode `0x40`;
-- plays clip `4` looping, with 8 interpolation frames. The entry with an
-  argument plays clip `3` once first; not reproduced.
+- plays clip `3` once with 3 interpolation frames, and when it ends clip `4`
+  looping with 8. With something in his hand, both come from the groups `+0x240` and
+  `+0x260` of `raziel-animation.md`.
+- From a crouched walk, whose entry has no argument, he goes to clip `4` at once.
 
 **Every frame.** If the crouch button is no longer held, the state queues its
 own release message.
@@ -276,8 +278,8 @@ own release message.
 - **Jump press:** the high jump (§5d).
 - Leaving the ground ends it in the engine (the fall state takes over).
 
-**In the engine:** `player_crouching` in stage 9. `player_clip` names clip
-`4` while crouching. The digests are unchanged.
+**In the engine:** `player_crouching` in stage 9, and `FrameState::sink` with
+`player_sinks` for clip `3`. `player_clip` names clip `4` after it. The digests are unchanged.
 
 ## 5g. The ground probe (CONFIRMED)
 
