@@ -58,8 +58,8 @@ the glide state itself.
    `154` and the forward velocity (`83` for the running jump, `0` for the
    standing one). It also plays the jump-up clip (`35`; `27` running).
 3. **Air control.** After a standing jump, holding the stick sets the forward
-   velocity to `40` and turns Raziel toward the stick. A running jump keeps its
-   `83`.
+   velocity to `40` and sends Raziel toward the stick. A running jump keeps its
+   `83` and turns ("Facing in a jump", §5b).
 4. **Landing.** The fall state hands over to idle when the ground is hit
    (`raziel-animation.md` §3b).
 
@@ -137,9 +137,8 @@ In the engine:
 - Stage 9 keeps `player_facing`, turns it with `turn_step`/`approach`, and
   walks along it with `step_along` (`f64` cosine and sine, rounded to whole
   units; deterministic on one platform).
-- The running jump flies along the facing. The standing jump's air control
-  takes the input direction at once.
-- The model faces `player_facing` on the ground. It is drawn a quarter turn
+- Jumps are in "Facing in a jump" below.
+- The model faces `player_facing`. It is drawn a quarter turn
   further, because the models look along their own `-y` and this angle's `0` is
   world `+x`.
 - The camera is the one of `follow-camera.md`, also in headless runs.
@@ -147,6 +146,19 @@ In the engine:
   UNKNOWN (the placed record has no rotation).
 - The determinism script's golden hash moved to `0xfc7c_8e71_e00f_e5e1`.
 - The headless digests are unchanged.
+
+### Facing in a jump (CONFIRMED)
+
+- **Running jump.** The move state's turning goes on through the crouch, the jump and the
+  fall, with the same rate. He flies where he faces, so his way bends to the stick.
+  Without the stick he goes on turning to where it last was.
+- **Standing and high jump** (physics mode 4). He goes to the stick at once, but his body
+  is drawn facing where he took off. That is his facing again when he lands or
+  glides, and the camera takes it all the while. Ledges and walls are looked for where he goes.
+- **The leap out of the water** is of the second kind, with `40` forward from the stick.
+
+In the engine: `FrameState::turn_in_jump` and `flies_to`. The turning in a fall without a
+jump, or after a glide, is not done.
 
 ## 5c. Gliding (CONFIRMED, entry timing INFERRED)
 
