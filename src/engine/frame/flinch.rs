@@ -51,7 +51,7 @@ impl FrameState {
 
     /// With his hands on an object he feels a blow only when he is done.
     fn puts_off_blows(&self) -> bool {
-        self.player_use.is_some() || self.player_hold.is_some() || self.player_lift.is_some()
+        self.player_use.is_some() || self.player_hold.is_some() || self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Take)
     }
 
     /// The blow that waited, once he is done.
@@ -79,7 +79,7 @@ impl FrameState {
         self.player_flinch = Some(flinch);
         self.let_go_of_wall |= self.player_climb.take().is_some();
         (self.player_swing, self.player_toss, self.player_force, self.player_look) = (None, None, None, None);
-        (self.player_devour, self.player_shove) = (None, None);
+        (self.player_devour, self.player_shove, self.player_lift) = (None, None, None);
         // In the air he goes no farther, and falls from there.
         (self.player_jump, self.player_air_clip, self.player_vertical_velocity) = (None, None, 0);
         self.player_glide_requested = false;

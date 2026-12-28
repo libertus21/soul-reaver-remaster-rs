@@ -233,6 +233,7 @@ pub(crate) mod tests {
             grips: None,
             lifts: Vec::new(),
             drops: Vec::new(),
+            lays: Vec::new(),
             stab: None,
             tosses: Vec::new(),
             force: None,
