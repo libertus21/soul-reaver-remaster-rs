@@ -10,13 +10,30 @@ use crate::engine::perception::{self, Prey, Sensed};
 pub(super) const CALL: usize = 0x2A;
 /// An ally that was near is still so this much farther.
 const LEEWAY: i64 = 300;
+/// It makes room for one closer than this.
+const ELBOW_ROOM: i64 = 700;
 
-/// The nearest of its kind: where it is, how far, and whether that is near.
+/// The nearest of its kind: where it is, how far, whether that is near, and
+/// whether it is in its attack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ally {
     pub at: [i32; 3],
     pub distance: i64,
     pub near: bool,
+    pub attacks: bool,
+}
+
+/// How far a body goes to leave another: as far as the two spheres that overlap
+/// most are into each other, away from it.
+pub fn way_out(own: &[([i32; 3], i32)], other: &[([i32; 3], i32)]) -> Option<[i32; 2]> {
+    let pairs = own.iter().flat_map(|one| other.iter().map(move |two| (one, two)));
+    let into = pairs.filter_map(|(&(at, radius), &(from, width))| {
+        let gap = [0, 1, 2].map(|axis| i64::from(at[axis] - from[axis]));
+        let (reach, far) = (i64::from(radius + width), apart(at, from));
+        let meet = gap.iter().map(|part| part * part).sum::<i64>() < reach * reach;
+        (meet && far > 0 && far < reach).then(|| (reach - far, [0, 1].map(|axis| (gap[axis] * (reach - far) / far) as i32)))
+    });
+    into.max().map(|(_, way)| way)
 }
 
 /// The original's distance between two places.
@@ -56,11 +73,23 @@ impl MonsterBrain {
     }
 
     /// Where those of its kind are.
-    pub fn sees_allies(&mut self, position: [i32; 3], kin: impl Iterator<Item = [i32; 3]>) {
+    pub fn sees_allies(&mut self, position: [i32; 3], kin: impl Iterator<Item = ([i32; 3], bool)>) {
         let flat = |at: [i32; 3]| crate::engine::player_health::approx_distance(i64::from(at[0] - position[0]), i64::from(at[1] - position[1]));
-        let known = kin.map(|at| (flat(at), at)).filter(|(distance, _)| *distance < i64::from(self.setup.variant.ally_range));
+        let known = kin.map(|(at, attacks)| (flat(at), at, attacks)).filter(|(distance, ..)| *distance < i64::from(self.setup.variant.ally_range));
         let within = self.combat().map_or(0, |combat| i64::from(combat.ally_apart)) + if self.has_company() { LEEWAY } else { 0 };
-        self.ally = known.min().map(|(distance, at)| Ally { at, distance, near: distance < within });
+        self.ally = known.min().map(|(distance, at, attacks)| Ally { at, distance, near: distance < within, attacks });
+    }
+
+    /// The side an ally too close to it leaves free, as an angle from its own.
+    pub(super) fn makes_room(&self, position: [i32; 3]) -> Option<i64> {
+        let ally = self.ally.filter(|ally| ally.distance < ELBOW_ROOM)?;
+        let (_, [aside, ..]) = perception::relative(position, self.facing(), ally.at);
+        Some(if aside > 0 { -0x400 } else { 0x400 })
+    }
+
+    /// Its body can touch others: it is not down and nobody holds it.
+    pub fn is_solid(&self) -> bool {
+        !self.defeated() && !self.held() && !self.flying()
     }
 
     /// One of its kind is near it.
@@ -128,7 +157,7 @@ mod tests {
             let far = prey(-3000);
             brain.refresh_senses([0; 3], &far, &CollisionMesh::default());
             brain.switch(13);
-            brain.sees_allies([0; 3], kin.iter().copied());
+            brain.sees_allies([0; 3], kin.iter().map(|&at| (at, false)));
             let record = *brain.sensed().expect("seen");
             brain.decide([0; 3], &far, record, &CollisionMesh::default());
             brain.run_pending_entry();
@@ -141,17 +170,44 @@ mod tests {
     }
 
     #[test]
+    fn allies_attack_in_turns_and_make_room() {
+        let him = prey(-400);
+        let verdict = |kin: &[([i32; 3], bool)]| {
+            let mut brain = kind(0x42, 0x40);
+            brain.refresh_senses([0; 3], &him, &CollisionMesh::default());
+            brain.sees_allies([0; 3], kin.iter().copied());
+            let record = *brain.sensed().expect("seen");
+            (brain.weigh([0; 3], &him, record) == crate::engine::monster_fight::Verdict::Attack, brain.makes_room([0; 3]))
+        };
+        assert_eq!(verdict(&[]), (true, None));
+        assert_eq!(verdict(&[([900, 0, 0], false)]), (true, None));
+        assert_eq!(verdict(&[([900, 0, 0], true)]), (false, None), "it waits for its turn");
+        assert_eq!(verdict(&[([900, 0, 0], true), ([500, 0, 0], false)]), (true, Some(-0x400)), "only the nearest counts");
+        assert_eq!(verdict(&[([-500, 0, 0], false)]), (true, Some(0x400)));
+    }
+
+    #[test]
+    fn bodies_leave_each_other_by_what_they_overlap() {
+        let body = |x: i32| [([x, 0, 300], 100)];
+        // The original's distance is 15/16 of a straight one.
+        assert_eq!(way_out(&body(160), &body(0)), Some([53, 0]));
+        assert_eq!(way_out(&body(-160), &body(0)), Some([-53, 0]));
+        assert_eq!(way_out(&body(210), &body(0)), None);
+        assert_eq!(way_out(&body(0), &body(0)), None, "there is no way to go");
+    }
+
+    #[test]
     fn a_weak_sluagh_stays_when_it_has_company() {
         let mut brain = kind(SLUAGH, 0x800);
         brain.setup.lost = 0;
         assert!(brain.health() >= 0x2000 && !brain.scared(500));
         brain.hurt = crate::engine::monster_hurt::Hurt::of((brain.health() - 0x1000) << 12);
         assert!(brain.scared(500));
-        brain.sees_allies([0; 3], [[0, 2900, 0]].into_iter());
+        brain.sees_allies([0; 3], [([0, 2900, 0], false)].into_iter());
         assert!(!brain.scared(500));
-        brain.sees_allies([0; 3], [[0, 3300, 0]].into_iter());
+        brain.sees_allies([0; 3], [([0, 3300, 0], false)].into_iter());
         assert!(!brain.scared(500), "that one is still near");
-        brain.sees_allies([0; 3], [[0, 4000, 0]].into_iter());
+        brain.sees_allies([0; 3], [([0, 4000, 0], false)].into_iter());
         assert!(brain.scared(500));
         let mut wraith = kind(crate::engine::monster_ghost::WRAITH, 0);
         wraith.hurt = crate::engine::monster_hurt::Hurt::of((wraith.health() - 0x1000) << 12);

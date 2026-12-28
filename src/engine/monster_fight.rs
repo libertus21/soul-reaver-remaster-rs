@@ -633,6 +633,9 @@ impl MonsterBrain {
             Verdict::TooClose
         } else if y > 0 || x.abs() > -y || record.senses & SEEN == 0 {
             Verdict::Wait
+        } else if self.ally.is_some_and(|ally| ally.attacks) {
+            // Those of a kind take turns.
+            Verdict::Wait
         } else if walls.is_none_or(|walls| {
             record.distance < i64::from(FEELER_LENGTH) && walls.line_clear(raised(position), raised(prey.position))
         }) {
@@ -647,6 +650,7 @@ impl MonsterBrain {
         let facing = self.facing();
         let ahead_of_it = record.local[1];
         let direction = match verdict {
+            _ if let Some(side) = self.makes_room(position) => facing + side,
             Verdict::TooClose => facing + 0x800,
             Verdict::TooFar => facing,
             _ if ahead_of_it.abs() < crowded => facing + if ahead_of_it < 0 { 0x800 } else { 0 },

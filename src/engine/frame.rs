@@ -3193,6 +3193,7 @@ impl FrameState {
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes) = (0, 0, false);
         let mut calls = Vec::new();
+        let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
@@ -3296,6 +3297,7 @@ impl FrameState {
             }
         }
         self.carry_calls(&calls, &awake, &prey);
+        self.part_bodies(&stood, &prey);
         if self.guest.is_some() {
             self.guest_holds = self.guest_holds.max(holds);
         } else {

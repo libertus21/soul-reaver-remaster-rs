@@ -17,7 +17,7 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 75%** `███████░░░` · **1:1 with the original: 59%** `█████░░░░░`
+**Playable: 75%** `███████░░░` · **1:1 with the original: 60%** `██████░░░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
@@ -26,7 +26,7 @@ Soul Reaver 1:
 | [Raziel's movement](docs/state.md#raziels-movement) | `█████░░░░░` | 58% | 25% | 3 · 8 · 1 |
 | [Animation](docs/state.md#animation) | `█████████░` | 90% | 80% | 4 · 1 · 0 |
 | [Combat and weapons](docs/state.md#combat-and-weapons) | `████████░░` | 86% | 73% | 11 · 4 · 0 |
-| [Monsters](docs/state.md#monsters) | `███████░░░` | 75% | 62% | 10 · 4 · 2 |
+| [Monsters](docs/state.md#monsters) | `███████░░░` | 76% | 64% | 11 · 4 · 2 |
 | [Bosses](docs/state.md#bosses) | `████░░░░░░` | 41% | 0% | 0 · 5 · 1 |
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
@@ -34,7 +34,7 @@ Soul Reaver 1:
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 16 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 119 lines** | | **75%** | **59%** | 71 · 37 · 11 |
+| **All 120 lines** | | **75%** | **60%** | 72 · 37 · 11 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
