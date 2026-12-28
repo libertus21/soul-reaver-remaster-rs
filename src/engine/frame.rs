@@ -138,6 +138,7 @@ pub mod gate;
 pub mod bars;
 pub mod arms;
 mod death;
+pub mod posture;
 mod fades;
 pub mod flinch;
 mod brood;
@@ -798,6 +799,7 @@ pub struct FrameState {
     player_yaw_binary: Option<f32>,
     /// How long he has been in the idle state, in ticks.
     player_idle: u64,
+    player_posture: posture::Posture,
     /// Distance and tilt of the camera that follows him. Without one his stick
     /// is read in the axes of the world.
     follows: Option<[i32; 2]>,
@@ -1097,6 +1099,7 @@ impl FrameState {
             player_yaw: None,
             player_yaw_binary: None,
             player_idle: 0,
+            player_posture: Default::default(),
             follows: None,
             camera: None,
             view: CullView::default(),
@@ -3126,6 +3129,7 @@ impl FrameState {
     /// skipped.
     fn tick_monsters(&mut self) {
         self.tick_fades();
+        self.tick_posture();
         let Some(prey) = self.guest.or_else(|| self.prey()) else {
             return;
         };
@@ -4469,18 +4473,6 @@ impl FrameState {
             facing: self.body_facing().unwrap_or(0) + 0x400,
             body: self.body_now(position),
         })
-    }
-
-    /// The spheres of his body as his clip poses them.
-    fn body_now(&self, position: [i32; 3]) -> Option<[([i32; 3], i32); 2]> {
-        let clip = match self.player_clip() {
-            Some(clip) if !clip.torso => clip.clip,
-            _ if !self.player_grounded => FALL_CLIP.clip,
-            _ => IDLE_CLIP,
-        };
-        let body = (*self.player_moves.bodies.get(clip)?)?;
-        let facing = self.body_facing().unwrap_or(1024) + 0x400;
-        Some(body.map(|(centre, radius)| (perception::body_point(position, centre, facing), radius)))
     }
 
     /// Where a step takes him, stopped by walls, closed doors and solid objects.
