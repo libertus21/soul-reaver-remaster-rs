@@ -108,12 +108,13 @@ impl JumpKind {
 /// A jump in progress (`docs/notes/player-physics.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PlayerJump {
-    /// Crouching before take-off: ticks left and which jump, along the binary
-    /// `angle` Raziel faces.
+    /// Crouching before take-off: ticks left, which jump, and the binary `angle`
+    /// that he turns to in a running one.
     Prepare { ticks: u32, kind: JumpKind, angle: i64 },
     /// Airborne: a constant horizontal speed (world units per 1/30 s frame)
     /// along a binary `angle`. `control` is the forward speed the stick sets
-    /// (the standing and the high jump), `0` for none.
+    /// (the standing and the high jump): his body goes on facing where he took
+    /// off. With `0` he goes where he faces, and turns to `angle` on the way.
     Air { speed: i64, angle: i64, control: i64 },
     /// Gliding while the jump button is held: no gravity, a constant descent,
     /// forward along the facing, which turns toward `target`.
@@ -5758,7 +5759,7 @@ impl FrameState {
             Out::Leaps => {
                 // Gravity, 21 forward and 195 up, and the fall clip 35.
                 let [forward, up] = crate::engine::swim::LEAP;
-                self.player_jump = Some(PlayerJump::Air { speed: forward, angle: swim.facing, control: 0 });
+                self.player_jump = Some(PlayerJump::Air { speed: forward, angle: swim.facing, control: JumpKind::Standing.takeoff().2 });
                 self.player_vertical_velocity = up;
                 self.player_air_clip = Some(PlayerClip::once(35, 0));
                 self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
@@ -5879,6 +5880,22 @@ impl FrameState {
         let facing = approach(facing, target, turn_step(angle_diff(facing, target)));
         self.player_facing = Some(facing);
         step_along(forward, facing)
+    }
+
+    /// A running jump turns as a walk does, to the stick or to where it last was.
+    fn turn_in_jump(&mut self, stick: [i32; 2], target: i64) -> i64 {
+        let target = self.aim(stick).unwrap_or(target);
+        let facing = self.player_facing.unwrap_or(target);
+        self.player_facing = Some(approach(facing, target, turn_step(angle_diff(facing, target))));
+        target
+    }
+
+    /// Where he goes in the air. In a jump that the stick steers his body does not turn there.
+    fn flies_to(&self) -> i64 {
+        match self.player_jump {
+            Some(PlayerJump::Air { angle, control, .. }) if control != 0 => angle,
+            _ => self.player_facing.unwrap_or(1024),
+        }
     }
 
     /// The world step of a clip's travel, what is left over kept for the next.
@@ -6116,9 +6133,11 @@ impl FrameState {
                     .player_facing
                     .or_else(|| self.aim(self.player_heading))
                     .unwrap_or(1024);
+                self.player_facing.get_or_insert(angle);
                 self.player_jump = Some(PlayerJump::Prepare { ticks, kind, angle });
             }
             Some(PlayerJump::Prepare { ticks, kind, angle }) => {
+                let angle = if matches!(kind, JumpKind::Running) { self.turn_in_jump([right, forward], angle) } else { angle };
                 if ticks > 1 {
                     self.player_jump = Some(PlayerJump::Prepare { ticks: ticks - 1, kind, angle });
                 } else {
@@ -6133,6 +6152,10 @@ impl FrameState {
                 if let Some(angle) = self.aim([right, forward]) {
                     self.player_jump = Some(PlayerJump::Air { speed: control, angle, control });
                 }
+            }
+            Some(PlayerJump::Air { speed, angle, control: 0 }) if speed != 0 => {
+                let angle = self.turn_in_jump([right, forward], angle);
+                self.player_jump = Some(PlayerJump::Air { speed, angle, control: 0 });
             }
             Some(PlayerJump::Glide { target, ticks, .. }) => {
                 if !self.current_input.is_held(InputButton::Jump) {
@@ -6177,8 +6200,8 @@ impl FrameState {
             Some(PlayerJump::Glide { .. }) => self
                 .player_facing
                 .map(|facing| step_along(self.lift.forward(), facing)),
-            Some(PlayerJump::Air { speed, angle, .. }) => {
-                Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
+            Some(PlayerJump::Air { speed, .. }) => {
+                Some(step_along(speed, self.flies_to())).filter(|step| *step != [0, 0])
             }
             None if slides || self.player_crouching || stood_up_by_stick => None,
             None => {
@@ -6222,13 +6245,10 @@ impl FrameState {
         let idle = self.player_grounded && !self.player_moving && self.player_jump.is_none() && !busy;
         let idle = idle && !slides && swung.is_none() && !self.player_crouching && self.puppet.is_none() && !self.player_health.dying();
         self.player_idle = if idle && !axis_held { self.player_idle.saturating_add(1) } else { 0 };
-        if matches!(self.player_jump, None | Some(PlayerJump::Glide { .. })) {
-            // On the ground and gliding the model faces Raziel's facing angle.
-            if let Some(facing) = self.body_facing() {
-                let yaw = facing as f32;
-                self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
-                self.player_yaw_binary = Some(yaw);
-            }
+        if let Some(facing) = self.body_facing() {
+            let yaw = facing as f32;
+            self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw));
+            self.player_yaw_binary = Some(yaw);
         } else if let Some([dx, dy]) = horizontal_delta
             && let Some(rotation) = pose::yaw_rotation_from_direction(dx as f32, dy as f32)
         {
@@ -6381,7 +6401,7 @@ impl FrameState {
         let (Some(climbs), Some(at)) = (self.player_moves.climbs.as_ref(), self.player_position()) else {
             return;
         };
-        let facing = self.player_facing.unwrap_or(1024);
+        let facing = self.flies_to();
         let Some(facing) = climb::grab(&self.world.collision, &self.world.climbable, at, facing) else {
             return;
         };
@@ -6408,7 +6428,7 @@ impl FrameState {
         let blocks = blocks.filter_map(|(id, _)| self.solids.get(id));
         let here = std::iter::once(&self.world.collision).chain(blocks).map(|mesh| (mesh, [0; 3]));
         let meshes: Vec<_> = here.chain(around.iter().copied()).collect();
-        let Some(ledge) = climb::ledge(&meshes, at, self.player_facing.unwrap_or(1024)) else {
+        let Some(ledge) = climb::ledge(&meshes, at, self.flies_to()) else {
             return;
         };
         self.climb_plays += 1;
@@ -11268,6 +11288,45 @@ pub(crate) mod tests {
         tick(&mut frame, 14);
         let after = frame.player_position().expect("bound");
         assert_eq!(after[0] - before[0], 10, "21 per frame is 10 per tick");
+    }
+
+    #[test]
+    fn a_standing_jump_goes_to_the_stick_and_his_body_faces_where_he_took_off() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.player_facing = Some(1024);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        (1..=super::JumpKind::Standing.takeoff_ticks() as u64 + 1).for_each(|index| tick(&mut frame, index));
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        (20..40).for_each(|index| tick(&mut frame, index));
+        let at = frame.player_position().expect("bound");
+        assert!(at[0] > 300 && at[1] == 0 && !frame.player_grounded(), "{at:?}");
+        assert_eq!((frame.flies_to(), frame.player_yaw_binary()), (0, Some(1024.0)));
+        frame.queue_input(InputEvent::release(InputButton::Right));
+        (40..200).for_each(|index| tick(&mut frame, index));
+        assert!(frame.player_grounded());
+        assert_eq!((frame.player_facing, frame.player_yaw_binary()), (Some(1024), Some(1024.0)));
+    }
+
+    #[test]
+    fn a_running_jump_turns_to_the_stick_in_the_air() {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        tick(&mut frame, 0);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        (2..10).for_each(|index| tick(&mut frame, index));
+        let (at, facing) = (frame.player_position().expect("bound"), frame.player_facing);
+        assert_eq!((at[0], facing), (0, Some(1024)), "straight on");
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        tick(&mut frame, 10);
+        assert_eq!(frame.player_facing, Some(1024 - 56), "as fast as on the ground");
+        // He goes on turning to where the stick was.
+        frame.queue_input(InputEvent::release(InputButton::Right));
+        (11..32).for_each(|index| tick(&mut frame, index));
+        assert!(!frame.player_grounded() && frame.player_position().is_some_and(|now| now[0] > 300));
+        assert_eq!((frame.player_facing, frame.player_yaw_binary()), (Some(0), Some(0.0)));
     }
 
     #[test]
