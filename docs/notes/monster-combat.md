@@ -162,13 +162,25 @@ It always turns toward the enemy at the standing rate. In this order:
    - The direction turns by eighths until there are 750 free units, and the step
      needs ground 200 above to 400 below.
 
-## 7. State 6: the attack (CONFIRMED, contact INFERRED)
+## 7. State 6: the attack (CONFIRMED)
 
 The clips of the chain play one after the other while the monster keeps turning
-toward the enemy, and the root travel carries the lunge. Inside the hit window
-the attack bone's sphere can hit: the first body it meets takes the damage and
-closes the window. A window that closes without a hit sets chance entry 9.
-After the chain it returns to state 13.
+toward the enemy, and the root travel carries the lunge. After the chain it
+returns to state 13.
+
+- **What strikes.** While the hit window is open, the striking spheres (id 9) of
+  the attack's bone, where the clip has that bone.
+- **With a weapon in its hands** only the weapon strikes, with the spheres of its
+  two edges, and only if it is in the hand of that bone. A `hunter` and a `wrshp`
+  strike like this.
+- **What it touches.** The body spheres (id 8) of any body, not only Raziel's. He
+  has two, both on bone 1: `(-4, 2, 90)` of radius 108 and `(-4, 10, 2)` of 107.
+- The first body takes the damage and the push, and the window closes. A window that
+  closes without a hit sets chance entry 9.
+- **Each variant has its own model** (`+0x26` of the variant), with its own bones
+  and spheres. Attack 3 of `ronin` uses bone 14: the adult's model has a sphere there and the
+  fledgling's has none.
+- The variant's scale (`+0x14`) also scales the spheres.
 
 ## 8. Hits on a monster (CONFIRMED)
 
@@ -348,8 +360,13 @@ The picture is in `particles.md` §22.
 - An 11th monster at once runs in a straight line. Those that swim or climb find
   only ways over floors (`path-planner.md` §6).
 - The bodies are kept 150 units apart, instead of by their collision spheres.
-- The hit does not test spheres. During the window it lands when he is within
-  the attack's distance + 150, 45° of its front and 250 of its height.
+- A blow only hurts Raziel, never another monster. His spheres are where the middle of
+  his clip has them, without the blend.
+- Without the clips on disk, a blow lands when he is within the attack's distance
+  + 150, 45° of its front and 250 of its height.
+- Every variant is drawn with the first model of its object and at full size.
+- A monster at the edge of the room next to his does not always cross into it, and
+  its lunge falls short.
 - The room around it is measured when it is needed. The original refreshes one
   of eight directions per frame.
 - Each monster has its own random sequence. The original shares one.

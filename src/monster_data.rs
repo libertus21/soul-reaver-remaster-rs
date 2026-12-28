@@ -23,11 +23,12 @@ pub struct MonsterAttributes {
     /// `+0x19`: the bone the monster looks from.
     pub eye_bone: u8,
     /// That bone's rest position in the model; zero until [`Self::with_eye`].
-    pub eye: [i32; 3],
+    pub eye: Vec<[i32; 3]>,
     /// The variant sub-records (count at `+0x28`, pointer array at `+0x30`).
     pub variants: Vec<MonsterVariant>,
-    /// Its attacks and clips, once [`Self::with_moves`] has read them.
-    pub moves: Option<std::sync::Arc<MonsterMoves>>,
+    /// Its attacks and clips on each of its models, once [`Self::with_moves`] has
+    /// read them.
+    pub moves: Vec<Option<std::sync::Arc<MonsterMoves>>>,
 }
 
 /// A variant's senses: the block behind its second pointer. Angles are half
@@ -59,8 +60,8 @@ pub struct MonsterVariant {
     pub close_range: i16,
     /// `+0x1C`: turn rate toward the target, per time unit `0x1000`.
     pub turn_rate: i16,
-    /// `+0x26`: collision set index.
-    pub collision_set: u8,
+    /// `+0x26`: which model of its object it is, with its own body and spheres.
+    pub model: u8,
     /// `+0x30`: default for placed command 4.
     pub distance_a: i16,
     /// `+0x32`: default for placed command 5.
@@ -105,7 +106,7 @@ impl MonsterVariant {
             sense_radius: read_i16(data, at + 0x18)?,
             close_range: read_i16(data, at + 0x1A)?,
             turn_rate: read_i16(data, at + 0x1C)?,
-            collision_set: byte(0x26)?,
+            model: byte(0x26)?,
             distance_a: read_i16(data, at + 0x30)?,
             distance_b: read_i16(data, at + 0x32)?,
             initial_behaviour: byte(0x34)?,
@@ -147,12 +148,19 @@ impl MonsterAttributes {
                 MonsterVariant::parse(data, variant)
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Self { flags: read_u32(data, at + 0x10)?, default_variant: *data.get(at + 0x16)?, eye_bone: *data.get(at + 0x19)?, eye: [0; 3], variants, moves: None })
+        Some(Self { flags: read_u32(data, at + 0x10)?, default_variant: *data.get(at + 0x16)?, eye_bone: *data.get(at + 0x19)?, eye: Vec::new(), variants, moves: Vec::new() })
     }
 
-    /// Fill [`Self::eye`] from the model's bones.
-    pub fn with_eye(mut self, model: &object::ObjectModel) -> Self {
-        self.eye = object::bone_rest_position(model, usize::from(self.eye_bone)).unwrap_or([0; 3]);
+    /// Its bytes with each of the models that its variants are, in the first place.
+    fn models<'a>(&self, bytes: &'a [u8]) -> impl Iterator<Item = Option<Vec<u8>>> + use<'a> {
+        let count = self.variants.iter().map(|variant| usize::from(variant.model) + 1).max().unwrap_or(1);
+        (0..count).map(|index| object::with_model(bytes, index))
+    }
+
+    /// Fill [`Self::eye`] from the bones of its models.
+    pub fn with_eye(mut self, bytes: &[u8]) -> Self {
+        let eye = |bytes: Option<Vec<u8>>| object::bone_rest_position(&object::parse_object(&bytes?).ok()?, usize::from(self.eye_bone));
+        self.eye = self.models(bytes).map(|model| eye(model).unwrap_or_default()).collect();
         self
     }
 
@@ -163,26 +171,31 @@ impl MonsterAttributes {
         let file = dat.with_file_name("OBJECT").join(format!("{}.SRA", model.name.to_uppercase()));
         let clips = std::fs::read(&file)
             .ok()
-            .and_then(|sra| crate::sra::SraAnimation::load_beside(&file, sra, model.bones.len()).ok())
-            .map(|animation| animation.with_rest(model));
-        self.moves = MonsterMoves::parse(bytes, clips.as_ref()).map(std::sync::Arc::new);
+            .and_then(|sra| crate::sra::SraAnimation::load_beside(&file, sra, model.bones.len()).ok());
+        let read = |bytes: Option<Vec<u8>>| {
+            let bytes = bytes?;
+            let clips = clips.clone().zip(object::parse_object(&bytes).ok()).map(|(clips, model)| clips.with_rest(&model));
+            MonsterMoves::parse(&bytes, clips.as_ref()).map(std::sync::Arc::new)
+        };
+        self.moves = self.models(bytes).map(read).collect();
         self
     }
 
     /// The census line for one model.
     pub fn lines(&self, name: &str) -> Vec<String> {
+        let eye = self.eye.first().copied().unwrap_or_default();
         let mut lines = vec![format!(
             "monster {name} flags=0x{:x} default_variant={} variants={} eye={},{},{}",
             self.flags,
             self.default_variant,
             self.variants.len(),
-            self.eye[0],
-            self.eye[1],
-            self.eye[2]
+            eye[0],
+            eye[1],
+            eye[2]
         )];
         lines.extend(self.variants.iter().enumerate().map(|(index, v)| {
             format!(
-                "  variant {index} scale={} sense={} close={} turn={} distance_a={} distance_b={} behaviour={},{} spectral={} collision={}",
+                "  variant {index} scale={} sense={} close={} turn={} distance_a={} distance_b={} behaviour={},{} spectral={} model={}",
                 v.scale,
                 v.sense_radius,
                 v.close_range,
@@ -192,7 +205,7 @@ impl MonsterAttributes {
                 v.initial_behaviour,
                 v.triggered_behaviour,
                 u8::from(v.spectral),
-                v.collision_set
+                v.model
             ) + &format!(
                 " sight={}/{},{} hearing={}/{},{} near={} notice={} alert_ms={} memory={} enemies=0x{:x}",
                 v.senses.sight_range,
@@ -208,7 +221,7 @@ impl MonsterAttributes {
                 v.enemies
             )
         }));
-        if let Some(moves) = &self.moves {
+        if let Some(Some(moves)) = self.moves.first() {
             lines.extend(moves.lines(name));
         }
         lines
@@ -293,7 +306,7 @@ pub(crate) mod tests {
         assert_eq!(attributes.variants[1].sense_radius, 900);
         assert_eq!(
             attributes.lines("probe")[1],
-            "  variant 0 scale=4096 sense=640 close=3840 turn=240 distance_a=1000 distance_b=500 behaviour=2,6 spectral=1 collision=0 sight=5000/796,398 hearing=4000/2048,1024 near=300 notice=1920 alert_ms=500 memory=5 enemies=0x1"
+            "  variant 0 scale=4096 sense=640 close=3840 turn=240 distance_a=1000 distance_b=500 behaviour=2,6 spectral=1 model=0 sight=5000/796,398 hearing=4000/2048,1024 near=300 notice=1920 alert_ms=500 memory=5 enemies=0x1"
         );
     }
 

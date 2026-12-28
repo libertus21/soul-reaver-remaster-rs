@@ -38,6 +38,8 @@ pub struct Prey {
     pub attacking: bool,
     /// Where the player looks, as a monster's facing (`0` along `-y`).
     pub facing: i64,
+    /// The two spheres of his body, if its model is known.
+    pub body: Option<[([i32; 3], i32); 2]>,
 }
 
 /// The monster's remembered record of the player.
@@ -199,7 +201,7 @@ pub(crate) mod tests {
     };
 
     fn prey(x: i32, y: i32, silent: bool) -> Prey {
-        Prey { position: [x, y, 0], sight_point: [x, y, 50], silent, moving: false, attacking: false, facing: 0 }
+        Prey { position: [x, y, 0], sight_point: [x, y, 50], silent, moving: false, attacking: false, facing: 0, body: None }
     }
 
     fn bits(yaw: i64, prey: Prey, walls: &CollisionMesh) -> Option<u8> {

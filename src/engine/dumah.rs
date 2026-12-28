@@ -713,7 +713,7 @@ pub(crate) mod tests {
 
     /// One tick with Raziel `at` a place. He stands still.
     fn tick(brain: &mut MonsterBrain, position: &mut [i32; 3], at: [i32; 3]) -> MonsterAct {
-        let prey = Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0 };
+        let prey = Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0, body: None };
         let (distance, local) = perception::relative(*position, brain.facing(), at);
         brain.remember(Sensed { distance, local, senses: SEEN, fresh: false, expires: u64::MAX });
         if let Some(known) = brain.sensed_mut() {

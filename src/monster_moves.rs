@@ -262,9 +262,20 @@ impl MonsterClip {
     }
 }
 
+/// What strikes in one clip of an attack.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Strike {
+    /// The spheres of its bone, in the bone's frame.
+    pub spheres: Vec<([i32; 3], i32)>,
+    /// The bone at every key.
+    pub keys: Vec<[[i32; 4]; 3]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MonsterMoves {
     pub attacks: Vec<MonsterAttack>,
+    /// Of each attack, for the clips of its chain; empty without the model's clips.
+    pub strikes: Vec<Vec<Strike>>,
     pub variants: Vec<VariantMoves>,
     pub ranged: Vec<Ranged>,
     /// `+0x23` and `+0x24`: the bones of its right and left hand, and where they are at rest.
@@ -450,6 +461,20 @@ impl MonsterMoves {
                 Some((anim, keys.iter().filter_map(|bones| hung_from(bones)).map(|at| at.map(|axis| axis.round() as i32)).collect()))
             })
             .collect();
+        let spheres = object::spheres(bytes);
+        let mut posed = BTreeMap::new();
+        let strikes = attacks.iter().map(|attack| {
+            let bone = usize::from(attack.bone);
+            let spheres: Vec<_> = spheres.iter().filter(|sphere| sphere.id == object::STRIKES && sphere.bone == bone).map(|sphere| (sphere.centre, sphere.radius)).collect();
+            let strike = |anim: &usize| {
+                let clip = (*numbers.get(*anim)?)?;
+                let keys = posed.entry(clip).or_insert_with(|| crate::player_moves::bone_keys(model.as_ref()?, animation?, clip, None));
+                let keys = keys.as_ref()?.iter().map(|bones| Some(crate::player_moves::rows(bones.get(bone)?))).collect::<Option<_>>()?;
+                Some(Strike { spheres: spheres.clone(), keys })
+            };
+            attack.chain.iter().map(strike).map(Option::unwrap_or_default).collect()
+        });
+        let strikes = strikes.collect();
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
         for throw in &mut ranged {
             let bone_then = || {
@@ -497,7 +522,7 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
-        Some(Self { ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

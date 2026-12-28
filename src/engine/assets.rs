@@ -207,7 +207,7 @@ impl AssetSource for ImmediateSource {
             let actor = ActorProfile::parse(&bytes)?;
             let textured = object::textured_mesh(&model);
             let monster = crate::monster_data::MonsterAttributes::parse(&bytes)
-                .map(|monster| monster.with_eye(&model).with_moves(&self.path, &bytes, &model));
+                .map(|monster| monster.with_eye(&bytes).with_moves(&self.path, &bytes, &model));
             let moves = (class == RenderClass::Raziel)
                 .then(|| crate::player_moves::PlayerMoves::load(&self.path, &bytes, &model))
                 .flatten()

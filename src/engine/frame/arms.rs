@@ -66,6 +66,20 @@ impl FrameState {
         }
     }
 
+    /// What has a weapon strikes with the one in the hand that its attack uses.
+    pub(super) fn ready_arms(&mut self) {
+        for (&id, brain) in &mut self.monsters {
+            let Some(bone) = brain.striking_bone() else { continue };
+            let Some(hands) = brain.setup.moves.as_ref().map(|moves| moves.hands) else { continue };
+            let arms = self.arms.iter().filter(|(_, arm)| arm.holder == id);
+            let spheres = arms.map(|(arm, held)| {
+                let weapon = self.weapons.get(arm).filter(|_| hands[held.hand].0 == bone);
+                weapon.into_iter().flat_map(|weapon| &weapon.edges).map(|edge| (edge.centre, edge.radius)).collect::<Vec<_>>()
+            });
+            brain.strikes_with(spheres.reduce(|all, more| [all, more].concat()));
+        }
+    }
+
     fn armed(&self, holder: LiveId, hand: usize) -> Option<LiveId> {
         self.arms.iter().find(|(_, arm)| **arm == Arm { holder, hand }).map(|(&id, _)| id)
     }

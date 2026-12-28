@@ -285,6 +285,8 @@ const FALL_CLIP: PlayerClip = PlayerClip::once(36, 4);
 const WALK_BLEND: u8 = 11;
 const SLOW_BLEND: u8 = 3;
 
+/// The clip of standing, of the motion map.
+const IDLE_CLIP: usize = 0;
 /// Idle, he plays this clip once every 900 frames.
 const FIDGET_EVERY: u64 = 900 * 2;
 use crate::engine::determinism::{WorldEntry, WorldState, world_state_hash_with_interactions};
@@ -1627,6 +1629,7 @@ impl FrameState {
         self.guest = main.prey().map(|prey| Prey {
             position: moved(prey.position),
             sight_point: moved(prey.sight_point),
+            body: prey.body.map(|body| body.map(|(at, radius)| (moved(at), radius))),
             ..prey
         });
         let view = main.player_view();
@@ -3175,6 +3178,7 @@ impl FrameState {
             self.plan_paths(&awake, &prey);
         }
         self.gather_brood();
+        self.ready_arms();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes) = (0, 0, false);
@@ -4424,7 +4428,20 @@ impl FrameState {
             attacking: self.player_swing.is_some(),
             // Raziel's angle 0 looks along +x, a monster's along -y.
             facing: self.body_facing().unwrap_or(0) + 0x400,
+            body: self.body_now(position),
         })
+    }
+
+    /// The spheres of his body as his clip poses them.
+    fn body_now(&self, position: [i32; 3]) -> Option<[([i32; 3], i32); 2]> {
+        let clip = match self.player_clip() {
+            Some(clip) if !clip.torso => clip.clip,
+            _ if !self.player_grounded => FALL_CLIP.clip,
+            _ => IDLE_CLIP,
+        };
+        let body = (*self.player_moves.bodies.get(clip)?)?;
+        let facing = self.body_facing().unwrap_or(1024) + 0x400;
+        Some(body.map(|(centre, radius)| (perception::body_point(position, centre, facing), radius)))
     }
 
     /// Whether a step of the player runs into the body of a standing monster.
