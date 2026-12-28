@@ -1589,7 +1589,7 @@ impl ActorAnimations {
                 });
                 continue;
             };
-            let Some(slots) = assets.bone_count(&object.name) else {
+            let Some(slots) = assets.bone_count(&object.look()) else {
                 // The file exists, but the actor's model did not resolve, so the
                 // slot count the bit planes need is unknown. Count it as
                 // unresolved rather than guessing a slot count.
@@ -1603,7 +1603,7 @@ impl ActorAnimations {
             // cannot play a clip either. It is reported as unresolved (rest),
             // not as a hard failure: one unreadable body must not stop the
             // window, and a wrong slot count is a reason to stay at rest.
-            let Some(animation) = assets.clips(path, &object.name) else {
+            let Some(animation) = assets.clips(path, &object.look()) else {
                 unresolved.push(UnresolvedActor {
                     id,
                     name: object.name.clone(),

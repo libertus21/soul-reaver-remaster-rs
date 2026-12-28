@@ -22,12 +22,11 @@ pub struct MonsterAttributes {
     pub default_variant: u8,
     /// `+0x19`: the bone the monster looks from.
     pub eye_bone: u8,
-    /// That bone's rest position in the model; zero until [`Self::with_eye`].
+    /// That bone's rest position in each variant; zero until [`Self::with_eye`].
     pub eye: Vec<[i32; 3]>,
     /// The variant sub-records (count at `+0x28`, pointer array at `+0x30`).
     pub variants: Vec<MonsterVariant>,
-    /// Its attacks and clips on each of its models, once [`Self::with_moves`] has
-    /// read them.
+    /// The attacks and clips of each variant, once [`Self::with_moves`] has read them.
     pub moves: Vec<Option<std::sync::Arc<MonsterMoves>>>,
 }
 
@@ -151,16 +150,29 @@ impl MonsterAttributes {
         Some(Self { flags: read_u32(data, at + 0x10)?, default_variant: *data.get(at + 0x16)?, eye_bone: *data.get(at + 0x19)?, eye: Vec::new(), variants, moves: Vec::new() })
     }
 
-    /// Its bytes with each of the models that its variants are, in the first place.
-    fn models<'a>(&self, bytes: &'a [u8]) -> impl Iterator<Item = Option<Vec<u8>>> + use<'a> {
-        let count = self.variants.iter().map(|variant| usize::from(variant.model) + 1).max().unwrap_or(1);
-        (0..count).map(|index| object::with_model(bytes, index))
+    /// What `read` makes of each variant: of the bytes with its model in the first
+    /// place and of its size. It reads only once those that are the same.
+    fn of_variants<T: Clone>(&self, bytes: &[u8], read: impl Fn(Vec<u8>, i16) -> Option<T>) -> Vec<Option<T>> {
+        let mut known: Vec<((u8, i16), Option<T>)> = Vec::new();
+        let one = |variant: &MonsterVariant| {
+            let form = (variant.model, variant.scale);
+            if let Some((_, read)) = known.iter().find(|(other, _)| *other == form) {
+                return read.clone();
+            }
+            let found = object::with_model(bytes, variant.model.into()).and_then(|bytes| read(bytes, variant.scale));
+            known.push((form, found.clone()));
+            found
+        };
+        self.variants.iter().map(one).collect()
     }
 
-    /// Fill [`Self::eye`] from the bones of its models.
+    /// Fill [`Self::eye`] from the bones of each variant.
     pub fn with_eye(mut self, bytes: &[u8]) -> Self {
-        let eye = |bytes: Option<Vec<u8>>| object::bone_rest_position(&object::parse_object(&bytes?).ok()?, usize::from(self.eye_bone));
-        self.eye = self.models(bytes).map(|model| eye(model).unwrap_or_default()).collect();
+        let eye = |bytes: Vec<u8>, scale: i16| {
+            let at = object::bone_rest_position(&object::parse_object(&bytes).ok()?, usize::from(self.eye_bone))?;
+            Some(at.map(|axis| axis * i32::from(scale) >> 12))
+        };
+        self.eye = self.of_variants(bytes, eye).into_iter().map(Option::unwrap_or_default).collect();
         self
     }
 
@@ -172,12 +184,11 @@ impl MonsterAttributes {
         let clips = std::fs::read(&file)
             .ok()
             .and_then(|sra| crate::sra::SraAnimation::load_beside(&file, sra, model.bones.len()).ok());
-        let read = |bytes: Option<Vec<u8>>| {
-            let bytes = bytes?;
+        let read = |bytes: Vec<u8>, scale: i16| {
             let clips = clips.clone().zip(object::parse_object(&bytes).ok()).map(|(clips, model)| clips.with_rest(&model));
-            MonsterMoves::parse(&bytes, clips.as_ref()).map(std::sync::Arc::new)
+            MonsterMoves::parse(&bytes, clips.as_ref()).map(|moves| std::sync::Arc::new(moves.sized(scale)))
         };
-        self.moves = self.models(bytes).map(read).collect();
+        self.moves = self.of_variants(bytes, read);
         self
     }
 

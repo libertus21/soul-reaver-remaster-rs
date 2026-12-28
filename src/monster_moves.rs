@@ -394,6 +394,19 @@ impl Ranged {
 }
 
 impl MonsterMoves {
+    /// The body of a variant of this size, 4096 for that of the model. Its blows
+    /// ([`Strike`]) and its steps stay as they are in the model.
+    pub fn sized(mut self, scale: i16) -> Self {
+        let sized = |side: i32| side * i32::from(scale) >> 12;
+        for (centre, radius) in &mut self.body {
+            (*centre, *radius) = (centre.map(sized), sized(*radius));
+        }
+        self.pelvis = sized(self.pelvis);
+        self.impaled_at = self.impaled_at.map(sized);
+        self.hung.values_mut().flatten().for_each(|at| *at = at.map(sized));
+        self
+    }
+
     /// Parse a monster model. `clips` is the model's `.SRA`; without it every
     /// clip is `None` and the monster stays where it is.
     pub fn parse(bytes: &[u8], clips: Option<&SraAnimation>) -> Option<Self> {
@@ -656,5 +669,15 @@ pub(crate) mod tests {
         let record: Vec<u8> = (0..0x28).collect();
         let burns = BurningBones::read(&record, 0).expect("bones");
         assert_eq!((burns.flames, burns.glows[2]), ([0x1B, 0x1C, 0x1D, 0x1E, 0x1F], [0x1B, 0x23]));
+    }
+
+    #[test]
+    fn a_bigger_variant_has_a_bigger_body() {
+        let hung = [(4, vec![[0, 0, 700]])].into();
+        let moves = MonsterMoves { body: vec![([100, 0, -400], 80)], pelvis: 300, impaled_at: [0, 20, 500], hung, ..MonsterMoves::default() };
+        assert_eq!(moves.clone().sized(0x1000), moves);
+        let big = moves.sized(0x1800);
+        assert_eq!((big.body, big.pelvis, big.impaled_at), (vec![([150, 0, -600], 120)], 450, [0, 30, 750]));
+        assert_eq!(big.hung[&4], [[0, 0, 1050]]);
     }
 }

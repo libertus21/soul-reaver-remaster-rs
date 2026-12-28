@@ -327,7 +327,7 @@ use crate::engine::follow_camera::{FollowCamera, Followed};
 use crate::engine::grip::{Flight, Grip};
 use crate::engine::monster_hurt::Exposure;
 use crate::engine::soul::{Devour, Soul};
-use crate::engine::live::{LiveArena, LiveId, LiveObject};
+use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
 use crate::engine::monster::{CRAWLER, CRAWLER_FLOOR, CRAWLER_REACH, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
 use crate::engine::climb::{self, Climb};
 use crate::engine::blood::{Bleeding, Blood, Flow, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
@@ -1261,6 +1261,7 @@ impl FrameState {
             visible: true,
             slot: None,
             anim_index: 0,
+            form: Default::default(),
             actor: None,
         };
         self.player = Some(self.live.spawn(object));
@@ -1733,6 +1734,7 @@ impl FrameState {
                     visible: true,
                     slot: None,
                     anim_index: 0,
+                    form: Default::default(),
                     actor: None,
                 };
                 self.player = Some(self.live.spawn(object));
@@ -4000,8 +4002,8 @@ impl FrameState {
     pub fn flying(&self) -> Vec<Wreck> {
         let whole = |bolt: &Bolt| {
             let (name, model) = bolt.thing?.model();
-            let name = if model == 0 { name.to_string() } else { format!("{name}{}{model}", crate::engine::scene::MODEL) };
-            let object = LiveObject { class: RenderClass::Unclassified, name, position: bolt.at, rotation: bolt.angles(), visible: true, slot: None, anim_index: 0, actor: None };
+            let name = crate::object::model_name(name, model.into());
+            let object = LiveObject { class: RenderClass::Unclassified, name, position: bolt.at, rotation: bolt.angles(), visible: true, slot: None, anim_index: 0, form: Default::default(), actor: None };
             Some(Wreck { id: crate::engine::flames::shot_id(bolt), object, splinters: Splinters::PLAIN, age: 0 })
         };
         self.bolts.iter().filter_map(whole).collect()
@@ -6784,6 +6786,7 @@ impl FrameState {
             if let Some(anchor) = spawn.anchor.as_mut() {
                 spawn.position = anchor.spawn_position(&self.realm);
             }
+            let form = spawn.monster.as_ref().map_or_else(Form::default, |setup| Form { model: setup.variant.model, scale: setup.variant.scale });
             let object = LiveObject {
                 class: spawn
                     .class
@@ -6794,6 +6797,7 @@ impl FrameState {
                 visible: true,
                 slot: None,
                 anim_index: 0,
+                form,
                 // Actor initialisation runs here, in stage 18, strictly after
                 // the class was captured at load-complete. It never feeds back
                 // into the class.

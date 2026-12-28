@@ -364,7 +364,6 @@ The picture is in `particles.md` §22.
   his clip has them, without the blend.
 - Without the clips on disk, a blow lands when he is within the attack's distance
   + 150, 45° of its front and 250 of its height.
-- Every variant is drawn with the first model of its object and at full size.
 - A monster at the edge of the room next to his does not always cross into it, and
   its lunge falls short.
 - The room around it is measured when it is needed. The original refreshes one

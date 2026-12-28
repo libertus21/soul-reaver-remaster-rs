@@ -49,7 +49,36 @@ pub struct LiveObject {
     pub visible: bool,
     pub slot: Option<usize>,
     pub anim_index: u16,
+    pub form: Form,
     pub actor: Option<ActorRuntime>,
+}
+
+/// Which of the models of its object a monster is, and how big, 4096 for the
+/// size of the model (`docs/notes/monster-params.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Form {
+    pub model: u8,
+    pub scale: i16,
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        Self { model: 0, scale: 0x1000 }
+    }
+}
+
+impl Form {
+    /// How many times the size of the model it is.
+    pub fn size(self) -> f32 {
+        f32::from(self.scale) / 4096.0
+    }
+}
+
+impl LiveObject {
+    /// The name of the model it is drawn with.
+    pub fn look(&self) -> String {
+        crate::object::model_name(&self.name, self.form.model.into())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +247,7 @@ mod tests {
             visible: true,
             slot: None,
             anim_index: 0,
+            form: Default::default(),
             actor: None,
         }
     }
@@ -364,5 +394,13 @@ mod tests {
         assert_eq!(ids(&first), ids(&second));
         assert_eq!(ids(&first), vec![(2, 0), (1, 1)]);
         assert_eq!(names(&first), vec!["c", "d"]);
+    }
+
+    #[test]
+    fn a_grown_vampire_is_drawn_with_a_model_of_its_own() {
+        let young = object("skinner");
+        assert_eq!((young.look().as_str(), young.form.size()), ("skinner", 1.0));
+        let grown = LiveObject { form: super::Form { model: 1, scale: 0x1800 }, ..young };
+        assert_eq!((grown.look().as_str(), grown.form.size()), ("skinner#1", 1.5));
     }
 }

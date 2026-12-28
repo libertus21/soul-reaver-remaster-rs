@@ -270,6 +270,7 @@ pub(crate) mod tests {
                 visible: true,
                 slot: None,
                 anim_index: 0,
+                form: Default::default(),
                 actor: None,
             })
         };

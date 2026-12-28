@@ -824,6 +824,14 @@ fn suffix_key(name: &str) -> Option<[u8; 4]> {
     Some(key)
 }
 
+/// What comes between the name of an object and the number of one of its models.
+const MODEL: char = '#';
+
+/// The name of model `index` of the object `name`.
+pub fn model_name(name: &str, index: usize) -> String {
+    if index == 0 { name.to_string() } else { format!("{name}{MODEL}{index}") }
+}
+
 /// Resolve placed-object names to archived models through the index suffix.
 /// The index is loaded once; resolved meshes are cached per placed name.
 pub struct ModelResolver {
@@ -876,12 +884,6 @@ impl ModelResolver {
             self.textured_cache.insert(name.to_string(), mesh);
         }
         self.textured_cache.get(name).cloned().flatten()
-    }
-
-    /// Model number `index` of `name`.
-    pub fn textured_model(&self, name: &str, index: usize) -> Option<TexturedMesh> {
-        let model = parse_object(&with_model(&self.read_bytes(name)?, index)?).ok()?;
-        Some(TexturedMesh { corners: light_corners(&model, &self.normals, &[]), ..textured_mesh(&model) })
     }
 
     /// The corners of `name` for the marks on its skin: which each bone has, where
@@ -989,8 +991,12 @@ impl ModelResolver {
         self.monster_cache.get(name).and_then(Option::as_ref)
     }
 
-    /// The archived container called `name`, or the loose one.
+    /// The archived container called `name`, or the loose one. One of
+    /// [`model_name`] has that model in the first place.
     pub fn read_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        if let Some((name, model)) = name.split_once(MODEL) {
+            return with_model(&self.read_bytes(name)?, model.parse().ok()?);
+        }
         self.archived_bytes(name).or_else(|| crate::loose::object_bytes(&self.path, name))
     }
 

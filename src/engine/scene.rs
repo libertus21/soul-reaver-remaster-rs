@@ -82,6 +82,14 @@ pub struct SourceMesh {
 }
 
 impl SourceMesh {
+    /// The same, `size` times as big.
+    fn sized(mut self, size: f32) -> Self {
+        if size != 1.0 {
+            self.positions.iter_mut().for_each(|at| *at = at.map(|side| side * size));
+        }
+        self
+    }
+
     pub(crate) fn from_room(room: level::RoomMesh) -> Self {
         let count = room.vertices.len();
         let uvs = if room.uvs.len() == count {
@@ -511,9 +519,6 @@ pub struct SceneAssets {
     /// The frames of 1/30 s since the game began, for the textures that move.
     count: u32,
 }
-
-/// What comes between the name of an object and the number of one of its models.
-pub const MODEL: char = '#';
 
 impl SceneAssets {
     /// Load the room geometry and, when requested, validate its texture pages.
@@ -948,7 +953,7 @@ impl SceneAssets {
                 let hangs = posed_by_id.get(&id).is_some_and(|pose| pose.rotation.is_some());
                 let turns = matches!(object.class, RenderClass::Raziel | RenderClass::Monster) && !hangs;
                 let mut posed = posed_by_id.get(&id).and_then(|pose| {
-                    self.posed_mesh(&object.name, pose.yaw_binary, pose.animation.as_deref())
+                    self.posed_mesh(object, pose.yaw_binary, pose.animation.as_deref())
                 });
                 let placed = posed_by_id.get(&id).and_then(|pose| pose.position).unwrap_or(object.position);
                 let rotation = posed_by_id.get(&id).and_then(|pose| pose.rotation).unwrap_or(object.rotation);
@@ -959,7 +964,7 @@ impl SceneAssets {
                 let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
                 // Its marks are as black as the fire made them.
                 shine.charred &= skin.is_none();
-                let key = (object.name.clone(), rotation, shine.groups, shine.faint, unit);
+                let key = (object.look(), rotation, shine.groups, shine.faint, unit);
                 let known = if posed.is_none() { handles.get(&key).copied() } else { None };
                 let handle = known.unwrap_or_else(|| {
                     let handle = MeshHandle(meshes.len() as u32);
@@ -967,7 +972,7 @@ impl SceneAssets {
                         Some(mesh) => remap_mesh(mesh, &mut material_pages, &mut page_indices),
                         None => {
                             handles.insert(key, handle);
-                            self.object_mesh(&object.name)
+                            self.body_mesh(object)
                                 .map(|mut mesh| {
                                     mesh.turn_placed(rotation);
                                     mesh
@@ -983,7 +988,7 @@ impl SceneAssets {
                     } else if unit.is_none() || look.is_some() {
                         self.light(id, unit, shine, object.class, placed, &mut data, look);
                     }
-                    if let Some((skin, rest)) = skin.as_ref().zip(self.object_mesh(&object.name)) {
+                    if let Some((skin, rest)) = skin.as_ref().zip(self.body_mesh(object)) {
                         skin.show(&mut data, &rest.positions);
                     }
                     if let Some(cut) = shine.dissolving.and_then(|body| self.cut(object, posed_by_id.get(&id).copied(), body)) {
@@ -1011,7 +1016,7 @@ impl SceneAssets {
         let debris = std::mem::take(&mut self.debris);
         for Debris { wreck, unit, shift, part, pose, shine } in &debris {
             // A body already looks where it looked.
-            let posed = pose.as_ref().and_then(|pose| self.posed_mesh(&wreck.object.name, pose.yaw_binary, pose.animation.as_deref()));
+            let posed = pose.as_ref().and_then(|pose| self.posed_mesh(&wreck.object, pose.yaw_binary, pose.animation.as_deref()));
             let turns = matches!(wreck.object.class, RenderClass::Raziel | RenderClass::Monster) && pose.as_ref().is_none_or(|pose| pose.rotation.is_none());
             let posed = posed.map(|mut mesh| {
                 if !turns {
@@ -1021,7 +1026,7 @@ impl SceneAssets {
                 mesh
             });
             let Some(mesh) = posed.or_else(|| {
-                let mut mesh = self.object_mesh(&wreck.object.name)?.moved(self.count);
+                let mut mesh = self.body_mesh(&wreck.object)?.moved(self.count);
                 mesh.turn_placed(wreck.object.rotation);
                 Some(mesh)
             }) else {
@@ -1063,19 +1068,22 @@ impl SceneAssets {
 
     fn posed_mesh(
         &mut self,
-        name: &str,
+        object: &LiveObject,
         yaw_binary: f32,
         animation: Option<&[crate::pose::SlotPose]>,
     ) -> Option<SourceMesh> {
         let mesh = self.resolver.as_mut().and_then(|resolver| {
-            resolver.posed_textured_with_poses(name, yaw_binary, animation)
+            resolver.posed_textured_with_poses(&object.look(), yaw_binary, animation)
         })?;
-        Some(SourceMesh::from_textured(mesh).moved(self.count))
+        Some(SourceMesh::from_textured(mesh).moved(self.count).sized(object.form.size()))
     }
 
-    /// See [`ModelResolver::bones_of`].
-    pub fn bones_of(&mut self, name: &str, poses: &[crate::pose::SlotPose], bone: usize) -> Option<(Vec<crate::pose::PoseMatrix>, usize)> {
-        self.resolver.as_mut()?.bones_of(name, poses, bone)
+    /// [`ModelResolver::bones_of`] of a body as big as it is.
+    pub fn bones_of(&mut self, object: &LiveObject, poses: &[crate::pose::SlotPose], bone: usize) -> Option<(Vec<crate::pose::PoseMatrix>, usize)> {
+        let (mut bones, parent) = self.resolver.as_mut()?.bones_of(&object.look(), poses, bone)?;
+        let size = object.form.size();
+        bones.iter_mut().for_each(|bone| bone.translation = bone.translation.map(|side| side * size));
+        Some((bones, parent))
     }
 
     /// The archived bytes of an object.
@@ -1099,12 +1107,16 @@ impl SceneAssets {
     /// The corners of a monster in this pose, in its level.
     pub fn skin(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Body> {
         let bones = self.bone_places(object, pose)?;
-        Some(Body { bones, ..self.resolver.as_mut()?.skin(&object.name)? })
+        let size = object.form.size();
+        let mut body = Body { bones, ..self.resolver.as_mut()?.skin(&object.look())? };
+        body.corners.iter_mut().for_each(|corner| *corner = corner.map(|side| (side as f32 * size).round() as i32));
+        body.rest.iter_mut().for_each(|corner| *corner = corner.map(|side| side * size));
+        Some(body)
     }
 
     /// The faces of a monster in this pose, in its level.
     pub fn body(&mut self, object: &LiveObject, pose: &ActorPose) -> Option<(Vec<[f32; 3]>, Vec<u32>)> {
-        let mut mesh = self.posed_mesh(&object.name, pose.yaw_binary, pose.animation.as_deref())?;
+        let mut mesh = self.posed_mesh(object, pose.yaw_binary, pose.animation.as_deref())?;
         if let Some(rotation) = pose.rotation {
             crate::pose::turn_placed(mesh.positions.iter_mut(), rotation);
         }
@@ -1113,23 +1125,25 @@ impl SceneAssets {
 
     /// Where a body that breaks comes apart.
     fn seams(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Seams> {
-        let known = match self.seams.get(&object.name) {
+        let look = object.look();
+        let known = match self.seams.get(&look) {
             Some(known) => known.clone(),
             None => {
-                let found = self.resolver.as_mut().and_then(|resolver| resolver.seams(&object.name));
-                self.seams.insert(object.name.clone(), found.clone());
+                let found = self.resolver.as_mut().and_then(|resolver| resolver.seams(&look));
+                self.seams.insert(look, found.clone());
                 found
             }
         };
         let at = pose.and_then(|pose| pose.position).unwrap_or(object.position);
         let bones = self.bones_in_world(object, pose)?;
-        Some(Seams { bones: bones.iter().map(|bone| [0, 1, 2].map(|axis| (bone[axis] - at[axis]) as f32)).collect(), ..known? })
+        let known = known?;
+        Some(Seams { bones: bones.iter().map(|bone| [0, 1, 2].map(|axis| (bone[axis] - at[axis]) as f32)).collect(), radius: known.radius * object.form.size(), ..known })
     }
 
     /// The same, with how they are turned.
     pub fn bone_places(&mut self, object: &LiveObject, pose: Option<&ActorPose>) -> Option<Vec<Place>> {
         let slots = pose.and_then(|pose| pose.animation.as_deref()).unwrap_or_default();
-        let (bones, _) = self.bones_of(&object.name, slots, 0)?;
+        let (bones, _) = self.bones_of(object, slots, 0)?;
         let at = pose.and_then(|pose| pose.position).unwrap_or(object.position);
         let turn = match pose {
             Some(pose) if pose.rotation.is_none() && matches!(object.class, RenderClass::Raziel | RenderClass::Monster) => [0, 0, pose.yaw_binary as i16],
@@ -1143,7 +1157,11 @@ impl SceneAssets {
         Some(bones.iter().map(place).collect())
     }
 
-    /// A name and [`MODEL`] with a number is that model of the object.
+    /// The mesh of an object at rest, as big as it is.
+    fn body_mesh(&mut self, object: &LiveObject) -> Option<SourceMesh> {
+        Some(self.object_mesh(&object.look())?.sized(object.form.size()))
+    }
+
     fn object_mesh(&mut self, name: &str) -> Option<SourceMesh> {
         if let Some(cached) = self.cache.get(name) {
             return cached.clone();
@@ -1151,10 +1169,7 @@ impl SceneAssets {
         let mesh = self
             .resolver
             .as_mut()
-            .and_then(|resolver| match name.split_once(MODEL) {
-                Some((name, model)) => resolver.textured_model(name, model.parse().ok()?),
-                None => resolver.textured(name),
-            })
+            .and_then(|resolver| resolver.textured(name))
             .map(SourceMesh::from_textured);
         self.cache.insert(name.to_string(), mesh.clone());
         mesh
@@ -1501,6 +1516,7 @@ mod tests {
             visible: true,
             slot: None,
             anim_index: 0,
+            form: Default::default(),
             actor: None,
         }
     }
