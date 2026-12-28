@@ -132,7 +132,7 @@ impl FrameState {
             note(if switch.is_door() { DOOR } else { SWITCH }, true);
         }
         note(GATE, warps);
-        note(WEAPON, self.player_lift.as_ref().is_some_and(|lift| !lift.dropping));
+        note(WEAPON, self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Take));
         note(MONSTER, self.player_swing.is_some());
         note(STUNNED, self.player_grip.is_some());
         note(SPEAR, self.player_stab.as_ref().is_some_and(|stab| !stab.fails && stab.means == Means::Staff));

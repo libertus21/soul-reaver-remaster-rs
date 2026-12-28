@@ -2096,8 +2096,13 @@ impl FrameState {
             return Some(PlayerClip::looped(SLIDE_CLIPS[usize::from(slide.back)], SLIDE_BLEND));
         }
         if let Some(lift) = &self.player_lift {
-            let clip = PlayerClip::once(lift.gait.clips[0], lift.gait.blend);
-            return Some(PlayerClip { serial: lift.play.serial(), torso: true, ..clip });
+            use crate::engine::weapons::Hands;
+            let clip = PlayerClip { serial: lift.play.serial(), ..PlayerClip::once(lift.gait.clips[0], lift.gait.blend) };
+            match lift.hands {
+                Hands::Take => return Some(PlayerClip { torso: true, ..clip }),
+                Hands::Lay if !self.player_crouching => {}
+                Hands::Lay | Hands::Put => return Some(PlayerClip { sections: Some(lift.gait.clips), ..clip }),
+            }
         }
         if self.player_crouching {
             // The crouch state's hold: clip 4, 8 interpolation frames, loop.
@@ -3645,30 +3650,24 @@ impl FrameState {
     }
 
     /// His weapon (`docs/notes/weapons.md`): the action button picks up a
-    /// liftable one lying near his feet, a crouch press puts the held one
-    /// down, and the held one stays in his hand. `true` when the action
+    /// liftable one lying near his feet, or crouched lays the held one down
+    /// ([`Self::tick_put_down`]), and the held one stays in his hand. `true` when the action
     /// press of this tick went to a pick-up.
     fn tick_lift(&mut self) -> bool {
-        use crate::engine::weapons::Lift;
+        use crate::engine::weapons::{Hands, Lift};
         let moves = Arc::clone(&self.player_moves);
         let Some(feet) = self.player_position() else { return false };
         let mut taken = false;
+        // Whatever takes him out of the crouch leaves the weapon in his hand.
+        self.player_lift = self.player_lift.take().filter(|lift| lift.hands != Hands::Lay || self.player_crouching);
         if let Some(mut lift) = self.player_lift.take() {
             if !lift.tick() {
                 self.player_lift = Some(lift);
-            } else if lift.dropping {
+            } else if lift.hands != Hands::Take {
                 self.drop_weapon();
             }
-        } else if let Some(held) = self.player_held {
-            let class = self.weapons.get(&held).map_or(0, |weapon| weapon.class);
-            if self.player_grounded && self.current_input.is_pressed(InputButton::Crouch) {
-                self.climb_plays += 1;
-                self.player_lift = Lift::start(&moves, class, true, self.climb_plays);
-                if self.player_lift.is_none() {
-                    self.drop_weapon();
-                }
-            }
-        } else if self.player_grounded
+        } else if self.player_held.is_none()
+            && self.player_grounded
             && self.player_jump.is_none()
             && self.player_swing.is_none()
             && !self.player_crouching
@@ -3677,7 +3676,7 @@ impl FrameState {
         {
             if let Some((_, id, class)) = self.weapon_in_reach(feet) {
                 self.climb_plays += 1;
-                self.player_lift = Lift::start(&moves, class, false, self.climb_plays);
+                self.player_lift = Lift::start(&moves, class, Hands::Take, self.climb_plays);
                 self.player_held = Some(id);
                 self.pull_out(id);
                 (taken, self.grasped) = (true, true);
@@ -3685,6 +3684,44 @@ impl FrameState {
         }
         self.carry_weapon();
         taken
+    }
+
+    /// Crouched, the action button lays down what he holds, and does nothing with
+    /// empty hands. Returns whether that keeps him where he is: he was walking.
+    fn tick_put_down(&mut self) -> bool {
+        use crate::engine::weapons::{Hands, Lift};
+        if self.player_lift.is_none()
+            && self.is_low()
+            && self.player_grounded
+            && self.player_jump.is_none()
+            && self.player_swing.is_none()
+            && !self.player_health.dying()
+            && self.current_input.is_pressed(InputButton::Action)
+            && let Some(held) = self.player_held
+        {
+            let class = self.weapons.get(&held).map_or(0, |weapon| weapon.class);
+            let hands = if self.player_crouching { Hands::Lay } else { Hands::Put };
+            let moves = Arc::clone(&self.player_moves);
+            self.climb_plays += 1;
+            self.player_lift = Lift::start(&moves, class, hands, self.climb_plays);
+            if self.player_lift.is_none() {
+                self.drop_weapon();
+                return true;
+            }
+        } else if !self.puts_down() {
+            return false;
+        } else {
+            self.tick_lift();
+        }
+        let stays = self.puts_down();
+        if stays {
+            self.stride = Stride::Still;
+        }
+        stays
+    }
+
+    fn puts_down(&self) -> bool {
+        self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Put)
     }
 
     /// The weapon he holds stays at his hand.
@@ -3804,7 +3841,8 @@ impl FrameState {
             && self.player_lift.is_none()
             && self.player_devour.is_none();
         let buttons: &[_] = if means == Means::Reaver { &[InputButton::Throw] } else { &[InputButton::Action, InputButton::Throw] };
-        let pressed = buttons.iter().any(|&button| self.current_input.is_pressed(button));
+        // Crouched, the action button lays the weapon down.
+        let pressed = buttons.iter().any(|&button| self.current_input.is_pressed(button) && (button != InputButton::Action || !self.is_low()));
         if !ready || !pressed {
             return false;
         }
@@ -5980,7 +6018,7 @@ impl FrameState {
         if !slides && !reels {
             self.tick_look();
         }
-        if !slides && !reels && (self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
+        if !slides && !reels && (self.tick_put_down() || self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
             self.player_moving = false;
             return;
         }
@@ -5998,7 +6036,8 @@ impl FrameState {
         let mut stood_up_by_stick = false;
         let faces = self.takes_stance(busy);
         if self.player_crouching {
-            if !self.player_grounded || !self.current_input.is_held(InputButton::Crouch) {
+            // He does not stand up before the weapon is on the floor.
+            if !self.player_grounded || !self.current_input.is_held(InputButton::Crouch) && self.player_lift.is_none() {
                 self.player_crouching = false;
             } else if axis_held {
                 self.player_crouching = false;
@@ -9345,6 +9384,65 @@ pub(crate) mod tests {
         frame.weapons.get_mut(&held).expect("held").class = 8;
         (frame.player_held, frame.player_crouching) = (Some(held), true);
         assert_eq!(sections(&frame), Some([4, 9, 9]));
+    }
+
+    /// Crouched with a torch in his hand, and with clips to lay it down.
+    fn crouched_with_torch() -> (FrameState, LiveId) {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 10] };
+        let gait = |clips| Some(crate::player_moves::Gait { clips, blend: 7, looping: false, motion: motion.clone() });
+        let (drops, lays) = (vec![None, None, gait([3, 105, 69])], vec![None, None, gait([4, 222, 0])]);
+        frame.set_player_moves(super::PlayerMoves { drops, lays, ..Default::default() });
+        tick(&mut frame, 0);
+        let object = frame.live.get(frame.player.expect("player")).expect("live").clone();
+        let held = frame.live.spawn(object);
+        frame.weapons.insert(held, torch_weapon(true));
+        frame.player_held = Some(held);
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        (1..100).for_each(|index| tick(&mut frame, index));
+        (frame, held)
+    }
+
+    #[test]
+    fn the_crouch_keeps_the_weapon_and_the_action_button_lays_it_down() {
+        let (mut frame, held) = crouched_with_torch();
+        assert_eq!((frame.player_held, frame.player_crouching), (Some(held), true), "the crouch alone does not");
+        tap(&mut frame, InputButton::Action);
+        frame.queue_input(InputEvent::release(InputButton::Crouch));
+        tick(&mut frame, 100);
+        assert_eq!(frame.player_clip().and_then(|clip| clip.sections), Some([4, 222, 0]));
+        assert!(frame.player_crouching && frame.player_held.is_some(), "he stays down until it is there");
+        (101..200).for_each(|index| tick(&mut frame, index));
+        assert_eq!((frame.player_held, frame.player_crouching, frame.player_lift.is_none()), (None, false, true));
+        assert!(frame.weapons.contains_key(&held) && frame.player_swing.is_none());
+    }
+
+    #[test]
+    fn the_stick_takes_him_away_with_the_weapon_still_in_his_hand() {
+        let (mut frame, held) = crouched_with_torch();
+        tap(&mut frame, InputButton::Action);
+        tick(&mut frame, 100);
+        assert!(frame.player_lift.is_some());
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        (101..200).for_each(|index| tick(&mut frame, index));
+        assert_eq!((frame.player_held, frame.player_lift.is_none()), (Some(held), true));
+    }
+
+    #[test]
+    fn walking_crouched_he_stops_to_put_it_down() {
+        let (mut frame, _) = crouched_with_torch();
+        frame.player_crouching = false;
+        let play = super::Play::new(3, &crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 10] }, true, 1);
+        frame.stride = super::Stride::Creep { low: true, play };
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        tap(&mut frame, InputButton::Action);
+        tick(&mut frame, 100);
+        let at = frame.player_position();
+        assert_eq!(frame.player_clip().and_then(|clip| clip.sections), Some([3, 105, 69]));
+        (101..110).for_each(|index| tick(&mut frame, index));
+        assert_eq!((frame.player_position(), frame.player_held.is_some()), (at, true));
+        (110..200).for_each(|index| tick(&mut frame, index));
+        assert!(frame.player_held.is_none() && frame.player_position() != at, "and then he goes on");
     }
 
     #[test]

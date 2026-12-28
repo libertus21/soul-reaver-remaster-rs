@@ -118,7 +118,7 @@ These are the keys of the original. The options of the game change them, and an 
 | `W` `A` `S` `D` | move |
 | Mouse | turn the camera |
 | `Space` | jump; again in the air and held, glide |
-| `Ctrl` | crouch, or put down the weapon; with `Space`, high jump |
+| `Ctrl` | crouch; with the attack button, put down the weapon; with `Space`, high jump |
 | `Shift` | sneak |
 | Left click | attack, or use what is near: a door, a block, a weapon, a stunned vampire |
 | `Q` held | aim; let go to throw, or finish a weak vampire with the Soul Reaver |

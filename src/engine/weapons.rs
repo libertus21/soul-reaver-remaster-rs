@@ -247,21 +247,37 @@ fn read_weapon(data: &[u8], kind: u16, at: usize) -> Option<Weapon> {
     })
 }
 
-/// His pick-up or put-down: the torso clip of the weapon's class.
+/// What his hands do with a weapon that lies or goes to the floor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hands {
+    Take,
+    /// He is crouched, and stays so.
+    Lay,
+    /// He was walking crouched. He stops, and stands up with it.
+    Put,
+}
+
+/// His pick-up or put-down: the clip of the weapon's class.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lift {
     pub play: Play,
     pub gait: Gait,
-    /// It puts the weapon down; the weapon leaves his hand at its end.
-    pub dropping: bool,
+    /// The weapon leaves his hand at the end, unless he takes it.
+    pub hands: Hands,
 }
 
 impl Lift {
     /// The clip for a weapon of `class`, if he has one.
-    pub fn start(moves: &PlayerMoves, class: u8, dropping: bool, serial: u64) -> Option<Self> {
-        let clips = if dropping { &moves.drops } else { &moves.lifts };
-        let gait = clips.get(usize::from(class))?.clone()?;
-        Some(Self { play: Play::new(gait.clips[0], &gait.motion, false, serial), gait, dropping })
+    pub fn start(moves: &PlayerMoves, class: u8, hands: Hands, serial: u64) -> Option<Self> {
+        let class = usize::from(class);
+        let gait = match hands {
+            Hands::Take => moves.lifts.get(class),
+            // Any class past the third takes the last row.
+            Hands::Lay => moves.lays.get(class.min(4)),
+            Hands::Put => moves.drops.get(class),
+        };
+        let gait = gait?.clone()?;
+        Some(Self { play: Play::new(gait.clips[1], &gait.motion, false, serial), gait, hands })
     }
 
     /// One tick; `true` once the clip is over.

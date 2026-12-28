@@ -2,7 +2,7 @@
 
 Staffs, spears, torches and heavy urns or boulders lie in the world. Raziel
 picks one up with the action button, carries it, fights with it, and puts it
-down by crouching. He runs vampires through with it, burns them with a torch
+down from the crouch. He runs vampires through with it, burns them with a torch
 and throws it.
 
 ## 1. The record
@@ -108,9 +108,19 @@ urns 178 to 200. Thrown, the weapon leaves from there too.
 
 ## 4. Putting it down
 
-The original enters the put-down state from the crouch: crouching while
-holding a weapon plays the class's put-down clip on the torso. When that clip
-ends the weapon leaves his hand and falls.
+Crouching does not put it down: he crouches with it in his hand. The action button does
+(CONFIRMED). With empty hands it does nothing there, so he has no blow from the crouch.
+
+- **Crouched and still.** The group `+0x280` of the clips of what he holds
+  (`raziel-animation.md`), once: legs 4, chest 83, 222 or 99, or 4 for any other class,
+  with blend 7, 7, 2 or 3. He stays crouched.
+  - Letting go of the crouch button does not stand him up until it is over.
+  - The stick or a jump cuts it short, and the weapon stays in his hand.
+- **Walking crouched.** He stops. Legs 3, head 69 and the chest's clip of the table in §3,
+  once with blend 3. The stick does nothing meanwhile, and then he stands.
+
+When the clip of his chest ends, the weapon leaves his hand and falls. A blow cuts both
+short, and the weapon stays in his hand.
 
 ## 5. Fighting with it
 
@@ -340,7 +350,7 @@ an object's list (`particles.md` §1). That one only makes the pieces: the scrip
   position.
 - `FrameState::tick_lift` runs after switches and blocks and before attacks:
   - an action press picks up the nearest liftable weapon;
-  - a crouch press puts the held one down;
+  - `tick_put_down` is §4, and `Hands` which of the clips it is;
   - each tick the held weapon follows his hand.
 - `AttackClip.held` is bone 49 at every key of an attack clip, and
   `Swing::edges` puts the weapon's spheres on it.
@@ -411,8 +421,8 @@ Picking up was checked in `skinnr4` with the script
 - Raziel starts 414 units from an `stdskin`.
 - At tick 10 he picks it up and clip 11 plays on his torso.
 - He walks 900 units with it in his hand.
-- The crouch press at tick 72 plays clip `0x53`. Before tick 80 his hand is
-  empty and the staff lies on the floor.
+- That was before §4 was right: the crouch press alone put it down. Now he crouches with
+  the staff in his hand, and the action button leaves it on the floor (seen in the window).
 
 ## Limits
 
@@ -426,8 +436,6 @@ Picking up was checked in `skinnr4` with the script
 - The game state keeps a held weapon at his hand's rest position turned with
   him; that is where it falls from. Only its drawing and its spheres follow the
   animated bone, and without `OBJECT/RAZIEL.SRA` the drawing does not either.
-- The original puts the weapon down when the crouch is released during the
-  crouch-down clip. We drop it on the press and he does not crouch.
 - A vampire's soul goes back at once when the weapon is pulled out. In the
   original a soul that can still be reached flies back to the body first. A
   soul placed elsewhere for a corpse is not tied to it.

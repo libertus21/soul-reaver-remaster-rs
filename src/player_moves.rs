@@ -223,6 +223,8 @@ pub struct PlayerMoves {
     /// (`docs/notes/weapons.md` §3); `None` where the class has none.
     pub lifts: Vec<Option<Gait>>,
     pub drops: Vec<Option<Gait>>,
+    /// The same from the crouch, where he stays down.
+    pub lays: Vec<Option<Gait>>,
     /// Running a vampire through with a staff (`docs/notes/weapons.md` §6).
     pub stab: Option<Gait>,
     /// Setting fire to one with a torch.
@@ -398,6 +400,17 @@ const ARMED_GROUPS: usize = 27;
 /// His chest when he stands idle, which is in the code.
 const ARMED_IDLE: [usize; 4] = [50, 84, 98, 117];
 
+/// Laying each weapon class down from the crouch. It lasts as long as the clip of his chest.
+fn lays(data: &[u8], block: usize, animation: &SraAnimation) -> Vec<Option<Gait>> {
+    let rows = u32_at(data, block + ARMED_ROWS).filter(|&rows| rows != 0);
+    let lay = |class: usize| {
+        let row = data.get(rows? + LAY_ROWS + 8 * class..)?.get(..4)?;
+        let clips = [row[0], row[1], row[2]].map(usize::from);
+        Some(Gait { clips, ..Gait::of([clips[1]; 3], row[3], animation)? })
+    };
+    std::iter::once(None).chain((0..4).map(lay)).collect()
+}
+
 fn armed(data: &[u8], block: usize) -> [Arc<Armed>; 4] {
     let rows = u32_at(data, block + ARMED_ROWS).filter(|&rows| rows != 0);
     [0, 1, 2, 3].map(|class| {
@@ -496,6 +509,10 @@ fn devours(model: &ObjectModel, animation: &SraAnimation) -> Option<Devours> {
 /// blend, and the bone a held weapon hangs from.
 const LIFTS: [usize; 5] = [0, 11, 11, 97, 16];
 const DROPS: [usize; 4] = [0, 0x53, 0x69, 99];
+/// His legs and his head as he stops to put one down.
+const DROP_BODY: [usize; 2] = [3, 69];
+/// The group of [`ARMED_ROWS`] that he plays crouched to lay one down.
+const LAY_ROWS: usize = 0x280;
 const LIFT_BLEND: u8 = 3;
 /// The clip that runs a vampire through, from the code.
 const STAB: usize = 59;
@@ -839,7 +856,9 @@ impl PlayerMoves {
         let devours = devours(model, animation);
         let grips = grips(data, block, model, animation);
         let torso = |clips: &[usize]| clips.iter().map(|&clip| (clip != 0).then(|| Gait::of([clip; 3], LIFT_BLEND, animation)).flatten()).collect();
-        let (lifts, drops) = (torso(&LIFTS), torso(&DROPS));
+        let lifts: Vec<Option<Gait>> = torso(&LIFTS);
+        let drops = torso(&DROPS).into_iter().map(|gait| gait.map(|gait| Gait { clips: [DROP_BODY[0], gait.clips[1], DROP_BODY[1]], ..gait })).collect();
+        let lays = lays(data, block, animation);
         let stab = Gait::of([STAB; 3], LIFT_BLEND, animation).map(|gait| Gait { clips: [STAB, STAB, 0], ..gait });
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
         let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
@@ -852,7 +871,7 @@ impl PlayerMoves {
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

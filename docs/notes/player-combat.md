@@ -111,5 +111,5 @@ plus its root travel.
 
 Held weapons: `weapons.md` §5. The Soul Reaver: `soul-reaver.md` §5.
 
-**Not modelled:** the glow, attacks from the crouch, and the original's blend when
+**Not modelled:** the glow, and the original's blend when
 only the torso changes its clip.
