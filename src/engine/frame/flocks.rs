@@ -26,7 +26,7 @@ impl FrameState {
 
     /// Two monsters that ran into each other come apart. One that stood still
     /// since `stood` stays: only who moves gives way.
-    pub(super) fn part_bodies(&mut self, stood: &[(LiveId, [i32; 3])], prey: &Prey) {
+    pub(super) fn part_bodies(&mut self, stood: &[(LiveId, [i32; 3])]) {
         let solid = |&&(id, _): &&(LiveId, [i32; 3])| self.monsters.get(&id).is_some_and(|brain| brain.is_solid() && !brain.setup.boss && !brain.is_leg());
         let solid: Vec<_> = stood.iter().filter(solid).copied().collect();
         for (index, &(one, was)) in solid.iter().enumerate() {
@@ -39,20 +39,67 @@ impl FrameState {
                 let [body, other] = [(one, at), (two, other_at)].map(|(id, at)| self.monsters[&id].body(at));
                 let Some(way) = way_out(&body, &other) else { continue };
                 for (id, at, moved, way) in [(one, at, at != was, way), (two, other_at, other_at != other_was, way.map(|part| -part))] {
-                    // One that a scene leads goes where it is sent.
-                    let brain = &self.monsters[&id];
-                    if !moved || brain.duty() {
-                        continue;
-                    }
-                    let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
-                    let beyond = brain.is_free().then_some(&self.roamer_ground);
-                    let to = monster_step(self.world.monster_walls(), beyond, at, way, prey.position, body);
-                    if let Ok(object) = self.live.get_mut(id) {
-                        object.position = to;
+                    if moved {
+                        self.shove_monster(id, at, way);
                     }
                 }
             }
         }
+    }
+
+    /// One that a scene leads goes where it is sent.
+    fn shove_monster(&mut self, id: LiveId, at: [i32; 3], way: [i32; 2]) {
+        let brain = &self.monsters[&id];
+        if brain.duty() {
+            return;
+        }
+        let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
+        let beyond = brain.is_free().then_some(&self.roamer_ground);
+        let to = monster_step(self.world.monster_walls(), beyond, at, way, body);
+        if let Ok(object) = self.live.get_mut(id) {
+            object.position = to;
+        }
+    }
+
+    /// The monsters push him out of their bodies, even if he stands still. He
+    /// pushes back those that moved, but not a boss.
+    pub(super) fn part_from_player(&mut self, stood: &[(LiveId, [i32; 3])], prey: &Prey) {
+        let Some(body) = prey.body else { return };
+        let mut away = [0; 2];
+        for &(id, was) in stood {
+            let (Some(brain), Ok(object)) = (self.monsters.get(&id), self.live.get(id)) else { continue };
+            let at = object.position;
+            if !brain.is_solid() || brain.is_leg() {
+                continue;
+            }
+            let shoved = !brain.setup.boss && at != was;
+            let Some(way) = way_out(&body, &brain.body(at)) else { continue };
+            away = [0, 1].map(|axis| away[axis] + way[axis]);
+            if shoved {
+                self.shove_monster(id, at, way.map(|part| -part));
+            }
+        }
+        if away == [0; 2] || self.guest.is_some() || self.is_bound() {
+            return;
+        }
+        let Some((player, before)) = self.player.zip(self.player_position()) else { return };
+        let after = self.swept(before, [away[0], away[1], 0]);
+        if let Ok(object) = self.live.get_mut(player) {
+            object.position = after;
+        }
+    }
+
+    /// What he does keeps him where he is: bodies do not push him.
+    fn is_bound(&self) -> bool {
+        self.puppet.is_some()
+            || self.player_use.is_some()
+            || self.player_rite.is_some()
+            || self.player_stab.is_some()
+            || self.player_devour.is_some()
+            || self.player_grip.is_some()
+            || self.player_hold.is_some()
+            || self.player_climb.is_some()
+            || self.player_ledge.is_some()
     }
 
     /// The `calls` of this tick reach the monsters of the kinds that they name.
@@ -96,13 +143,36 @@ mod tests {
             for ((_, was), moved) in stood.iter_mut().zip(moved) {
                 was[1] += i32::from(moved);
             }
-            let far = [30000, 0, 0];
-            frame.part_bodies(&stood, &Prey { position: far, sight_point: far, silent: true, moving: false, attacking: false, facing: 0, body: None });
+            frame.part_bodies(&stood);
             ids.map(|id| frame.live.get(id).expect("live").position[0])
         };
         assert_eq!(gap([false, false], false), [0, 160]);
         assert_eq!(gap([false, true], false), [0, 213]);
         assert_eq!(gap([true, true], false), [-53, 213]);
         assert_eq!(gap([true, true], true), [0, 160], "a scene leads them");
+    }
+
+    #[test]
+    fn a_body_pushes_raziel_even_if_he_stands() {
+        let after = |moved: bool, holds: bool| {
+            let mut frame = crate::engine::frame::tests::attack_run(None, 1000, 2).1;
+            let mut setup: MonsterSetup = wounded(0x42).setup.clone();
+            std::sync::Arc::make_mut(setup.moves.as_mut().expect("moves")).body = vec![([0, 0, 300], 100)];
+            assert!(frame.place_player([0; 3]));
+            frame.queue_spawn_monster("skinner", None, [160, 0, 0], [0; 3], None, Some(setup));
+            frame.stage_post_frame_changes().expect("it appears");
+            let id = *frame.monsters().next().expect("monster").0;
+            frame.monsters.get_mut(&id).expect("brain").switch(2);
+            if holds {
+                frame.player_hold = Some(crate::engine::blocks::Hold { block: id, toward: [0, 1], ticks: 0, path: None, serial: 0, struck: false });
+            }
+            let mut prey = frame.prey().expect("prey");
+            prey.body = Some([([0, 0, 300], 100); 2]);
+            frame.part_from_player(&[(id, [160, i32::from(moved), 0])], &prey);
+            (frame.player_position().expect("he")[0], frame.live.get(id).expect("live").position[0])
+        };
+        assert_eq!(after(false, false), (-53, 160));
+        assert_eq!(after(true, false), (-53, 213));
+        assert_eq!(after(true, true), (0, 213), "he holds a block");
     }
 }
