@@ -3176,6 +3176,12 @@ impl FrameState {
             }
         }
         self.sense_turn = self.sense_turns.next(&awake);
+        // A body that lay drowned gets up when the water has gone.
+        let surface = self.world.level.water;
+        let dried = |id: &&LiveId| self.monsters.get(id).zip(self.live.get(**id).ok()).is_some_and(|(brain, object)| brain.dries(object.position[UP], surface));
+        for body in awake.iter().filter(dried).copied().collect::<Vec<_>>() {
+            self.wake_body(body);
+        }
         if !self.frozen {
             self.plan_paths(&awake, &prey);
         }
@@ -3678,10 +3684,28 @@ impl FrameState {
 
     /// He pulls a staff out of a body: its soul goes back and it gets up.
     fn pull_out(&mut self, weapon: LiveId) {
-        let Some(body) = self.skewers.remove(&weapon) else { return };
+        if let Some(body) = self.skewers.remove(&weapon) {
+            self.wake_body(body);
+        }
+    }
+
+    /// The soul of a dead body goes back and it gets up. A wraith that a level names
+    /// as its soul gets into it and is gone from where it was.
+    fn wake_body(&mut self, body: LiveId) {
+        let soul_id = self.monsters.get(&body).map_or(0, |brain| brain.setup.soul_id);
+        let soul = self.event_runtime.as_ref().and_then(|events| self.cast.who(events.slot_of(soul_id)?));
+        self.wake_with(body, soul);
+    }
+
+    fn wake_with(&mut self, body: LiveId, soul: Option<LiveId>) {
+        let wraith = soul.filter(|id| self.monsters.get(id).is_some_and(|brain| brain.setup.model_flags == crate::engine::monster_ghost::WRAITH));
         if let Some(brain) = self.monsters.get_mut(&body) {
             brain.pull_out();
+            if wraith.is_some() {
+                brain.possess();
+            }
         }
+        self.despawn_queue.extend(wraith);
         let soul = self.souls.iter().find(|(_, soul)| soul.body == Some(body)).map(|(&id, _)| id);
         if let Some(soul) = soul {
             self.souls.remove(&soul);

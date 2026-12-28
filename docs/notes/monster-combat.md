@@ -406,7 +406,6 @@ In the engine: `src/engine/drinking.rs`.
   monster has them, without the blend from the clip before. One that stands idle has them as
   its first idle clip begins. Walls, impaling markers and throws still take the resting model.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
-- No `vwraith` enters a dead body, so only the placed ones of variant 2 drink (§8d).
 - The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
   from throwing.
 - A wall between the monster and the bone that throws does not stop what it throws. The original looks.

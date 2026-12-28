@@ -167,9 +167,13 @@ plays action `0x17`, its soul goes back and it fights again.
 (`tools/py/corpse_census.py`):
 
 - Command 16 is how it died. `0`, or no command, is run through: it takes the
-  nearest weapon within 1000. `2` and `3` have none.
-- Command 15 is the id of a soul placed elsewhere that belongs to it. The two
-  without it (`nighta1`, `nightb9`) have their soul in the spectral realm.
+  nearest weapon within 1000. `2` and `3` have none; `3` is drowned.
+- What wakes it (CONFIRMED): for `0`, its weapon pulled out; for `3`, the surface of the
+  water under its feet. `2` (`skinnr7`) stays dead.
+- Command 15 is the id (record `+0x14`) of a soul placed elsewhere that belongs to it. In all 11
+  it is a `vwraith` of the same unit. When the body wakes the wraith is gone from where it was,
+  and the body rises as variant 2 (`monster-combat.md` §8d). If Raziel ate it before, the
+  body rises as it was (INFERRED). The two without it (`nighta1`, `nightb9`) have their soul in the spectral realm.
 
 ## 7. Throwing it (CONFIRMED unless marked)
 

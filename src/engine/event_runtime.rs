@@ -926,6 +926,11 @@ impl EventRuntime {
         }
     }
 
+    /// The record of the object with this id.
+    pub fn slot_of(&self, id: u32) -> Option<usize> {
+        self.placed.get(&id).map(|placed| placed.slot)
+    }
+
     /// How far the scripts have raised the water.
     pub fn water_rise(&self) -> i32 {
         self.lifts.values().map(|lift| lift.wet).sum()

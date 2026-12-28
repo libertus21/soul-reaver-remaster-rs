@@ -78,6 +78,10 @@ pub struct Wounds {
     pub souled: bool,
     /// Dumah: nothing binds him any more.
     pub freed: bool,
+    /// A wraith is in its body.
+    pub possessed: bool,
+    /// It lies dead as its level places it.
+    pub as_placed: bool,
 }
 
 /// How an object of a record is, by the number of the record.
@@ -184,6 +188,12 @@ impl Memory {
                     if wounds.freed {
                         line("free", &slot);
                     }
+                    if wounds.possessed {
+                        line("possessed", &slot);
+                    }
+                    if wounds.as_placed {
+                        line("placed", &slot);
+                    }
                 }
                 if let Some(unit) = &thing.unit {
                     line(&format!("in {} {unit}", slot[0]), &[]);
@@ -271,9 +281,11 @@ impl UnitMemory {
             "path" => things.get_mut(&slot)?.path = Some(all(rest)?),
             "monster" => {
                 let [lost, dead, souled] = all(rest)?;
-                things.get_mut(&slot)?.wounds = Some(Wounds { lost, dead: dead != 0, souled: souled != 0, freed: false });
+                things.get_mut(&slot)?.wounds = Some(Wounds { lost, dead: dead != 0, souled: souled != 0, ..Wounds::default() });
             }
             "free" if rest.is_empty() => things.get_mut(&slot)?.wounds.as_mut()?.freed = true,
+            "possessed" if rest.is_empty() => things.get_mut(&slot)?.wounds.as_mut()?.possessed = true,
+            "placed" if rest.is_empty() => things.get_mut(&slot)?.wounds.as_mut()?.as_placed = true,
             _ => return None,
         }
         Some(())
@@ -293,7 +305,7 @@ mod tests {
 
     fn memory() -> Memory {
         let thing = Thing { at: [-5, 6, 7], turned: [0, -1, 2048], undrawn: true, ..Thing::default() };
-        let wounds = Some(Wounds { lost: 8192, dead: true, souled: false, freed: true });
+        let wounds = Some(Wounds { lost: 8192, dead: true, souled: false, freed: true, possessed: true, as_placed: true });
         let things = [
             (3, Thing { switch: Some([5, 2]), ..thing.clone() }),
             (4, Thing { path: Some([1, 2, 3, 4, 5, 6, 7, -1]), ..thing.clone() }),

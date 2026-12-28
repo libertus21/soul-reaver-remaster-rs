@@ -19,7 +19,7 @@ pub(super) const TIMID: u8 = 9;
 
 /// The models of `sluagh` and `vwraith`.
 const SLUAGH: u32 = 0x802;
-const WRAITH: u32 = 0x1002;
+pub(super) const WRAITH: u32 = 0x1002;
 const GHOSTS: [u32; 2] = [SLUAGH, WRAITH];
 /// The glow of a `sluagh` is this half as wide and high; that of a `vwraith`
 /// goes between two bones.

@@ -10,11 +10,18 @@ use crate::engine::perception::{Prey, SEEN, Sensed};
 pub const DRINKING: i32 = 27;
 
 /// The variant that drinks: the body of a vampire that a wraith has taken.
-const POSSESSED: usize = 2;
+pub(super) const POSSESSED: usize = 2;
 /// The action it plays.
 const DRINKS: usize = 0x1E;
 
 impl MonsterBrain {
+    /// A wraith gets into its dead body, which stays that way.
+    pub(super) fn possess(&mut self) {
+        if let Some((index, variant)) = self.setup.possessed {
+            (self.setup.variant_index, self.setup.variant) = (index, variant);
+        }
+    }
+
     /// Its blow has landed on him.
     pub(super) fn tastes(&mut self) {
         self.thirsty = self.setup.variant_index == POSSESSED && self.setup.model_flags & VAMPIRE != 0;

@@ -12,7 +12,7 @@ use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
-use crate::engine::drinking::DRINKING;
+use crate::engine::drinking::{self, DRINKING};
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
@@ -53,6 +53,10 @@ pub struct MonsterSetup {
     pub soul: Option<i16>,
     /// Command 15: the body's soul is an object placed on its own.
     pub placed_soul: bool,
+    /// The id of that object, `0` for none, and the variant that the body becomes
+    /// when it is a wraith that gets into it.
+    pub soul_id: u32,
+    pub possessed: Option<(usize, MonsterVariant)>,
     /// Command 16: how a monster placed dead died; `0` is run through.
     pub death: u8,
     /// The health it has lost before, in 1/4096 units.
@@ -92,7 +96,7 @@ impl MonsterSetup {
         let mut cone = [DEFAULT_CONE_HORIZONTAL, DEFAULT_CONE_VERTICAL];
         let mut zones = Vec::new();
         let mut soul = None;
-        let (mut placed_soul, mut death) = (false, 0);
+        let (mut soul_id, mut death) = (0, 0);
         let mut toggle_realm = false;
         let (mut initial, mut triggered) = (None, None);
         let (mut distance_a, mut distance_b, mut sense) = (0, 0, 0);
@@ -105,7 +109,7 @@ impl MonsterSetup {
                 5 => distance_b = first(param),
                 6 => selector = first(param) as u8,
                 9 => soul = Some(if param.args.is_empty() { 0 } else { first(param) as i16 }),
-                15 => placed_soul = param.args.first().is_some_and(|&id| id != 0),
+                15 => soul_id = first(param) as u32,
                 16 => death = first(param) as u8,
                 14 => zones = param.args.iter().map(|&arg| arg as i16).collect(),
                 22 => sense = first(param),
@@ -134,7 +138,9 @@ impl MonsterSetup {
             cone,
             zones,
             soul,
-            placed_soul,
+            placed_soul: soul_id != 0,
+            soul_id,
+            possessed: attributes.variants.get(drinking::POSSESSED).map(|&variant| (drinking::POSSESSED, variant)),
             lost: 0,
             freed: false,
             death,
