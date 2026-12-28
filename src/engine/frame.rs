@@ -3423,6 +3423,10 @@ impl FrameState {
         for (&id, _) in self.monsters.iter().filter(|(id, brain)| brain.falls() && !waits(**id, brain)) {
             self.flights.entry(id).or_insert_with(Flight::dropped);
         }
+        let hangs = |id: LiveId, brain: &MonsterBrain| self.live.get(id).is_ok_and(|body| self.footing(body.position, &brain.setup) == Footing::Air);
+        let limp = self.monsters.iter().filter(|(id, brain)| brain.limp() && !waits(**id, brain) && !self.flights.contains_key(id));
+        let limp: Vec<LiveId> = limp.filter(|(id, brain)| hangs(**id, brain)).map(|(id, _)| *id).collect();
+        self.flights.extend(limp.into_iter().map(|id| (id, Flight::dropped())));
         let ids: Vec<LiveId> = self.flights.keys().copied().collect();
         let sun = self.sun();
         for id in ids {
@@ -3430,7 +3434,8 @@ impl FrameState {
                 self.flights.remove(&id);
                 continue;
             };
-            if !brain.flying() && !brain.entry_pending() {
+            let limp = brain.limp();
+            if !limp && !brain.flying() && !brain.entry_pending() {
                 self.flights.remove(&id);
                 continue;
             }
@@ -3478,13 +3483,21 @@ impl FrameState {
             let landed = ground.is_some_and(|ground| flight.lands(to[UP] - ground, travel));
             if landed {
                 to[UP] = ground.unwrap_or(to[UP]);
-                brain.land(flight.fall());
+                if !limp {
+                    brain.land(flight.fall());
+                }
                 self.flights.remove(&id);
             }
             object.position = to;
+            // What it was killed with goes down with it.
+            for (staff, _) in self.skewers.iter().filter(|(_, body)| limp && **body == id) {
+                if let Ok(staff) = self.live.get_mut(*staff) {
+                    staff.position[UP] += to[UP] - from[UP];
+                }
+            }
             self.wound(wound);
             // The wall or the ground by a marker: it is impaled instead.
-            if blocked || landed {
+            if !limp && (blocked || landed) {
                 self.impale_on_marker(id);
             }
         }
@@ -10889,6 +10902,28 @@ pub(crate) mod tests {
         assert_eq!(run(&mut frame, 0..90), [(0, false), (900, true)], "the spectral one waits");
         frame.queue_input(InputEvent::press(InputButton::Shift));
         assert_eq!(run(&mut frame, 90..400), [(0, false), (0, false)]);
+    }
+
+    #[test]
+    fn a_body_placed_dead_in_the_air_falls_and_stays_dead() {
+        use crate::engine::monster::MonsterSetup;
+        use crate::monster_data::{MonsterAttributes, tests::synthetic_monster};
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        let attributes = MonsterAttributes::parse(&synthetic_monster(0, &[(640, 240, 2, 11, false)])).expect("monster record");
+        let dead = crate::level::InstanceParam { command: 1, args: vec![13] };
+        let setup = MonsterSetup::new(&attributes, &[dead]);
+        frame.queue_spawn_monster("ronin", None, [0, 50, 900], [0; 3], None, setup);
+        tick(&mut frame, 0);
+        let body = *frame.monsters().next().expect("the body").0;
+        frame.queue_spawn_placed("staff", None, [0, 50, 920], [0; 3], None);
+        tick(&mut frame, 1);
+        let staff = frame.live.iter().map(|(id, _)| id).find(|id| *id != body && Some(*id) != frame.player).expect("the staff");
+        frame.skewers.insert(staff, body);
+        let above = frame.live.get(staff).expect("live").position[2] - frame.live.get(body).expect("live").position[2];
+        (2..120).for_each(|index| tick(&mut frame, index));
+        assert_eq!(frame.live.get(staff).expect("live").position[2], above, "the staff goes with it");
+        let (id, brain) = frame.monsters().next().expect("the body");
+        assert_eq!((frame.live.get(*id).expect("live").position[2], brain.limp(), brain.note().lost), (0, true, 0));
     }
 
     #[test]

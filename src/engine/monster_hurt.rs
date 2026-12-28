@@ -346,6 +346,11 @@ impl MonsterBrain {
         self.hurt.placed
     }
 
+    /// A dead body as its level placed it. It has weight too: over no floor it falls.
+    pub fn limp(&self) -> bool {
+        self.corpse() && self.state() == DEAD && !self.hurt.rising
+    }
+
     /// Placed drowned, and now the surface of the water is under it.
     pub fn dries(&self, height: i32, water: Option<i32>) -> bool {
         self.corpse() && !self.hurt.rising && self.setup.death == DROWNED && self.stays_dead() && water.is_none_or(|water| water < height)

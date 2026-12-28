@@ -168,6 +168,7 @@ plays action `0x17`, its soul goes back and it fights again.
 
 - Command 16 is how it died. `0`, or no command, is run through: it takes the
   nearest weapon within 1000. `2` and `3` have none; `3` is drowned.
+- It falls to the floor if it was placed over it, with the weapon in it: `oracle5` (694 units).
 - What wakes it (CONFIRMED): for `0`, its weapon pulled out; for `3`, the surface of the
   water under its feet. `2` (`skinnr7`) stays dead.
 - Command 15 is the id (record `+0x14`) of a soul placed elsewhere that belongs to it. In all 11
