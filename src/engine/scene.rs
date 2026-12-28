@@ -188,6 +188,8 @@ pub struct MeshData {
     pub faint: u16,
     /// Of a room: each three vertices are a face, and its texture goes on past its corners.
     pub room: bool,
+    /// Its faces are drawn from behind too, as those of what flies apart.
+    pub both_sides: bool,
 }
 
 /// One draw submission: a mesh plus its integer world translation.
@@ -1473,6 +1475,7 @@ pub(crate) fn remap_mesh(
         rest: Vec::new(),
         faint: 0,
         room: source.room,
+        both_sides: false,
     }
 }
 

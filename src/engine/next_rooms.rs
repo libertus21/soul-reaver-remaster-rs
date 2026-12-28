@@ -260,7 +260,7 @@ pub fn gate_cut(places: &[Place], mvp: &[[f32; 4]; 4], transform: &SceneTransfor
 /// little on its side.
 pub fn gate_sheet(places: &[Place], mvp: &[[f32; 4]; 4], transform: &SceneTransform, grey: u8) -> Option<MeshData> {
     let door = places.iter().filter_map(|place| place.doors.first().filter(|door| door.warp && place.doors.len() == 1)).find(|door| opening(&door.faces, mvp, transform).is_some())?;
-    let mut sheet = MeshData { plain_from: Some(0), ..MeshData::default() };
+    let mut sheet = MeshData { plain_from: Some(0), both_sides: true, ..MeshData::default() };
     for face in &door.faces {
         let [a, b, c] = face.map(|corner| corner.map(|value| value as f32));
         let less = |to: [f32; 3]| [0, 1, 2].map(|axis| to[axis] - a[axis]);

@@ -147,7 +147,7 @@ impl Wreck {
         };
         let scatter = if by_bones.is_some() && of == Splinters::PLAIN { 0 } else { of.scatter };
         let age = self.age as f32 / TICKS as f32;
-        let mut pieces = MeshData { lit: mesh.lit, ..MeshData::default() };
+        let mut pieces = MeshData { lit: mesh.lit, both_sides: true, ..MeshData::default() };
         for (face, corners) in mesh.indices.chunks_exact(3).enumerate() {
             let corners = [corners[0], corners[1], corners[2]].map(|corner| corner as usize);
             let group = match by_bones {
