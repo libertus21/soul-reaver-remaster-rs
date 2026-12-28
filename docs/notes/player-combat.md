@@ -53,7 +53,8 @@ Bare hands:
 - When a clip ends without a queued press, standing Raziel returns to idle. On
   the run he goes on running, and a queued attack also needs the stick held.
 - **On the run only the torso** (section 1) attacks. The legs stay in the move
-  state, so he keeps running and turning.
+  state, so he keeps running and turning. The first blow takes him toward an enemy
+  (`facing-an-enemy.md` §5).
 - **Standing**, the stick does nothing until the hands are done. Then it turns
   him, but he does not walk.
 - A jump press is kept until the hands are done and becomes the running jump.

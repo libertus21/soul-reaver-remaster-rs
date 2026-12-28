@@ -60,11 +60,21 @@ it before its clip does.
 - The crouch button makes him crouch.
 - A blow makes him reel (`player-health.md` §3c), then he is back in the stance.
 
-## 5. In the engine
+## 5. A blow on the run
+
+The first blow of the combo on the run turns him to an enemy, without the button of the
+stance. A blow that follows in the same combo does not.
+
+- For 4 frames the stick only keeps him running: it does not steer him.
+- If the nearest enemy that counts (§1) is less than 60° (`0x2AB`) from his front, his whole
+  body turns to it by `0x80` in a frame. Otherwise he goes straight on.
+- Then the stick steers him again.
+
+## 6. In the engine
 
 - `player_moves::Stances` has the clips, `frame::stance` is the state.
 - `FrameState::body_facing` is where his body looks, and what the monsters see as his
   front. `player_facing` stays where he goes. `chest_turn` is what the window adds
   to his chest.
-- **Not done:** he only faces enemies of his own unit. The original also turns his chest
-  to the enemy while he strikes on the run.
+- `FrameState::homing` turns him in a blow on the run.
+- **Not done:** he only faces enemies of his own unit.

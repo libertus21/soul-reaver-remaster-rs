@@ -3077,6 +3077,9 @@ impl FrameState {
             let slow = matches!(self.stride, Stride::Creep { .. }) || matches!(self.stride, Stride::Pace(pace) if !pace.is_full());
             let combo = if self.player_moving && stick.is_some() && !slow { RUNNING } else { STANDING };
             self.start_swing(combo);
+            if combo == RUNNING {
+                self.begin_homing();
+            }
             return self.player_swing.as_ref().filter(|swing| !swing.running()).map(|_| [0; 2]);
         }
         let swing = self.player_swing.as_mut()?;
@@ -6111,7 +6114,11 @@ impl FrameState {
                 Some(step_along(speed, angle)).filter(|step| *step != [0, 0])
             }
             None if slides || self.player_crouching || stood_up_by_stick => None,
-            None => self.stride_step(self.aim([right, forward])),
+            None => {
+                let way = self.aim([right, forward]);
+                let way = self.homing(way);
+                self.stride_step(way)
+            }
         };
         if self.player_jump.is_some() || led.is_some() || swung.is_some() || slides || self.player_crouching || stood_up_by_stick {
             self.stride = Stride::Still;
