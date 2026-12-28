@@ -431,12 +431,12 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 **Differences from the original:**
 - An 11th monster at once runs in a straight line. Those that swim or climb find
   only ways over floors (`path-planner.md` §6).
-- Raziel's spheres are where the middle of his clip has them, not where that moment does.
+- While a clip blends in, Raziel's spheres go straight from where they were to where the
+  clip has them, instead of by the turn of the bones.
 - A boss does not give way to him.
 - Of two bodies only the spheres that overlap most count. Bosses, their parts and those
   that a scene leads are not moved. The original has its own functions for some bosses.
-- A blow only hurts Raziel, never another monster. His spheres are where the middle of
-  his clip has them, without the blend.
+- A blow only hurts Raziel, never another monster.
 - Without the clips on disk, a blow lands when he is within the attack's distance
   + 150, 45° of its front and 250 of its height.
 - A monster at the edge of the room next to his does not always cross into it, and

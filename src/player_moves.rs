@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::bone_hierarchy::BoneHierarchy;
+use crate::engine::frame::posture::{Spheres, between};
 use crate::engine::glyphs::RiteStep;
 use crate::engine::reaver::Blade;
 use crate::engine::weapons::Means;
@@ -228,8 +229,8 @@ pub struct PlayerMoves {
     pub torch: Option<Gait>,
     /// The same two on one that is well: they fail.
     pub missed: [Option<Gait>; 2],
-    /// The two spheres of his body in the middle of each clip, in the model's frame.
-    pub bodies: Vec<Option<[([i32; 3], i32); 2]>>,
+    /// The two spheres of his body along each clip.
+    pub bodies: Vec<BodyKeys>,
     /// Facing an enemy.
     pub stances: Option<Stances>,
     /// His chest and head with a weapon of class 1, 2 or 3 or with the Soul Reaver.
@@ -411,17 +412,43 @@ fn armed(data: &[u8], block: usize) -> [Arc<Armed>; 4] {
     })
 }
 
-/// Where the spheres of his body are at a key of a clip.
-fn body_in(model: &ObjectModel, animation: &SraAnimation, spheres: &[object::Sphere], clip: usize) -> Option<[([i32; 3], i32); 2]> {
+/// Where the two spheres of his body are at every key of a clip, in the model's
+/// frame, and the time between keys.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BodyKeys {
+    pub keys: Vec<Spheres>,
+    pub key_time: u64,
+}
+
+impl BodyKeys {
+    pub fn at(&self, time: u64, looping: bool) -> Option<Spheres> {
+        let (count, step) = (self.keys.len(), self.key_time.max(1));
+        let key = usize::try_from(time / step).ok()?;
+        let (key, next, part) = match looping {
+            _ if count == 0 => return None,
+            true => (key % count, (key + 1) % count, time % step),
+            false if key + 1 >= count => (count - 1, count - 1, 0),
+            false => (key, key + 1, time % step),
+        };
+        Some(between(&self.keys[key], &self.keys[next], part, step))
+    }
+}
+
+fn body_in(model: &ObjectModel, animation: &SraAnimation, spheres: &[object::Sphere], clip: usize) -> Option<BodyKeys> {
     let body: Vec<_> = spheres.iter().filter(|sphere| sphere.id == object::BODY_SPHERE).collect();
     let [first, second] = body[..] else { return None };
-    let hierarchy = BoneHierarchy::from_parents(model.bones.iter().map(|bone| bone.parent as i16).collect());
-    let locals: Vec<[f32; 3]> = model.bones.iter().map(|bone| bone.local.map(f32::from)).collect();
-    let key = animation.frame_count_of(clip).ok()? / 2;
-    let slots = animation.poses(&animation.decode_clip_index(clip, key).ok()?);
-    let world = pose::compose_with_locals(&hierarchy, &slots, &locals);
-    let place = |sphere: &object::Sphere| Some((held_at(&[rows(world.get(sphere.bone)?)], 1, sphere.centre, 0)?, sphere.radius));
-    Some([place(first)?, place(second)?])
+    // The parents of a bone come before it: those after the last are not needed.
+    let bones = model.bones.get(..=first.bone.max(second.bone))?;
+    let hierarchy = BoneHierarchy::from_parents(bones.iter().map(|bone| bone.parent as i16).collect());
+    let locals: Vec<[f32; 3]> = bones.iter().map(|bone| bone.local.map(f32::from)).collect();
+    let body = |key| {
+        let slots = animation.poses(&animation.decode_clip_index(clip, key).ok()?);
+        let world = pose::compose_with_locals(&hierarchy, &slots, &locals);
+        let place = |sphere: &object::Sphere| Some((held_at(&[rows(world.get(sphere.bone)?)], 1, sphere.centre, 0)?, sphere.radius));
+        Some([place(first)?, place(second)?])
+    };
+    let keys = (0..animation.frame_count_of(clip).ok()?).map(body).collect::<Option<_>>()?;
+    Some(BodyKeys { keys, key_time: u64::try_from(animation.divisor_of(clip).ok()?).ok()? })
 }
 
 fn stances(animation: &SraAnimation) -> Option<Stances> {
@@ -817,7 +844,7 @@ impl PlayerMoves {
         let torch = Gait::of([TORCH; 3], 0, animation).map(|gait| Gait { clips: [TORCH, TORCH, 0], ..gait });
         let missed = [MISSED, TORCH].map(|clip| Gait::of([clip; 3], LIFT_BLEND, animation));
         let flinches = FLINCHES.map(|clip| Gait::of([clip; 3], FLINCH_BLEND, animation));
-        let bodies = (0..animation.clip_count()).map(|clip| body_in(model, animation, &spheres, clip)).collect();
+        let bodies = (0..animation.clip_count()).map(|clip| body_in(model, animation, &spheres, clip).unwrap_or_default()).collect();
         let (stances, armed) = (stances(animation), armed(data, block));
         let reave = u32_at(data, block + GAITS).filter(|&table| table != 0).and_then(|table| Gait::parse(data.get(table + REAVE_GAIT..table + REAVE_GAIT + 8)?, animation));
         let tosses = (1..=3).map(|class| toss(data, block, (class, HAND), model, animation)).collect();
