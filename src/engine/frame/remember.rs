@@ -92,10 +92,19 @@ impl FrameState {
                 setup.facing = thing.turned[2].into();
                 // In another unit it is taken there from this one.
                 (setup.lost, setup.freed) = (wounds.lost, wounds.freed);
+                if let Some((index, variant)) = setup.possessed.filter(|_| wounds.possessed) {
+                    (setup.variant_index, setup.variant) = (index, variant);
+                }
+                if !wounds.dead && setup.initial_behaviour == PLACED_DEAD {
+                    // It has got up.
+                    (setup.behaviour, setup.initial_behaviour) = (setup.triggered_behaviour, setup.triggered_behaviour);
+                }
                 if wounds.dead {
-                    // No weapon comes out of it: that is for those that a level
-                    // places run through.
-                    (setup.behaviour, setup.initial_behaviour, setup.death) = (PLACED_DEAD, PLACED_DEAD, setup.death.max(1));
+                    if !wounds.as_placed {
+                        // No weapon comes out of it, and no water brings it back: that
+                        // is for those that a level places so.
+                        (setup.behaviour, setup.initial_behaviour, setup.death) = (PLACED_DEAD, PLACED_DEAD, 1);
+                    }
                     setup.placed_soul = wounds.souled;
                 }
             }
@@ -155,9 +164,63 @@ mod tests {
     }
 
     #[test]
+    fn a_body_that_a_wraith_took_is_still_up_and_one_that_lies_as_placed_can_still_rise() {
+        let brain = |wounds: Wounds| {
+            let attributes = MonsterAttributes { flags: 2, ..MonsterAttributes::parse(&synthetic_monster(0, &[(640, 240, 2, 11, false); 3])).expect("monster record") };
+            let corpse = |command, value| crate::level::InstanceParam { command, args: vec![value] };
+            let setup = MonsterSetup::new(&attributes, &[corpse(6, 1), corpse(1, 13), corpse(16, 3), corpse(15, 77)]);
+            let mut frame = FrameState::without_player(World::default());
+            frame.queue_spawn_monster("thing", None, [0, 0, 30], [0; 3], None, setup);
+            frame.cast_spawn(3, 0, Manner::default());
+            let body = Thing { at: [9, 9, 30], wounds: Some(wounds), ..Thing::default() };
+            frame.recall(&UnitMemory { things: [(3, body)].into(), ..UnitMemory::default() });
+            frame.stage_post_frame_changes().expect("it appears");
+            let id = frame.cast().who(3).expect("the body");
+            frame.monsters.remove(&id).expect("a monster")
+        };
+        let up = brain(Wounds { possessed: true, ..Wounds::default() });
+        assert_eq!((up.corpse(), up.setup.variant_index, up.note().possessed), (false, 2, true));
+        let lies = brain(Wounds { dead: true, as_placed: true, souled: true, ..Wounds::default() });
+        assert!(lies.dries(30, None) && lies.dries(30, Some(-40)) && !lies.dries(30, Some(2000)));
+        assert_eq!((lies.setup.variant_index, lies.note().as_placed), (1, true));
+        let killed = brain(Wounds { dead: true, ..Wounds::default() });
+        assert!(killed.corpse() && !killed.dries(30, None) && !killed.note().as_placed);
+    }
+
+    /// The body wakes when the water goes, and what is not a wraith stays where it is.
+    #[test]
+    fn a_wraith_gets_into_the_body_it_is_the_soul_of() {
+        let level = |water: Option<i32>, soul: Option<u32>| {
+            let made = |flags: u32| MonsterAttributes { flags, ..MonsterAttributes::parse(&synthetic_monster(0, &[(640, 240, 2, 11, false); 3])).expect("monster record") };
+            let param = |command, value| crate::level::InstanceParam { command, args: vec![value] };
+            let mut world = World::default();
+            world.level.water = water;
+            let mut frame = FrameState::without_player(world);
+            let far = [30000, 0, 0];
+            frame.guest = Some(crate::engine::perception::Prey { position: far, sight_point: far, silent: true, moving: false, attacking: false, facing: 0, body: None });
+            let body = MonsterSetup::new(&made(2), &[param(6, 1), param(1, 13), param(16, 3)]);
+            for (slot, setup) in [(0, body), (1, MonsterSetup::new(&made(soul.unwrap_or(2)), &[]))] {
+                frame.queue_spawn_monster(format!("thing{slot}"), None, [0, 0, 30], [0; 3], None, setup);
+                frame.cast_spawn(slot, 0, Manner::default());
+            }
+            frame.stage_post_frame_changes().expect("they appear");
+            let [body, other] = [0, 1].map(|slot| frame.cast().who(slot).expect("a monster"));
+            if soul.is_some() {
+                frame.wake_with(body, Some(other));
+            }
+            (0..4).for_each(|tick| drop(frame.run_tick(ObjectTick::step(tick)).expect("a tick")));
+            (frame.monsters[&body].corpse(), frame.monsters[&body].setup.variant_index, frame.monsters.contains_key(&other))
+        };
+        assert_eq!(level(Some(300), None), (true, 1, true), "under water");
+        assert_eq!(level(None, None), (false, 1, true), "without a wraith");
+        assert_eq!(level(Some(300), Some(crate::engine::monster_ghost::WRAITH)), (false, 2, false));
+        assert_eq!(level(Some(300), Some(2)), (false, 1, true), "a vampire is no soul");
+    }
+
+    #[test]
     fn a_dead_body_stays_dead_and_gives_its_soul_once() {
         for souled in [false, true] {
-            let body = Thing { at: [9, 9, 30], wounds: Some(Wounds { lost: 1 << 20, dead: true, souled, freed: false }), ..Thing::default() };
+            let body = Thing { at: [9, 9, 30], wounds: Some(Wounds { lost: 1 << 20, dead: true, souled, ..Wounds::default() }), ..Thing::default() };
             let memory = UnitMemory { things: [(3, body)].into(), ..UnitMemory::default() };
             let mut frame = unit(Some(&memory));
             let id = frame.cast().who(3).expect("the body");

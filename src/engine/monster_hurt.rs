@@ -3,6 +3,7 @@
 
 use crate::engine::blood::{Bleeding, Blood, Flow, Wound};
 use crate::engine::dissolve::Dissolving;
+use crate::engine::drinking::POSSESSED;
 use crate::engine::glyphs;
 use crate::engine::live::LiveId;
 use crate::engine::memory::Wounds;
@@ -12,6 +13,9 @@ use crate::engine::perception::{self, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK;
 use crate::level::TerrainGroup;
 use crate::monster_moves::MonsterCombat;
+
+/// How a body placed dead died, when it was by water.
+const DROWNED: u8 = 3;
 
 /// Reeling, stunned, dying and dead.
 pub const REELING: i32 = 8;
@@ -205,7 +209,7 @@ impl MonsterBrain {
 
     /// What a saved game keeps of it.
     pub fn note(&self) -> Wounds {
-        Wounds { lost: self.hurt.lost, dead: self.defeated() && !self.weak(), souled: self.hurt.souled, freed: self.is_free() }
+        Wounds { lost: self.hurt.lost, dead: self.defeated() && !self.weak(), souled: self.hurt.souled, freed: self.is_free(), possessed: self.setup.variant_index == POSSESSED && self.setup.model_flags & VAMPIRE != 0, as_placed: self.corpse() && self.state() == DEAD && matches!(self.setup.death, 0 | DROWNED) }
     }
 
     /// Dead, and its body will go.
@@ -340,6 +344,11 @@ impl MonsterBrain {
     /// Placed dead, and still so.
     pub fn corpse(&self) -> bool {
         self.hurt.placed
+    }
+
+    /// Placed drowned, and now the surface of the water is under it.
+    pub fn dries(&self, height: i32, water: Option<i32>) -> bool {
+        self.corpse() && !self.hurt.rising && self.setup.death == DROWNED && self.stays_dead() && water.is_none_or(|water| water < height)
     }
 
     /// `0x100001B`: the weapon is pulled out of the dead body, which gets up.
