@@ -797,7 +797,7 @@ mod tests {
     }
 
     fn prey(position: [i32; 3]) -> Prey {
-        Prey { position, sight_point: position, silent: false, moving: false, attacking: false, facing: 0 }
+        Prey { position, sight_point: position, silent: false, moving: false, attacking: false, facing: 0, body: None }
     }
 
     /// Let him think where he stands, and say after how many ticks `until` held.

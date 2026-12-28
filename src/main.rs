@@ -3610,7 +3610,7 @@ fn push_actor(dat: Option<&Path>, bytes: &[u8], index: Option<usize>, rows: &mut
         return Ok(());
     }
     let model = object::parse_object(bytes)?;
-    let monster = monster_data::MonsterAttributes::parse(bytes).map(|monster| monster.with_eye(&model));
+    let monster = monster_data::MonsterAttributes::parse(bytes).map(|monster| monster.with_eye(bytes));
     let monster = match dat {
         Some(dat) => monster.map(|monster| monster.with_moves(dat, bytes, &model)),
         None => monster,

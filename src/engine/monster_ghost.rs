@@ -311,7 +311,7 @@ mod tests {
     use crate::engine::monster_hurt::{tests::wounded, Blow, DYING};
 
     fn prey(y: i32) -> Prey {
-        Prey { position: [0, y, 0], sight_point: [0, y, 317], silent: false, moving: false, attacking: false, facing: 0x800 }
+        Prey { position: [0, y, 0], sight_point: [0, y, 317], silent: false, moving: false, attacking: false, facing: 0x800, body: None }
     }
 
     fn run(brain: &mut MonsterBrain, at: &mut [i32; 3], prey: &Prey, ticks: usize) {

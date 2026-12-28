@@ -581,7 +581,7 @@ fn box_triangles(low: [i32; 3], high: [i32; 3]) -> [[[i32; 3]; 3]; 12] {
         .map(|face| face.map(corner))
 }
 
-const BODY_SPHERE: u8 = 8;
+pub const BODY_SPHERE: u8 = 8;
 const MAX_SPHERE_BONES: usize = 256;
 const MAX_BONE_SPHERES: usize = 16;
 const SPHERE_STRIDE: usize = 0x14;

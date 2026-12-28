@@ -578,7 +578,7 @@ mod tests {
     }
 
     fn prey(at: [i32; 3]) -> Prey {
-        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0 }
+        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0, body: None }
     }
 
     /// What happens until `done` says so, and in how many ticks.

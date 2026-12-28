@@ -241,6 +241,7 @@ pub(crate) mod tests {
             torch: None,
             missed: [None, None],
             flinches: [None, None],
+            bodies: Vec::new(),
             stances: None,
             armed: Default::default(),
             reave: None,

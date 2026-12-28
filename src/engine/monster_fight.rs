@@ -179,6 +179,9 @@ pub struct Fight {
     chain_step: usize,
     /// The attack can still hit.
     hitting: bool,
+    /// What has a weapon strikes only with the one in the hand of its attack: the
+    /// spheres of it, from that hand.
+    pub(super) weapon: Option<Vec<([i32; 3], i32)>>,
     landed: bool,
     /// A repositioning step or a dodge is playing.
     stepping: bool,
@@ -737,17 +740,34 @@ impl MonsterBrain {
         damage
     }
 
+    /// The spheres of the weapon in the hand of its attack, if it has any weapon.
+    pub fn strikes_with(&mut self, weapon: Option<Vec<([i32; 3], i32)>>) {
+        self.fight.weapon = weapon;
+    }
+
     /// The bone its attack strikes with.
     pub fn striking_bone(&self) -> Option<usize> {
         let attack = self.setup.moves.as_ref()?.attacks.get(self.fight.attack?)?;
         Some(usize::from(attack.bone))
     }
 
-    /// Whether the open attack reaches the player. The original tests the
-    /// attack bone's sphere against the player's body; this uses the rule that
-    /// allowed the attack.
+    /// Whether the open attack reaches the player: the sphere of its bone, or of the
+    /// weapon in that hand, meets one of his body. Without the clips it is the rule
+    /// that allowed the attack.
     fn touches(&self, attack: &MonsterAttack, position: [i32; 3], prey: &Prey) -> bool {
-        let reach = i64::from(attack.distance) * i64::from(self.setup.variant.scale) >> 12;
+        let scale = i64::from(self.setup.variant.scale);
+        let reach = i64::from(attack.distance) * scale >> 12;
+        let moves = self.setup.moves.as_ref();
+        let strike = self.fight.attack.zip(moves).and_then(|(attack, moves)| moves.strikes.get(attack)?.get(self.fight.chain_step));
+        let play = self.fight.play.zip(moves).and_then(|(play, moves)| Some((play.time(), moves.clip(play.anim)?.key_time)));
+        if let Some((strike, (time, key_time))) = strike.filter(|strike| !strike.keys.is_empty()).zip(play) {
+            let scaled = |value: i32| (i64::from(value) * scale >> 12) as i32;
+            let spheres = self.fight.weapon.as_ref().unwrap_or(&strike.spheres);
+            return spheres.iter().any(|&(centre, radius)| {
+                let at = crate::player_moves::held_at(&strike.keys, key_time, centre, time).map(|at| perception::body_point(position, at.map(scaled), self.facing()));
+                at.is_some_and(|at| crate::engine::zephon::strikes(at, scaled(radius), prey))
+            });
+        }
         let off = (perception::facing_toward(position, prey.position) - self.facing()) & 0xfff;
         let height = i64::from(prey.sight_point[2]) - i64::from(position[2]);
         flat_distance(position, prey.position) <= reach + DISTANCE_MARGIN
@@ -823,7 +843,7 @@ pub(crate) mod tests {
     fn prey(y: i32) -> Prey {
         let sight_point = [0, y, 317];
         // It looks along +y, at the monster.
-        Prey { position: [0, y, 0], sight_point, silent: false, moving: false, attacking: false, facing: 0x800 }
+        Prey { position: [0, y, 0], sight_point, silent: false, moving: false, attacking: false, facing: 0x800, body: None }
     }
 
     /// Run `ticks` and return the damage dealt.
@@ -945,6 +965,32 @@ pub(crate) mod tests {
         assert_eq!(run(&mut brain, &mut position, &prey(-400), 3), [0x500]);
         assert_eq!(brain.state(), 6, "the second clip still plays");
         assert_eq!(run(&mut brain, &mut position, &prey(-400), 1), []);
+    }
+
+    #[test]
+    fn with_its_clips_an_attack_hits_with_the_sphere_of_its_bone() {
+        use crate::monster_moves::Strike;
+        // The claw goes from its side to 400 ahead, as high as his body.
+        let key = |x: i32, y: i32| [[4096, 0, 0, x], [0, 4096, 0, y], [0, 0, 4096, 300]];
+        let strike = Strike { spheres: vec![([0, 0, 0], 80)], keys: vec![key(-300, 0), key(0, -400)] };
+        let him = |x: i32, up: i32| Prey { body: Some([([x, -400, up + 390], 108), ([x, -400, up + 319], 107)]), ..prey(-400) };
+        let hits = |prey: Prey, scale: i16, weapon: Option<Vec<([i32; 3], i32)>>| {
+            let (mut brain, mut position) = (fighter(6), [0; 3]);
+            let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+            moves.strikes = vec![vec![strike.clone(); 2]];
+            brain.setup.variant.scale = scale;
+            run(&mut brain, &mut position, &prey, 1);
+            brain.fight.attack = Some(0);
+            enter(&mut brain, 6);
+            brain.strikes_with(weapon);
+            !run(&mut brain, &mut position, &prey, 5).is_empty()
+        };
+        assert!(hits(him(0, 0), 0x1000, None));
+        assert!(!hits(him(0, 400), 0x1000, None), "he jumped over it");
+        assert!(!hits(him(250, 0), 0x1000, None), "he stepped aside, though the old rule let it hit");
+        assert!(!hits(him(0, 0), 0x600, None), "a small one does not get there");
+        assert!(!hits(him(0, 0), 0x1000, Some(Vec::new())), "its weapon is in the other hand");
+        assert!(hits(him(250, 0), 0x1000, Some(vec![([150, 0, 0], 80)])), "a weapon gets farther");
     }
 
     #[test]

@@ -344,6 +344,13 @@ const MAIM: usize = 2;
 
 /// Whether a sphere at `at` touches Raziel.
 pub(super) fn strikes(at: [i32; 3], radius: i32, prey: &Prey) -> bool {
+    if let Some(body) = prey.body {
+        return body.iter().any(|(centre, girth)| {
+            let gap: i64 = (0..3).map(|axis| i64::from(at[axis] - centre[axis]).pow(2)).sum();
+            gap < i64::from(radius + girth).pow(2)
+        });
+    }
+    // Without his model, he is as tall as his sight is high.
     let (feet, head) = (prey.position, prey.sight_point);
     let level = at[2].clamp(feet[2].min(head[2]), feet[2].max(head[2]));
     let gap = [at[0] - feet[0], at[1] - feet[1], at[2] - level].map(i64::from);
@@ -1109,7 +1116,7 @@ pub(crate) mod tests {
     }
 
     fn prey(at: [i32; 3]) -> Prey {
-        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0 }
+        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0, body: None }
     }
 
     /// So many ticks with nobody known, and all that it says in them.
