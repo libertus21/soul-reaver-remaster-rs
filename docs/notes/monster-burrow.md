@@ -40,7 +40,6 @@ It is drawn again, the pad vibrates (strength 0x40, 30 frames), and it plays the
 
 - The original cuts the model at the plane of the ground while it goes down and comes out. Here the
   ground hides that part, so it would show from below or past an edge.
-- State 26 of these skinners (behaviour 16) is not modelled.
 
 ## 6. Checked
 

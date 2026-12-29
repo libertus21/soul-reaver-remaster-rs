@@ -12,6 +12,7 @@ use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_ambush::{HIDING, SPRINGING};
 use crate::engine::monster_burrow::Burrow;
+use crate::engine::monster_lurk::{Lurk, LURKING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_wander::{Wander, WANDERING};
@@ -298,6 +299,7 @@ pub struct MonsterBrain {
     pub(super) comes_out: bool,
     pub(super) watched: Option<[i32; 3]>,
     pub burrow: Burrow,
+    pub lurk: Lurk,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
     /// What it remembers of the player.
@@ -361,6 +363,7 @@ impl MonsterBrain {
             comes_out: false,
             watched: None,
             burrow: Burrow::default(),
+            lurk: Lurk::default(),
             facing,
             sensed: None,
             clock: 0,
@@ -478,6 +481,7 @@ impl MonsterBrain {
         self.state = state;
         self.stays = false;
         self.burrow.switches(state);
+        self.lurk.switches(state);
         self.entry_pending = true;
     }
 
@@ -492,6 +496,7 @@ impl MonsterBrain {
             6 => self.start_attack(),
             HIDING => self.start_hiding(),
             SPRINGING => self.start_spring(),
+            LURKING => self.starts_to_lurk(),
             FIRING => self.enter_firing(),
             DRINKING => self.starts_to_drink(),
             25 => self.play_alert(),
@@ -692,6 +697,7 @@ impl MonsterBrain {
             }
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wanders(position, prey, enemy, walls),
+            LURKING => self.lurks(position, prey, enemy),
             HIDING if self.digs() => self.hides_under(position, prey, enemy, notice.is_some()),
             HIDING => self.hides(position, prey, enemy),
             6 | SPRINGING | 13 if enemy.is_none() => self.switch(2),

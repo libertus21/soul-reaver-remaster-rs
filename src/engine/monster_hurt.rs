@@ -738,7 +738,7 @@ impl MonsterBrain {
 
     /// Its body has lain long enough to disappear.
     pub fn gone(&self) -> bool {
-        self.has_left() || self.lifeless() && !self.stays_dead() && self.clock() > self.hurt.dead_since + BODY_TICKS
+        self.has_left() || self.lurk.has_left() || self.lifeless() && !self.stays_dead() && self.clock() > self.hurt.dead_since + BODY_TICKS
     }
 
     /// Take a hit: lose health and reel, be stunned without any left, or die.

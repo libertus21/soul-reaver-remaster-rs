@@ -47,7 +47,7 @@ impl MonsterBrain {
         if let Some(record) = enemy {
             match self.setup.behaviour {
                 WAITS => self.takes_up(self.setup.triggered_behaviour),
-                SPRINGS if self.comes_out || !self.in_reach_of_a_spring(prey, record) => {}
+                SPRINGS if self.comes_out || !(self.near_its_mark(prey) || self.near_itself(record)) => {}
                 SPRINGS => match self.setup.comes_out {
                     0 => {
                         self.turn_at(position, prey.position, FULL_TURN);
@@ -73,13 +73,16 @@ impl MonsterBrain {
         }
     }
 
-    /// Whether he is near enough, to it or to the mark it watches.
-    fn in_reach_of_a_spring(&self, prey: &Prey, record: Sensed) -> bool {
-        let radius = i64::from(self.setup.sense_radius);
-        let all_round = self.setup.watches_all_round();
-        let by_mark = self.watched.filter(|_| all_round).is_some_and(|mark| distance(prey.position, mark) < radius);
+    /// Whether he is near enough to the mark it watches.
+    pub(super) fn near_its_mark(&self, prey: &Prey) -> bool {
+        let watched = self.watched.filter(|_| self.setup.watches_all_round());
+        watched.is_some_and(|mark| distance(prey.position, mark) < i64::from(self.setup.sense_radius))
+    }
+
+    /// Whether he is near enough to itself.
+    pub(super) fn near_itself(&self, record: Sensed) -> bool {
         let [across, up] = self.setup.cone.map(i64::from);
-        by_mark || record.distance < radius && (all_round || in_cone(record.local, across, up))
+        record.distance < i64::from(self.setup.sense_radius) && (self.setup.watches_all_round() || in_cone(record.local, across, up))
     }
 
     /// The entry of state 21: an attack of its own, and then it fights as others.
