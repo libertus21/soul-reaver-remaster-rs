@@ -157,7 +157,7 @@ have a non-zero offset (torches, eggs, monsters, portals, markers, ...).
 
 Measured after `shift:1,forward:100`: `fill1` and `add1` move 5 objects each,
 `out1` 2, `aluka2` 1; in `aluka3` both actors had already walked
-(synthetic patrol), so the morph leaves them (`displaced=2`).
+(an invented patrol, since removed), so the morph leaves them (`displaced=2`).
 
 **Whom one sees.** Monsters, souls and some objects are only there in their realm. They come and go during the
 change (`particles.md` §18).

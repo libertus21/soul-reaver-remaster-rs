@@ -347,7 +347,7 @@ impl WallTriangle {
 /// Axis-aligned bounds of the room geometry fed to [`CollisionMesh`].
 ///
 /// This is the extent of every vertex the source faces reference, not only the
-/// walls: floors and ceilings are part of the room, and a synthetic patrol that
+/// walls: floors and ceilings are part of the room, and something that
 /// had to stay inside a wall-only box would be free to walk off a ledge. The
 /// box is a coarse outer fence, not a substitute for the wall triangles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

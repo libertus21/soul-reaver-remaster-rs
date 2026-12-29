@@ -72,8 +72,6 @@ pub struct Part {
     /// The realm it is of, `true` for the spectral one. Others are in both.
     pub realm: Option<bool>,
     pub taken: bool,
-    /// A script took it or put it somewhere: our own patrol leaves it there.
-    pub led: bool,
     /// The unit it is in, when a script put it in another one.
     pub visits: Option<i16>,
     pub playing: Option<Playing>,
@@ -225,11 +223,6 @@ impl Cast {
         self.parts.iter().filter_map(|(id, part)| Some((*id, part.visits?)))
     }
 
-    /// Whether it may wander without a script or a mind that says so.
-    pub fn wanders(&self, id: LiveId) -> bool {
-        self.parts.get(&id).is_none_or(|part| !part.led && !part.away)
-    }
-
     /// Do what an order says, but for the places.
     pub fn obey(&mut self, id: LiveId, order: CastOrder) {
         if let CastOrder::Clip(clip) = order {
@@ -239,8 +232,8 @@ impl Cast {
         match order {
             CastOrder::Draw(on) => part.undrawn = !on,
             CastOrder::Solid(on) => part.away = !on,
-            CastOrder::Take(on) => (part.taken, part.led) = (on, true),
-            CastOrder::Place(_) => (part.led, part.visits) = (true, None),
+            CastOrder::Take(on) => part.taken = on,
+            CastOrder::Place(_) => part.visits = None,
             CastOrder::Visit(unit) => part.visits = Some(unit),
             CastOrder::Light(group) => part.shine.groups[0] = group,
             CastOrder::SpectralLight(group) => part.shine.groups[1] = group,
@@ -331,7 +324,7 @@ mod tests {
         cast.obey(ACTOR, CastOrder::Take(true));
         assert!(!cast.free(ACTOR));
         cast.obey(ACTOR, CastOrder::Take(false));
-        assert!(cast.free(ACTOR) && !cast.wanders(ACTOR), "it stays where the scene left it");
+        assert!(cast.free(ACTOR));
         assert_eq!((cast.who(7), cast.who(8)), (Some(ACTOR), None));
         cast.leave(ACTOR);
         assert_eq!(cast.who(7), None);

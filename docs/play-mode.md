@@ -49,10 +49,8 @@ the same `saved`/`failed`/version-control lines. A later normal run consumes the
 stored labels; playback is never special-cased. It is incompatible with
 `--clip-inspect`.
 
-A monster that has not noticed Raziel walks with our own **synthetic** patrol,
-not the original's: an eight-way heading, a walk/dwell cycle and a turn when a
-wall blocks the step. `--no-npc-motion` turns it off. See
-`docs/notes/synthetic-locomotion.md`.
+A monster that has not noticed Raziel rests, walks about or goes round by the marks
+of its level, as it was placed to do. See `docs/notes/monster-wander.md`.
 
 Windowed mode needs `--textures` and a display:
 
@@ -92,12 +90,10 @@ cargo run -- --play --headless --bigfile <BIGFILE.DAT> --unit under1 --ticks 60
 engine unit=under1 rooms=1 placed=95 admitted=3 tracked=3 skipped_markers=92 inert=0 unresolved=0 live=3 ticks=60 digest=cc806bbc7fbad465
 
 cargo run -- --play --headless --bigfile <BIGFILE.DAT> --unit skinnr1 --ticks 60
-engine unit=skinnr1 rooms=1 placed=83 admitted=41 tracked=15 skipped_markers=42 inert=0 unresolved=0 live=41 ticks=60 digest=cbca714c738af5a8
+engine unit=skinnr1 rooms=1 placed=83 admitted=41 tracked=15 skipped_markers=42 inert=0 unresolved=0 live=41 ticks=60 digest=88a35738be61ae20
 ```
 
-`skinnr1` moves eligible `monster_` actors, so its digest changed when the
-synthetic locomotion stage landed; `under1` has no eligible non-player actor and
-is unchanged. `--no-npc-motion` restores the pre-locomotion digest.
+A digest changes whenever the rules that move something in its level do.
 
 Add `--cull-report` (headless only) to print a second, read-only line with the
 cull eye, radius and the number of live objects the last tick left visible:

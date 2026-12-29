@@ -120,6 +120,9 @@ stamp to `frame`.
 - He stays on his side of a doorway if the unit behind it is not loaded.
 - `.33 = 3` does nothing.
 - The light of his circle and of the drain are in `particles.md` §12 and §13.
+- **Played from beginning to end** without a window, by a script of keys: from the throne through eight
+  doorways to the furnace, where he burns. The path planner can leave him behind a fence until Raziel goes back
+  for him. The valve of the gas is a toggle: used twice, it is shut again.
 - When the realm changes he fades out, goes to his other place unseen and fades in (`particles.md` §18).
 - The original does not hold Raziel in some states in the air. Which ones is UNKNOWN; here
   he is held in all.

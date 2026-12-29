@@ -261,7 +261,7 @@ mod tests {
         brain.face(perception::facing_toward([0; 3], [0, -900, 0]));
         assert_eq!(burn(&mut brain, [0, -900, 0], 1).len(), 0);
         let hits = burn(&mut brain, [0, -900, 0], 400);
-        assert!(brain.state() == FIRING && brain.engaged(), "he is near: it goes on, and stands");
+        assert!(brain.state() == FIRING, "he is near: it goes on, and stands");
         assert!(hits[0] > 20 && hits.len() > 100, "{hits:?}");
         assert!(hits.windows(2).all(|pair| pair[1] - pair[0] == 2), "in every frame");
     }

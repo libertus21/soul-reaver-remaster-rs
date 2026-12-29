@@ -6,13 +6,13 @@ use crate::engine::collision::{Body, CollisionMesh};
 use crate::engine::fading;
 use crate::engine::glows::{Glow, FRAME};
 use crate::engine::monster::MonsterBrain;
-use crate::engine::monster_fight::{ahead, raised, ARRIVED, RUN, WALK};
+use crate::engine::monster_fight::{ahead, raised, RUN};
+use crate::engine::monster_wander::WANDERING;
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
 use crate::engine::realm::Realm;
 use crate::engine::soul::{integrate, pull, DRAWN, REACH};
 
-pub const WANDERING: i32 = 5;
 pub const FLEEING: i32 = 19;
 /// Behaviour: it runs from whoever comes near.
 pub(super) const TIMID: u8 = 9;
@@ -46,10 +46,6 @@ const LAST_PULL: i64 = 0x500;
 const WAY_FREE: i32 = 1000;
 /// Its body gets at least part of this far that way.
 const BODY_FITS: i32 = 200;
-/// It looks for a place to wander to for 1000 ms, and gives up one it has not
-/// reached in 4000 ms (ours: the original's planner tells it).
-const LOOKS_FOR: u64 = 60;
-const GIVES_UP: u64 = 240;
 
 /// What a monster that runs, wanders or is sucked in remembers.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -64,9 +60,6 @@ pub struct Ghost {
     /// The colour of its glow, and how transparent it is.
     tint: Option<[u8; 3]>,
     faint: i32,
-    /// The place it wanders to, and since when.
-    goal: Option<[i32; 3]>,
-    since: u64,
 }
 
 /// The glow that the record of a monster gives it, in no colour yet.
@@ -234,16 +227,9 @@ impl MonsterBrain {
         }))
     }
 
-    /// The entries of states 5 and 19.
+    /// The entry of state 19.
     pub(super) fn start_running(&mut self) {
         if !self.play_action(RUN, true) {
-            self.stand();
-        }
-    }
-
-    pub(super) fn start_wandering(&mut self) {
-        (self.ghost.goal, self.ghost.since) = (None, self.clock());
-        if !self.play_action(WALK, true) {
             self.stand();
         }
     }
@@ -274,38 +260,6 @@ impl MonsterBrain {
         let way = ways.into_iter().find(|&angle| free(angle)).unwrap_or(away);
         let rate = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or(0, |variant| variant.flee_turn);
         self.turn_at(position, ahead(position, way, WAY_FREE), rate.into());
-    }
-
-    /// State 5: to a place near home that is not near the enemy.
-    pub(super) fn wander(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh) {
-        if enemy.is_some_and(|record| self.scared(record.distance)) {
-            return self.switch(FLEEING);
-        }
-        let passed = self.clock() - self.ghost.since;
-        let near = |place: [i32; 3], other: [i32; 3], range: i64| {
-            let gap = [0, 1].map(|axis| f64::from(place[axis] - other[axis]));
-            (gap[0].hypot(gap[1]) as i64) < range
-        };
-        if let Some(goal) = self.ghost.goal {
-            if near(position, goal, ARRIVED) || passed > GIVES_UP {
-                return self.switch(2);
-            }
-            let rate = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or(0, |variant| variant.walk_turn);
-            return self.turn_at(position, goal, rate.into());
-        }
-        if passed > LOOKS_FOR {
-            return self.switch(2);
-        }
-        let danger = enemy.filter(|_| self.setup.behaviour == TIMID).map(|_| i64::from(self.setup.variant.close_range));
-        let safe = |place| danger.is_none_or(|range| !near(place, prey.position, range));
-        let around = if safe(self.home()) { self.home() } else { position };
-        let angle = self.fight.random() * 0x1000 / 100;
-        let far = i64::from(self.setup.distance_a) * self.fight.random() / 100;
-        let mut goal = ahead(around, angle, far as i32);
-        goal[2] = position[2];
-        if safe(goal) && walls.line_clear(raised(position), raised(goal)) {
-            self.ghost.goal = Some(goal);
-        }
     }
 }
 

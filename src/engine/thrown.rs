@@ -144,7 +144,6 @@ mod tests {
         assert!(shots.len() > 1 && shots[0].0 > 5, "{shots:?}");
         assert!(shots.windows(2).all(|pair| pair[1].0 - pair[0].0 > 5));
         assert_eq!((shots[0].1.from, shots[0].1.at, shots[0].1.speed), ([0, -50, 300], [0, -3000, 0], 100));
-        assert!(brain.engaged());
     }
 
     #[test]

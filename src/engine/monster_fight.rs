@@ -43,7 +43,7 @@ const FEELER_LENGTH: i32 = 0x500;
 const FEELER_HEIGHT: i32 = 100;
 const STEP_ROOM: i32 = 750;
 /// The ground a step needs: not higher and not deeper than this.
-const STEP_UP: i32 = 200;
+pub(super) const STEP_UP: i32 = 200;
 const STEP_DOWN: i32 = 400;
 
 /// How near is there, when a scene sends it.
@@ -137,6 +137,11 @@ impl Play {
 
     pub(super) fn serial(&self) -> u64 {
         self.serial
+    }
+
+    /// Whether it has ended, or gone round once more, since the last call.
+    pub(super) fn laps(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
     }
 
     /// One tick: the root's travel in the model's frame.
@@ -287,7 +292,7 @@ pub(super) fn raised(point: [i32; 3]) -> [i32; 3] {
     [point[0], point[1], point[2].saturating_add(FEELER_HEIGHT)]
 }
 
-fn distance(from: [i32; 3], to: [i32; 3]) -> i64 {
+pub(super) fn distance(from: [i32; 3], to: [i32; 3]) -> i64 {
     [0, 1, 2].map(|axis| i64::from(to[axis] - from[axis]).pow(2)).iter().sum::<i64>().isqrt()
 }
 
@@ -431,6 +436,9 @@ impl MonsterBrain {
 
     /// Where it wants to go now, if it looks for the way there.
     pub fn seeks(&self, position: [i32; 3], prey: &Prey) -> Option<[i32; 3]> {
+        if self.state() == crate::engine::monster_wander::WANDERING && !self.entry_pending() && !self.duty() {
+            return self.wander.goal;
+        }
         if self.state() != 1 || self.entry_pending() || self.duty() {
             return None;
         }
@@ -815,7 +823,7 @@ impl MonsterBrain {
 }
 
 /// Whether a step has ground to end on.
-fn stands(walls: &CollisionMesh, point: [i32; 3]) -> bool {
+pub(super) fn stands(walls: &CollisionMesh, point: [i32; 3]) -> bool {
     !walls.has_ground()
         || walls
             .ground_height(point[0], point[1], point[2].saturating_add(STEP_UP))

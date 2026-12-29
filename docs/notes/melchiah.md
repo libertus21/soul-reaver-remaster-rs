@@ -80,6 +80,10 @@ high jump: that is his way in and out while the gate is shut.
 A long switch goes off with a clip of one key that moves nothing. It lasts its 1/30 s
 all the same, and that is when `switch.90` is true: without it no gate ever closed.
 
+**Played from beginning to end** without a window, by a script of keys: both gates catch him, he follows
+Raziel into the cage and hardens there, and the crank ends him. He does not enter the cage by himself:
+if Raziel waits beside it, he can stand by him outside.
+
 ## 5. Limits
 
 - The way round walls is by the marks of the level, but how the original chooses among

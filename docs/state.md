@@ -100,7 +100,7 @@ python -B tools/py/progress.py --write
 - [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))
 - [x] Weapons in the hands of humans, which fall when they die
 - [~] The special attacks of some kinds
-- [ ] The patrol of a monster that has not noticed him: ours is invented ([notes](notes/synthetic-locomotion.md))
+- [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
 - [ ] Vampires that swim or climb after him
 
 ## Bosses

@@ -1251,7 +1251,10 @@ impl ActorAnimation {
         {
             return Some(poses);
         }
-        if let Some(poses) = self.acting_pose(fps) {
+        // In a scene of puppets the scene moves it.
+        if !self.cutscene_held
+            && let Some(poses) = self.acting_pose(fps)
+        {
             return Some(poses);
         }
         if let Some((state, start)) = self.forced {

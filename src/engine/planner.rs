@@ -129,6 +129,12 @@ impl Ways {
         self.marks = marks.iter().map(put).collect();
     }
 
+    /// Where the marks of the level are, on what they lie on: it is there that the
+    /// monsters look for them too.
+    pub fn marks(&self) -> &[(Place, u16)] {
+        &self.marks
+    }
+
     /// The first face that a line enters.
     fn hit(&self, from: Place, to: Place) -> Option<Hit> {
         let min = [0, 1, 2].map(|axis| from[axis].min(to[axis]));

@@ -6,10 +6,8 @@
 //! inputs. [`STAGE_ORDER`] is therefore the single ordered definition, and
 //! [`FrameState::run_tick`] is the only driver.
 //!
-//! Stages 1, 2, 6, 9, 12, 14, 15 and 18 are implemented for this milestone.
-//! Stage 14 carries our own **synthetic** non-player locomotion
-//! ([`crate::engine::synthetic_locomotion`]); the original moving-object pass is
-//! UNKNOWN and is not claimed. The remaining stages are **named no-ops** with
+//! Stages 1, 2, 6, 9, 12, 15 and 18 are implemented for this milestone.
+//! The remaining stages are **named no-ops** with
 //! the documented name, never `todo!()`: adding AI, animation, contact or
 //! streaming later is filling a body, not editing the loop.
 //!
@@ -342,7 +340,6 @@ use crate::engine::planner::{Near, Planner};
 use crate::engine::player_health::HealthEvent;
 use crate::engine::rumble::{self, Shock};
 use crate::engine::realm::{self, Realm, RealmAnchor, TICK_TIME_MULT};
-use crate::engine::synthetic_locomotion::{self, SyntheticPatrol};
 use crate::engine::tracker::{ObjectTracker, TrackerError};
 use crate::engine::world::World;
 use crate::player_moves::{FIDGET_BLEND, FIDGET_CLIP, PlayerMoves, TrailRecord, RUNNING, STANDING};
@@ -823,13 +820,6 @@ pub struct FrameState {
     view: CullView,
     stats: FrameStats,
     scratch: FrameScratch,
-    /// Synthetic non-player locomotion switch (`--no-npc-motion` turns it off).
-    /// On by default; see [`crate::engine::synthetic_locomotion`].
-    npc_motion: bool,
-    /// Per-actor synthetic patrol state, keyed by live id. This is a
-    /// deterministic fold of the tick history, not canonical state: only the
-    /// resulting positions enter [`Self::world_state`].
-    patrols: BTreeMap<LiveId, SyntheticPatrol>,
     /// Placed objects that follow the realm shift, keyed by live id.
     anchors: BTreeMap<LiveId, RealmAnchor>,
     cast: Cast,
@@ -1123,8 +1113,6 @@ impl FrameState {
             view: CullView::default(),
             stats: FrameStats::default(),
             scratch: FrameScratch::default(),
-            npc_motion: true,
-            patrols: BTreeMap::new(),
             anchors: BTreeMap::new(),
             cast: Cast::default(),
             monsters: BTreeMap::new(),
@@ -1437,7 +1425,7 @@ impl FrameState {
     /// This is the one-unit half of a world swap: [`crate::engine::play::swap_unit`]
     /// loads the target [`World`] and calls this to replace the authored world.
     /// The bound player keeps its [`LiveId`] and only changes position; every
-    /// other live object, the tracker slots, the synthetic patrol state, the
+    /// other live object, the tracker slots, the
     /// event and input queues and the CPU render snapshot belong to the unit
     /// being left and are released here, so nothing leaks into the new unit.
     ///
@@ -1518,7 +1506,6 @@ impl FrameState {
         std::mem::swap(&mut self.live, &mut next.live);
         std::mem::swap(&mut self.tracker, &mut next.tracker);
         std::mem::swap(&mut self.events, &mut next.events);
-        std::mem::swap(&mut self.patrols, &mut next.patrols);
         std::mem::swap(&mut self.anchors, &mut next.anchors);
         std::mem::swap(&mut self.cast, &mut next.cast);
         std::mem::swap(&mut self.monsters, &mut next.monsters);
@@ -1755,7 +1742,6 @@ impl FrameState {
             }
         }
         self.tracker = ObjectTracker::new();
-        self.patrols.clear();
         self.anchors.clear();
         self.cast = Cast::default();
         self.monsters.clear();
@@ -2478,20 +2464,6 @@ impl FrameState {
 
     pub fn set_view(&mut self, view: CullView) {
         self.view = view;
-    }
-
-    /// Enable or disable the synthetic non-player locomotion stage.
-    ///
-    /// The stage is on by default. `--no-npc-motion` turns it off, which leaves
-    /// every actor at its authored position and makes the pre-locomotion
-    /// digests reproducible. The switch never affects the player.
-    pub fn set_npc_motion(&mut self, enabled: bool) {
-        self.npc_motion = enabled;
-    }
-
-    /// Whether the synthetic non-player locomotion stage runs.
-    pub fn npc_motion(&self) -> bool {
-        self.npc_motion
     }
 
     /// The view stage 6 will use on the next tick.
@@ -5031,7 +5003,8 @@ impl FrameState {
                 Stage::HitList => self.stage_hit_list(),
                 Stage::PerObjectTick => self.stage_per_object_tick(),
                 Stage::TriggerQuery => self.stage_trigger_query(),
-                Stage::MovingContact => self.stage_moving_contact(),
+                // Monsters move in stage 12, by their own minds.
+                Stage::MovingContact => {}
                 Stage::RenderSubmission => self.stage_render_submission(),
                 Stage::Streaming => self.stage_streaming(),
                 Stage::Particles => self.stage_particles(),
@@ -6812,64 +6785,6 @@ impl FrameState {
         }
     }
 
-    /// Stage 14 - moving-object world/contact pass.
-    ///
-    /// The original body of this pass is UNKNOWN, so its documented no-op is
-    /// replaced by **our own** synthetic locomotion
-    /// ([`crate::engine::synthetic_locomotion`]): only here do non-player
-    /// `monster_` actors change position. The player is skipped explicitly, so
-    /// stage 9 and the input path are untouched.
-    ///
-    /// Each actor's patrol is a deterministic integer fold of its live id, its
-    /// authored start position and the tick. A step is committed only when the
-    /// existing [`CollisionMesh`](crate::engine::collision::CollisionMesh)
-    /// narrow phase reports no contact and the room fence keeps the body inside
-    /// the geometry bounds; otherwise the heading turns 90 degrees and nothing
-    /// moves this tick. The decoders gave no NPC pathing: this layer exists so
-    /// the authored `walk` clip reacts to a real position delta, and it is not a
-    /// reproduction of retail actor movement.
-    fn stage_moving_contact(&mut self) {
-        if !self.npc_motion {
-            return;
-        }
-        let tick = self.tick_index;
-        for id in self.live.order().to_vec() {
-            let from = match self.live.get(id) {
-                Ok(object) => {
-                    if !synthetic_locomotion::is_moving_actor(object, id, self.player) {
-                        continue;
-                    }
-                    object.position
-                }
-                Err(_) => continue,
-            };
-            // A monster that fights moves by its own clips.
-            if self.monsters.get(&id).is_some_and(|brain| brain.engaged() || brain.is_zephon() || brain.is_leg() || brain.is_rahab() || brain.is_dumah()) || !self.cast.wanders(id) {
-                continue;
-            }
-            let patrol = match self.patrols.get_mut(&id) {
-                Some(patrol) => patrol,
-                None => {
-                    self.patrols
-                        .insert(id, SyntheticPatrol::initial(id, from));
-                    self.patrols
-                        .get_mut(&id)
-                        .expect("the patrol was just inserted")
-                }
-            };
-            let next = patrol.step(tick, &self.world.collision, from);
-            if let Some(next) = next
-                && let Ok(object) = self.live.get_mut(id)
-            {
-                object.position = next;
-            }
-        }
-        // Drop patrol state for objects that left the live list. The snapshot
-        // keeps the retain closure from borrowing the arena.
-        let live_ids = self.live.order().to_vec();
-        self.patrols.retain(|id, _| live_ids.contains(id));
-    }
-
     /// Stage 15 - render submission as a CPU snapshot.
     ///
     /// Items are emitted in live order, so the snapshot is deterministic. No
@@ -7011,7 +6926,7 @@ impl FrameState {
                     brain.appears();
                 }
                 brain.create(footing);
-                brain.lair(&self.world.marks, self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
+                brain.lair(self.world.ways.marks(), self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
                 self.monsters.insert(id, brain);
                 self.arm(id, spawn.arms);
                 placed.push(id);
@@ -7094,9 +7009,6 @@ pub(crate) mod tests {
     use crate::engine::determinism::world_state_hash;
     use crate::engine::events::{ContactRecord, EngineEvent, HitRecord, Message};
     use crate::engine::input::{InputButton, InputEvent};
-    use crate::engine::synthetic_locomotion::{
-        SYNTHETIC_ACTOR_RADIUS_UNITS, SYNTHETIC_CYCLE_TICKS,
-    };
     use crate::engine::clock::ObjectTick;
     use crate::engine::live::LiveId;
     use crate::engine::world::World;
@@ -7884,9 +7796,7 @@ pub(crate) mod tests {
 
         let live: Vec<_> = frame.live().iter().map(|(_, object)| object).collect();
         assert_eq!(live.len(), 2);
-        // The class-keyed monster now carries the synthetic patrol, so its
-        // position is no longer the spawn point after tick 1. The carrier is the
-        // stable key that separates the two same-named objects.
+        // The carrier is the stable key that separates the two same-named objects.
         let keyed = live
             .iter()
             .find(|object| object.actor.is_some())
@@ -8100,87 +8010,6 @@ pub(crate) mod tests {
     fn monster_position(frame: &FrameState, name: &str) -> [i32; 3] {
         let id = id_of(frame, name);
         frame.live().get(id).expect("the monster is live").position
-    }
-
-    #[test]
-    fn synthetic_npc_motion_moves_a_monster_after_n_ticks() {
-        let mut frame = FrameState::new(world_with_raziel());
-        frame.queue_spawn("monster_wallcr", [500, 500, 0]);
-        tick(&mut frame, 0);
-        let start = monster_position(&frame, "monster_wallcr");
-        for index in 1..SYNTHETIC_CYCLE_TICKS * 2 {
-            tick(&mut frame, index);
-        }
-        assert_ne!(
-            monster_position(&frame, "monster_wallcr"),
-            start,
-            "a monster must change position once synthetic locomotion runs"
-        );
-    }
-
-    #[test]
-    fn synthetic_npc_motion_keeps_the_actor_inside_the_room_bounds() {
-        let mut frame = FrameState::new(world_with_wall_and_floor());
-        frame.queue_spawn("monster_wallcr", [-100, 0, 0]);
-        tick(&mut frame, 0);
-        let bounds = frame
-            .world()
-            .collision
-            .bounds()
-            .expect("the fixture carries geometry");
-        for index in 1..600 {
-            tick(&mut frame, index);
-            let position = monster_position(&frame, "monster_wallcr");
-            assert!(
-                bounds.contains_with_radius(position, SYNTHETIC_ACTOR_RADIUS_UNITS),
-                "tick {index} left the room: {position:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn synthetic_npc_motion_replays_the_same_path() {
-        fn run() -> Vec<[i32; 3]> {
-            let mut frame = FrameState::new(world_with_wall_and_floor());
-            frame.queue_spawn("monster_wallcr", [-100, 0, 0]);
-            tick(&mut frame, 0);
-            let mut path = Vec::new();
-            for index in 1..400 {
-                tick(&mut frame, index);
-                path.push(monster_position(&frame, "monster_wallcr"));
-            }
-            path
-        }
-        assert_eq!(run(), run(), "the same start must reproduce the same path");
-    }
-
-    #[test]
-    fn disabling_synthetic_npc_motion_keeps_the_authored_positions() {
-        let mut frame = FrameState::new(world_with_wall_and_floor());
-        frame.set_npc_motion(false);
-        frame.queue_spawn("monster_wallcr", [-100, 0, 0]);
-        tick(&mut frame, 0);
-        let start = monster_position(&frame, "monster_wallcr");
-        for index in 1..400 {
-            tick(&mut frame, index);
-        }
-        assert_eq!(
-            monster_position(&frame, "monster_wallcr"),
-            start,
-            "--no-npc-motion must leave the actor where the level placed it"
-        );
-    }
-
-    #[test]
-    fn synthetic_npc_motion_never_moves_the_player() {
-        let mut frame = FrameState::new(world_with_raziel());
-        frame.queue_spawn("monster_wallcr", [100, 100, 0]);
-        let spawn = frame.player_position().expect("the player is bound");
-        for index in 0..300 {
-            tick(&mut frame, index);
-        }
-        assert_eq!(frame.player_position(), Some(spawn));
-        assert!(!frame.player_moving(), "no input, no player movement");
     }
 
     /// A zone whose spawn sits far from the world origin, like the real

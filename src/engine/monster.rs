@@ -11,7 +11,8 @@ use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
-use crate::engine::monster_ghost::{Ghost, FLEEING, WANDERING};
+use crate::engine::monster_ghost::{Ghost, FLEEING};
+use crate::engine::monster_wander::{Wander, WANDERING};
 use crate::engine::drinking::{self, DRINKING};
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
@@ -50,6 +51,8 @@ pub struct MonsterSetup {
     pub cone: [i16; 2],
     /// Command 14: the zones the monster may chase in; empty = anywhere.
     pub zones: Vec<i16>,
+    /// The marks of the level it walks by, over and over, with behaviour 3.
+    pub route: Vec<i16>,
     /// Command 9: drops a soul on death; the value feeds the soul's timer.
     pub soul: Option<i16>,
     /// Command 15: the body's soul is an object placed on its own.
@@ -99,6 +102,7 @@ impl MonsterSetup {
         let mut cone = [DEFAULT_CONE_HORIZONTAL, DEFAULT_CONE_VERTICAL];
         let mut zones = Vec::new();
         let mut soul = None;
+        let mut route = Vec::new();
         let (mut soul_id, mut death) = (0, 0);
         let (mut toggle_realm, mut quiet) = (false, false);
         let (mut initial, mut triggered) = (None, None);
@@ -112,6 +116,7 @@ impl MonsterSetup {
                 5 => distance_b = first(param),
                 6 => selector = first(param) as u8,
                 9 => soul = Some(if param.args.is_empty() { 0 } else { first(param) as i16 }),
+                10 => route = param.args.iter().map(|&arg| arg as i16).take_while(|&mark| mark != 0).collect(),
                 15 => soul_id = first(param) as u32,
                 16 => death = first(param) as u8,
                 17 => quiet = true,
@@ -141,6 +146,7 @@ impl MonsterSetup {
             sense_radius: variant.sense_radius,
             cone,
             zones,
+            route,
             soul,
             placed_soul: soul_id != 0,
             soul_id,
@@ -297,6 +303,7 @@ pub struct MonsterBrain {
     pub(super) thirsty: bool,
     pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
+    pub(super) wander: Wander,
     /// How transparent it is by itself.
     pub(super) fading: Fading,
     pub(super) peek: Peek,
@@ -342,6 +349,7 @@ impl MonsterBrain {
             called: false,
             ally: None,
             ghost: Ghost::default(),
+            wander: Wander::default(),
             fading: Fading::default(),
             peek: Peek::default(),
             melchiah: None,
@@ -372,6 +380,7 @@ impl MonsterBrain {
         if let Some(path) = &mut self.path {
             path.travels(shift);
         }
+        self.wander.travels(shift);
         if let Some(boss) = &mut self.dumah {
             boss.travels(shift, position, marks);
         }
@@ -384,11 +393,6 @@ impl MonsterBrain {
 
     pub(super) fn clock(&self) -> u64 {
         self.clock
-    }
-
-    /// Whether its state moves it on its own, or holds it where it is.
-    pub fn engaged(&self) -> bool {
-        self.stays || self.duty.is_some() || matches!(self.state, 1 | 3 | FALLING | WANDERING | 6..=17 | FLEEING | 23..=25 | FIRING | 29)
     }
 
     /// The creation step: the initial state is switched to by where it is, and
@@ -459,6 +463,7 @@ impl MonsterBrain {
             DODGING => self.step_aside(),
             FLEEING => self.start_running(),
             WANDERING if self.duty.is_none() => self.start_wandering(),
+            2 if !self.stays => self.rest(),
             3 | 7..=17 | 29 => {}
             FALLING if self.falls() => self.enter_hurt(self.home),
             23 => self.fall_dead(),
@@ -614,6 +619,7 @@ impl MonsterBrain {
         }
         let allowed = self.setup.zones.is_empty()
             || zone.is_none_or(|zone| self.setup.zones.contains(&zone));
+        let calm = matches!(self.state, 2 | WANDERING);
         match self.state {
             2 => {
                 if !allowed {
@@ -627,11 +633,8 @@ impl MonsterBrain {
                     } else {
                         self.turn_toward(position, target);
                     }
-                }
-                if let Some(state) = notice {
-                    // Noticing the player also installs the triggered behaviour.
-                    self.setup.behaviour = self.setup.triggered_behaviour;
-                    self.switch(state);
+                } else {
+                    self.rests_on();
                 }
             }
             24 | 25 => {
@@ -649,7 +652,7 @@ impl MonsterBrain {
             DRINKING => self.drink(position, prey, enemy, &mut act),
             1 => self.chase(position, prey, enemy, allowed),
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
-            WANDERING => self.wander(position, prey, enemy, walls),
+            WANDERING => self.wanders(position, prey, enemy, walls),
             6 | 13 if enemy.is_none() => self.switch(2),
             6 => act.damage = self.attack(position, prey),
             FIRING if self.throws_flames() => act.scorches = self.fire(position, prey, enemy),
@@ -662,6 +665,11 @@ impl MonsterBrain {
                 }
             }
             _ => {}
+        }
+        if let Some(state) = notice.filter(|_| calm) {
+            // Noticing the player also installs the triggered behaviour.
+            self.setup.behaviour = self.setup.triggered_behaviour;
+            self.switch(state);
         }
         self.run_pending_entry();
         act

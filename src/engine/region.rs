@@ -518,7 +518,6 @@ fn load(
         Err(error) => return Err(RunError::World(error)),
     };
     let mut unit = FrameState::without_player(world);
-    unit.set_npc_motion(main.npc_motion());
     unit.set_interactions_enabled(main.interactions_enabled());
     play::boot_world(&mut unit, bigfile)?;
     if unit.interactions_enabled() {

@@ -64,7 +64,7 @@ Without any warp flag nothing changes. Verified on the current tree:
 
 With a warp, each segment reports its own digest. Note that the second segment of
 a script is **not** byte-equal to a fresh run of that unit, because the tick
-counter continues across the swap and the animation and synthetic-patrol phases
+counter continues across the swap and the animation phases
 are functions of the global tick. That is expected, not a defect: the pair
 `(script, digest sequence)` is the reproducible artifact.
 

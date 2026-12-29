@@ -426,7 +426,7 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
   second without further hits.
 - `FrameState::tick_monsters` moves the body: walls stop it, the floor carries
   it within 128 units per step, and it does not walk off an edge.
-- A monster in states 1, 6, 13, 24, 25 or 28 no longer follows the synthetic patrol.
+- What it does before it notices Raziel is in `monster-wander.md`.
 
 **Differences from the original:**
 - An 11th monster at once runs in a straight line. Those that swim or climb find
