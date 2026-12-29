@@ -257,6 +257,12 @@ impl MonsterBrain {
         self.dumah.as_ref().is_some_and(|boss| boss.freed)
     }
 
+    /// It goes through doorways. The bosses stay in their rooms (ours).
+    pub fn goes_anywhere(&self) -> bool {
+        let boss = self.dumah.is_some() || self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some();
+        self.is_free() || !boss
+    }
+
     /// Whether Raziel meets it in this realm. Dumah is in both.
     pub fn is_in(&self, spectral: bool) -> bool {
         self.dumah.is_some() || self.setup.spectral == spectral

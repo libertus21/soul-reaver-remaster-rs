@@ -54,7 +54,7 @@ impl FrameState {
         if brain.duty() {
             return;
         }
-        let (beyond, walls) = (brain.is_free().then_some(&self.roamer_ground), self.world.monster_walls());
+        let (beyond, walls) = (self.grounds.get(&id).map(|ground| &ground.mesh), self.world.monster_walls());
         let was = brain.body(at);
         let to = if was.is_empty() {
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
@@ -62,6 +62,11 @@ impl FrameState {
         } else {
             body_step(walls, beyond, brain, &was, at, way)
         };
+        // Only its own steps take it through a doorway.
+        let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+        if brain.goes_anywhere() && Self::walks_out(&self.world.doorways, id, at, to, pelvis).is_some() {
+            return;
+        }
         if let Ok(object) = self.live.get_mut(id) {
             object.position = to;
         }

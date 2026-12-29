@@ -36,6 +36,17 @@ pub struct Foe {
     homes: u8,
 }
 
+impl Foe {
+    /// Who was `was` is `is` now.
+    pub(super) fn goes(&mut self, was: Who, is: Who) {
+        for one in [&mut self.target, &mut self.last] {
+            if *one == Some(was) {
+                *one = Some(is);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Stand,

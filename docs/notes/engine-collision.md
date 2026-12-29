@@ -304,4 +304,4 @@ for the thrown. What differs:
 - A face up to 60 degrees from horizontal is ground and a steeper one is a
   barrier; on ground over 45 degrees the player slides.
 - The floors of the next unit hold him (`player-physics.md` §5g) and its walls stop him
-  (`unit-doorways.md`), but monsters use only the terrain of their own unit.
+  (`unit-doorways.md`). Monsters near a doorway use the terrain behind it too.
