@@ -763,7 +763,7 @@ impl MonsterBrain {
             self.fight.was_hit();
             return true;
         }
-        if self.defeated() || self.petrified() || self.hurt.cause.is_some() || self.combat().is_none_or(|combat| combat.health == 0) {
+        if self.is_untouchable() || self.defeated() || self.petrified() || self.hurt.cause.is_some() || self.combat().is_none_or(|combat| combat.health == 0) {
             return false;
         }
         self.hurt.lost += blow.damage << 12;

@@ -89,7 +89,7 @@ impl FrameState {
         let mut near: Vec<_> = self
             .monsters
             .iter()
-            .filter(|(id, brain)| self.awake(brain) && !brain.defeated() && !self.cast.away(**id))
+            .filter(|(id, brain)| self.reachable(brain) && !brain.defeated() && !self.cast.away(**id))
             .filter_map(|(id, _)| {
                 let there = self.live.get(*id).ok()?.position;
                 let [x, y, z] = [0, 1, 2].map(|axis| i64::from(there[axis]) - i64::from(at[axis]));

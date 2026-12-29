@@ -102,7 +102,8 @@ python -B tools/py/progress.py --write
 - [~] The special attacks of some kinds
 - [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
 - [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
-- [ ] Skinners that hide under the floor, and monsters hidden in objects
+- [~] Skinners that go under the ground ([notes](notes/monster-burrow.md))
+- [ ] Monsters hidden in objects
 - [ ] Vampires that swim or climb after him
 
 ## Bosses

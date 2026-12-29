@@ -33,12 +33,11 @@ Then command 25 says how it comes out:
 An attack like those of state 6, with the record at `+0x1F` of the variant's combat block. After it the
 monster fights as any other. Its behaviour becomes that of command 20, or else its first one.
 
-## 3. Kinds with their own rule (not modelled)
+## 3. Kinds with their own rule
 
-- **`skinner`**, but not its first variant, sinks into the floor and waits there unseen. It can also go
-  under the floor to him while it chases. Here it waits standing.
-- **`wallcr`** has its own state 21, with jumps to the ceiling and back.
-- **Behaviour 16** (state 26): it is hidden in an object of the level.
+- **`skinner`**, but not its first variant, waits under the ground (`monster-burrow.md`; modelled).
+- **`wallcr`** has its own state 21, with jumps to the ceiling and back (not modelled).
+- **Behaviour 16** (state 26): it is hidden in an object of the level (not modelled).
 
 ## 4. Checked
 

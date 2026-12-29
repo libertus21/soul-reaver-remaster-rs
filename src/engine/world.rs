@@ -71,6 +71,8 @@ pub struct World {
     pub gratings: Option<CollisionMesh>,
     /// The faces in the shade, alone.
     pub shades: Option<CollisionMesh>,
+    /// The faces that a monster can come out of, alone.
+    pub soft: Option<CollisionMesh>,
     /// The faces Raziel can climb, alone (`docs/notes/wall-climbing.md`).
     pub climbable: CollisionMesh,
     pub room: RoomTriangles,
@@ -133,10 +135,12 @@ impl World {
             let (vertices, faces) = self.room.moved(vertices, faces);
             CollisionMesh::of_room(&vertices, &faces, &flags)
         });
-        self.shades = self.room.shaded.contains(&true).then(|| {
-            let faces = self.room.faces_for(Who::Raziel).filter(|(face, _)| self.room.shaded.get(*face).copied().unwrap_or(false));
-            let (vertices, faces) = self.room.moved(vertices, faces.collect());
-            CollisionMesh::from_room_triangles(&vertices, &faces)
+        [self.shades, self.soft] = [&self.room.shaded, &self.room.stings].map(|which| {
+            which.contains(&true).then(|| {
+                let faces = self.room.faces_for(Who::Raziel).filter(|(face, _)| which.get(*face).copied().unwrap_or(false));
+                let (vertices, faces) = self.room.moved(vertices, faces.collect());
+                CollisionMesh::from_room_triangles(&vertices, &faces)
+            })
         });
         let (vertices, faces) = self.room.moved(vertices, self.room.faces_in_the_way().collect());
         self.ways = Arc::new(Ways::new(&vertices, &faces).with_marks_of(&self.ways));
@@ -226,6 +230,7 @@ impl World {
             bars: None,
             gratings: None,
             shades: None,
+            soft: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),
@@ -304,6 +309,7 @@ impl World {
             bars: None,
             gratings: None,
             shades: None,
+            soft: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
             morph: RoomMorph::default(),

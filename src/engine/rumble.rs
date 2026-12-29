@@ -35,6 +35,9 @@ impl Shock {
     /// The world goes from one realm to the other.
     pub const SHIFT: Self = Self::heavy(0x40, 15 * FRAME);
 
+    /// A monster breaks out of the ground.
+    pub const BURST: Self = Self::heavy(0x40, 30 * FRAME);
+
     /// The small motor.
     pub const fn light(strength: i32, time: i32) -> Self {
         Self { heavy: false, rise: strength * 0x1000, time }
