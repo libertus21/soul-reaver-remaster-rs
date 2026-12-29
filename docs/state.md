@@ -103,7 +103,7 @@ python -B tools/py/progress.py --write
 - [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
 - [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
 - [~] Skinners that go under the ground ([notes](notes/monster-burrow.md))
-- [ ] Monsters hidden in objects
+- [~] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
 - [ ] Vampires that swim or climb after him
 
 ## Bosses

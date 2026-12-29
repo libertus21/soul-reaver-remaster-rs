@@ -170,7 +170,7 @@ same outcome for turning and timers.
 | `fill1` | a `morlock` 1831 units away notices Raziel through state 24 and reaches 13; a soul takes 25 |
 | `cathy57` | two `hunter` hear Raziel and stay in state 2: he is not their enemy |
 | `city2` | a villager sees Raziel and stays in state 2 |
-| `aluka3` | a soul takes 25; an `aluka` in state 26 senses him, but 26 is not modelled |
+| `aluka3` | a soul takes 25; an `aluka` in state 26 senses him, hidden in an egg (`monster-lurk.md`) |
 
 ## 8. UNKNOWN
 

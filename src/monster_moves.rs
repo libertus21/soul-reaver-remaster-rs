@@ -301,6 +301,8 @@ pub struct MonsterMoves {
     pub ranged: Vec<Ranged>,
     /// `+0x23` and `+0x24`: the bones of its right and left hand, and where they are at rest.
     pub hands: [(usize, [i32; 3]); 2],
+    /// `+0x17`: which of the objects of a level it can hide in.
+    pub den: Option<usize>,
     /// What only the model of a hunter has.
     pub thrower: Option<crate::engine::flame_thrower::Thrower>,
     /// Indexed by animation record; `None` without a readable clip.
@@ -592,7 +594,8 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
-        Some(Self { postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
+        Some(Self { den, postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

@@ -8,7 +8,7 @@ use crate::engine::monster_wander::WANDERING;
 use crate::engine::perception::{Prey, Sensed};
 
 /// The kind that does it; its first variant does not.
-const SKINNER: u32 = 0x42;
+pub const SKINNER: u32 = 0x42;
 /// Its clip that goes down.
 const SINKS: usize = 23;
 /// How far he has to be for it to go under, and how far to go on under it.
@@ -67,12 +67,12 @@ impl MonsterBrain {
 
     /// Nothing can touch it from when it goes down until its spring is over.
     pub fn is_untouchable(&self) -> bool {
-        self.burrow.phase.is_some()
+        self.burrow.phase.is_some() || self.lurk.is_hidden()
     }
 
-    /// It is under the ground.
+    /// It is under the ground, or in an object.
     pub fn is_unseen(&self) -> bool {
-        matches!(self.burrow.phase, Some(Phase::Under | Phase::Sinks { seen: false }))
+        matches!(self.burrow.phase, Some(Phase::Under | Phase::Sinks { seen: false })) || self.lurk.is_hidden()
     }
 
     /// It has broken out of the ground since the last call.
@@ -143,6 +143,11 @@ impl MonsterBrain {
         self.burrow.until = self.clock() + far.unsigned_abs() * TICKS_PER_SECOND / SPEED.unsigned_abs();
         self.turn_at(to, prey.position, FULL_TURN);
         to
+    }
+
+    /// It is under the ground without having gone down.
+    pub(super) fn lies_under(&mut self) {
+        self.burrow.phase = Some(Phase::Under);
     }
 
     /// State 20 begins.

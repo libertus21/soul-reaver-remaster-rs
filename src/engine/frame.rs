@@ -144,6 +144,7 @@ mod brood;
 mod burrow;
 mod flocks;
 mod lair;
+mod lurk;
 mod near;
 pub mod look;
 pub mod passing;
@@ -3024,7 +3025,7 @@ impl FrameState {
                 let touch = self.touches.get(&id);
                 let pieces = matches!(way, 2 | 5) || way == 1 && touch.is_some_and(|touch| touch.fragile);
                 if pieces && self.live.get(id).is_ok_and(|object| object.visible) {
-                    self.break_up(id, touch.and_then(|touch| touch.splinters).unwrap_or(Splinters::PLAIN));
+                    self.ends_in_pieces(id);
                 } else {
                     self.despawn_queue.push(id);
                 }
@@ -3181,6 +3182,9 @@ impl FrameState {
         for body in awake.iter().filter(dried).copied().collect::<Vec<_>>() {
             self.wake_body(body);
         }
+        if !self.frozen {
+            self.move_lurkers(&awake, &prey);
+        }
         self.gather_flocks(&awake);
         if !self.frozen {
             self.plan_paths(&awake, &prey);
@@ -3190,7 +3194,7 @@ impl FrameState {
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
-        let mut calls = Vec::new();
+        let (mut calls, mut dens) = (Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
@@ -3263,7 +3267,8 @@ impl FrameState {
             let ground = (!dry && !wet && !brain.held()).then(|| ground_exposures(self.world.monster_walls(), sun, object.position, depth));
             let near = hazards.iter().flat_map(|(hazard, at)| hazard.reaches([0, 1, 2].map(|axis| at[axis] - object.position[axis])));
             let near = near.filter(|&what| !wet || what != Exposure::Fire);
-            for what in wet.then_some(Exposure::Water).into_iter().chain(ground.into_iter().flatten()).chain(near) {
+            let hidden = brain.lurk.is_hidden();
+            for what in wet.then_some(Exposure::Water).into_iter().chain(ground.into_iter().flatten()).chain(near).filter(|_| !hidden) {
                 if brain.exposed(what) {
                     wounds.extend(brain.own_wound(*id, WORLD_DROPS));
                 }
@@ -3273,6 +3278,7 @@ impl FrameState {
             drains += act.drains.unwrap_or(0);
             shakes |= act.shakes;
             bursts |= brain.takes_burst();
+            dens.extend(brain.lurk.takes_break());
             if brain.killed_by_him() {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
@@ -3314,6 +3320,9 @@ impl FrameState {
             self.hold_him(holds);
         }
         self.drain_him(drains);
+        for den in dens {
+            self.ends_in_pieces(den);
+        }
         if bursts {
             self.shake_pad(Shock::BURST);
         }
