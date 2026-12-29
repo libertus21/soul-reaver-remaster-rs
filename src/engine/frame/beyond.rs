@@ -98,9 +98,11 @@ impl FrameState {
         }
         for solid in unit.interaction.closed().chain(solids) {
             self.walls_beyond.take_walls(solid, shift, at, WALL_REACH, false);
+            self.walls_beyond.take_sight(solid, shift, at, WALL_REACH);
         }
         // The original tries the terrain of every loaded unit after that of his own.
         self.walls_beyond.take_walls(&unit.world.collision, shift, at, WALL_REACH, true);
+        self.walls_beyond.take_sight(&unit.world.collision, shift, at, WALL_REACH);
     }
 
     /// The nearest door or switch of the next unit in his reach, nearer than `than`.

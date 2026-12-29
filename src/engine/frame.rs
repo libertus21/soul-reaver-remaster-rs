@@ -814,6 +814,8 @@ pub struct FrameState {
     /// How long he has been in the idle state, in ticks.
     player_idle: u64,
     player_posture: posture::Posture,
+    /// How far he went up or down in the last tick.
+    player_fell: i32,
     /// Distance and tilt of the camera that follows him. Without one his stick
     /// is read in the axes of the world.
     follows: Option<[i32; 2]>,
@@ -1115,6 +1117,7 @@ impl FrameState {
             player_yaw_binary: None,
             player_idle: 0,
             player_posture: Default::default(),
+            player_fell: 0,
             follows: None,
             camera: None,
             view: CullView::default(),
@@ -4577,6 +4580,9 @@ impl FrameState {
         // sweep only; open doors and the room-alone case keep the old path.
         self.interaction.rebuild(&self.world.collision);
         let collision = self.interaction.combined().unwrap_or(&self.world.collision);
+        if let Some(after) = self.body_swept(collision, before, delta) {
+            return after;
+        }
         // Those of the next units go into the same sweep: at a doorway he comes to
         // rest at the same place whichever unit is his.
         let joined = self.walls_beyond.has_walls().then(|| collision.joined_near(before, beyond::WALL_REACH, &self.walls_beyond));
@@ -6251,7 +6257,8 @@ impl FrameState {
         };
         let mut horizontal_delta = None;
         let stood = self.player_position().unwrap_or_default();
-        if let Some([step_a, step_b]) = planned {
+        // His clip alone can also put him into a wall.
+        if let Some([step_a, step_b]) = planned.or_else(|| (self.sways() || !self.player_grounded).then_some([0; 2])) {
             let mut delta = [0i32; 3];
             delta[HORIZONTAL_A] = step_a;
             delta[HORIZONTAL_B] = step_b;
@@ -6259,10 +6266,10 @@ impl FrameState {
             let after = self.swept(before, delta);
             if let Ok(object) = self.live.get_mut(player) {
                 object.position = after;
-                horizontal_delta = Some([
-                    object.position[HORIZONTAL_A] - before[HORIZONTAL_A],
-                    object.position[HORIZONTAL_B] - before[HORIZONTAL_B],
-                ]);
+                let gone = [after[HORIZONTAL_A] - before[HORIZONTAL_A], after[HORIZONTAL_B] - before[HORIZONTAL_B]];
+                // What a wall gives back is no step of his.
+                let ahead = i64::from(gone[0]) * i64::from(step_a) + i64::from(gone[1]) * i64::from(step_b) > 0;
+                horizontal_delta = planned.map(|_| if ahead { gone } else { [0; 2] });
             }
         }
         // A lunge is not a walk: the legs and the monsters tell them apart.
@@ -6319,15 +6326,15 @@ impl FrameState {
         } else {
             GroundProbe { up: self.player_sight_point[UP].max(MAX_STEP_UP_UNITS), down: PLAYER_PROBE_DOWN }
         };
-        let velocity = self.player_vertical_velocity;
+        let (velocity, top) = (self.player_vertical_velocity, self.top());
         let mut step = if self.world.is_shaft() {
             CollisionMesh::free_step(position, velocity, acceleration)
         } else {
-            self.world.collision.vertical_step_with(position, velocity, acceleration, probe, self.player_body.to)
+            self.world.collision.vertical_step_with(position, velocity, acceleration, probe, top)
         };
         self.player_rides = None;
         for (&id, solid) in self.solids.iter().filter(|(id, _)| !self.cast.away(**id)) {
-            let on = solid.vertical_step_with(position, velocity, acceleration, probe, self.player_body.to);
+            let on = solid.vertical_step_with(position, velocity, acceleration, probe, top);
             if on.grounded && (!step.grounded || on.vertical > step.vertical) {
                 (step, self.player_rides) = (on, Some(id));
             } else if !on.grounded && !step.grounded && on.vertical < step.vertical {
@@ -6338,7 +6345,7 @@ impl FrameState {
         // need not meet right at the doorway.
         let mut beyond = false;
         if !step.grounded && !self.world.is_shaft() && self.floor_beyond.has_ground() {
-            let on = self.floor_beyond.vertical_step_with(position, velocity, acceleration, probe, self.player_body.to);
+            let on = self.floor_beyond.vertical_step_with(position, velocity, acceleration, probe, top);
             beyond = on.grounded;
             step = if beyond { on } else { step };
         }
@@ -6371,6 +6378,7 @@ impl FrameState {
             self.player_air_clip = Some(FALL_CLIP);
         }
         if let Ok(object) = self.live.get_mut(player) {
+            self.player_fell = if step.grounded { 0 } else { step.vertical - object.position[UP] };
             object.position[UP] = step.vertical;
         }
         self.let_go_of_wall &= !self.player_grounded;

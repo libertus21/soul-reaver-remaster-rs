@@ -169,8 +169,12 @@ pub struct Bump {
     pub normal: [f64; 3],
 }
 
-/// How much farther than its radius a wall keeps a sphere.
+/// How much farther than its radius a wall keeps a sphere of a monster.
 const BUMP_SLACK: f64 = 4.0;
+
+/// The upward part of the normal of a wall that is nearly a slope: the spheres of
+/// Raziel, 317 over his feet and 108 wide, would let the feet under it.
+const SLOPES: f64 = 0.3;
 
 /// The stand-in of a body without collision spheres.
 impl Default for Body {
@@ -880,6 +884,20 @@ impl CollisionMesh {
     /// spheres after it along. What bodies stand on does not count
     /// (`docs/notes/engine-collision.md`).
     pub fn bumped(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)]) -> Option<Bump> {
+        self.bumped_by(was, now, BUMP_SLACK, |face| !is_floor(face))
+    }
+
+    /// The same for Raziel, whom floors stop like walls in the `air`.
+    pub fn bumped_player(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)], air: bool) -> Option<Bump> {
+        self.bumped_by(was, now, 0.0, |face| air || !is_floor(face))
+    }
+
+    /// The same for his feet: only walls that are nearly slopes and end over `top` stop them.
+    pub fn bumped_feet(&self, was: ([i32; 3], i32), now: ([i32; 3], i32), top: i32) -> Option<Bump> {
+        self.bumped_by(&[was], &[now], 0.0, |face| face.iter().any(|corner| corner[UP] > top) && !is_floor(face) && slopes(face))
+    }
+
+    fn bumped_by(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)], slack: f64, stops: impl Fn(&[[i32; 3]; 3]) -> bool) -> Option<Bump> {
         let (mut by, mut facing) = ([0.0; 3], None);
         for (&(before, _), &(centre, radius)) in was.iter().zip(now) {
             let before = before.map(f64::from);
@@ -894,10 +912,9 @@ impl CollisionMesh {
                     ends.iter().any(|end| *end <= from[axis].max(to[axis]) + wide) && ends.iter().any(|end| *end >= from[axis].min(to[axis]) - wide)
                 })
             };
-            for face in self.sight.iter().filter(near).filter(|[a, b, c]| classify_face(*a, *b, *c) != FaceClass::Floor) {
+            for face in self.sight.iter().filter(near).filter(|face| stops(face)) {
                 let Some((pushed, normal)) = pushed_off(face, before, at, wide) else { continue };
-                // A wall keeps it a bit farther off.
-                let more = [HORIZONTAL_A, HORIZONTAL_B].map(|axis| (axis, normal[axis] * BUMP_SLACK));
+                let more = [HORIZONTAL_A, HORIZONTAL_B].map(|axis| (axis, normal[axis] * slack));
                 (0..3).for_each(|axis| by[axis] += pushed[axis] - at[axis]);
                 more.into_iter().for_each(|(axis, part)| by[axis] += part);
                 (at, facing) = (pushed, Some(normal));
@@ -1596,6 +1613,16 @@ fn face_normal(a: [i32; 3], b: [i32; 3], c: [i32; 3]) -> [i64; 3] {
     ]
 }
 
+fn is_floor([a, b, c]: &[[i32; 3]; 3]) -> bool {
+    classify_face(*a, *b, *c) == FaceClass::Floor
+}
+
+/// Whether a face leans back so far that feet get to it long before a chest does.
+fn slopes([a, b, c]: &[[i32; 3]; 3]) -> bool {
+    let normal = face_normal(*a, *b, *c).map(|part| part as f64);
+    normal[UP] > SLOPES * normal.iter().map(|part| part * part).sum::<f64>().sqrt()
+}
+
 /// How a room face participates in collision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FaceClass {
@@ -1858,6 +1885,11 @@ mod tests {
         assert_eq!(goes([800, 0, 520], [1000, 0, 520]), None, "over it");
         let low = goes([900, 0, 460], [990, 0, 460]).expect("its upper edge");
         assert!(low.by[2] > 0 && low.by[0] < 0, "{low:?}");
+        // In the air a floor is in the way too.
+        let floor = CollisionMesh::from_room_triangles(&[[-500, -500, 0], [500, -500, 0], [0, 500, 0]], &[[0, 1, 2]]);
+        let falls = ([([0, 0, 150], 100)], [([0, 0, 70], 100)]);
+        assert_eq!(floor.bumped(&falls.0, &falls.1), None);
+        assert_eq!(floor.bumped_player(&falls.0, &falls.1, true).map(|bump| bump.by), Some([0, 0, 30]));
         // The second sphere goes with the first.
         let both = wall.bumped(&[([800, 0, 200], 100), ([700, 0, 300], 100)], &[([950, 0, 200], 100), ([940, 0, 300], 100)]);
         assert_eq!(both.map(|bump| bump.by[0]), Some(-54));

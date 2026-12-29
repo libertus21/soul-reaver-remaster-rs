@@ -288,8 +288,8 @@ for the thrown. What differs:
 
 - The original solver order and its player height are UNKNOWN. The gravity, the
   jump and the ground probe are now the original's (`player-physics.md`).
-- The player is one upright cylinder around his two body spheres at rest; the
-  original tests the spheres where the clip puts them.
+- The spheres of the player follow the same rule as those of monsters, with two additions of
+  ours (`player-physics.md` §7). The sweep of a cylinder above is for who has no clips.
 - The winding sign of a room face is the only normal-direction source; ground
   and ceiling detection therefore treat both floor- and ceiling-facing
   horizontal triangles as planar surfaces.
