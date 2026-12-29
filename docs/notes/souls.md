@@ -30,18 +30,27 @@ Time is in milliseconds. Speeds are per 1/30 s frame, as in the original.
 - **Bobbing**: every frame its vertical acceleration is `+4`, or `-4` when
   its frame counter `& 31` is 16 or more.
 - **Idle** (state 2): across, it brakes by at most 3 a frame.
-  - After 3000 ms plus a random part of 3000 ms it wanders (state 5).
+  - After 3000 ms plus a random part of 3000 ms it strolls (state 5).
+- **Strolling** (state 5): to a place at random up to 1000 from where the level put it, or from where it
+  is if a body gave it. It needs no floor there. Its largest speeds are 10, 10 and 17, and it gains at most 2 a frame. Within 100
+  it rests again.
+- **Keeping away** (state 19): its enemy mask has Raziel's bit, so while it knows of him it goes straight
+  away from him, at most 15 a frame on each axis, gaining 2. If 500 that way are not free it takes the
+  nearest of eight ways that is. It notices him all round: seen from 2400, heard from 1200, near
+  from 640, and remembers him for 1 s (`monster-perception.md` §1). One that he drew and let go knows him.
 - **Fading**: 6500 ms after its creation it fades out in 100 frames of 1/30 s. The
   6500 ms begin again while Raziel sucks.
   - Then it gets the instance flag that puts it in the **spectral realm**.
     `MORPH_SetupInstanceFlags` makes it active only while the world is
     spectral.
   - A soul already in the spectral realm does not fade.
-- A soul with a body to go back to can return to it (state 23). Within 250
-  of the body it posts the body a message and is gone. That is how a vampire
-  that was not finished comes back.
+- **Going back** (state 23): when the weapon is pulled out of a vampire, or the water leaves a drowned
+  one, the body calls its soul.
+  - One that is in the other realm by then is gone at once, and the body gets up.
+  - Else it flies to 160 over the body, gaining at most 16 a frame, with the largest speeds that it had. On its way it
+    does not fade or answer to his suck. Within 250 across it is gone, and the body gets up.
 
-## 3. The soul suck (CONFIRMED, contact INFERRED)
+## 3. The soul suck (CONFIRMED)
 
 **The button.** In the standing, crouching and walking states it starts the
 soul suck state.
@@ -60,9 +69,11 @@ bit.
 - Otherwise each axis accelerates by `delta * k / distance`. `k` is 16 when
   the soul moves away on that axis and 5 otherwise (`SOUL_CalcAccel`).
 - Its largest speeds become 600, 600 and 17, and it still bobs.
-- A frame without a call sends it back to idle.
+- A frame without a call sends it back to idle, or away from him: it knows him by now.
 
-**When it touches him** (its collision message):
+**When it touches him** (its collision message): its sphere, 65, meets one of the two of his body, 107 and 108
+(`player-combat.md` §4). It rises and falls at most 17 a frame, so a fast one that is higher than him
+passes over him and comes back.
 - The soul sends him its whole juice and is gone.
 - The scripts count one more soul eaten.
 - If it had a body, the body learns that its soul is gone, and burns away
@@ -83,7 +94,8 @@ of a bar.
 
 - `soul::Soul`:
   - is born from `MonsterBrain::soul`, once, when a human lies dead;
-  - bobs, comes to rest, fades into the spectral realm and flies to him.
+  - bobs, rests, strolls, keeps away from him, fades into the spectral realm, flies to him, and
+    goes back to its body (`wake_body`).
 - A soul is drawn and ticked only in its own realm.
 - `soul::Devour` is his state.
   - `PlayerMoves.devours` holds its clips and his bone 15's rest height.
@@ -94,28 +106,32 @@ of a bar.
   - `it_rises_above_the_body_and_bobs`;
   - `left_alone_it_fades_into_the_spectral_realm`;
   - `drawn_to_him_it_flies_to_his_bone_and_is_his`;
-  - `holding_the_button_he_sucks_in_a_soul_and_gains_health`.
+  - `holding_the_button_he_sucks_in_a_soul_and_gains_health`;
+  - `it_strolls_about_its_place`, `it_keeps_away_from_him_and_from_walls`,
+    `it_flies_back_to_its_body_and_he_does_not_draw_it`;
+  - `he_runs_a_stunned_vampire_through_and_wakes_it_by_taking_the_staff_back`, with its soul on the way.
 - Headless `city9`, with a temporary probe that killed the nearest villager
   at the start: it lay dead after about 1.8 s, and its soul rose.
   - Raziel held the button 1300 away. The soul reached him about 1.5 s after
     he raised his hands, and his health went back to full.
 
-- A soul that a level has (143 levels) floats where it is, in the spectral realm.
+- A soul that a level has (143 levels) floats where it is, in the spectral realm,
+  and keeps to that place.
   The one of `train2` waits for the scene that makes it (flag `8` of its record).
 
 ## Limits
 
 - A vampire's soul comes out when the water, the sun, fire or a spike kills it
-  (`vampire-deaths.md`) or a weapon runs it through (`weapons.md` §6). The Soul
-  Reaver does not finish them yet.
+  (`vampire-deaths.md`) or a weapon runs it through (`weapons.md` §6).
 - The soul is born at the body's feet, not at its bone 1. It is his rest
   bone 15 it flies to, not the animated one.
-- It reaches him within 150 of that point (INFERRED). The original waits for
-  its sphere to touch his.
+- Without his model on disk, it reaches him within 150 of that point.
+- It looks for him every 4 ticks (ours). In the original each monster has its turn.
+- While it floats about, it stops 100 before a wall (INFERRED). The original keeps its body out of the
+  terrain by its collision, and that response was not read for souls.
+- In the original, a body whose weapon is gone takes the nearest one within 1000 that nobody holds, so one laid
+  down there before the soul is back kills it again. Not here.
 - Not reproduced:
-  - wandering (state 5) and fleeing (state 19);
-  - a soul flying back to its body (pulling the weapon out returns it at
-    once);
   - the controller rumble. The green lights that wind in to him are in
     `particles.md` §21.
 - Sucking humans alive (their state 27) is not reproduced.
