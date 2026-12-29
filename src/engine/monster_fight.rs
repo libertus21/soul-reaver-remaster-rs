@@ -454,7 +454,7 @@ impl MonsterBrain {
         if self.state() == crate::engine::monster_wander::WANDERING && !self.entry_pending() && !self.duty() {
             return self.wander.goal;
         }
-        if self.state() != 1 || self.entry_pending() || self.duty() {
+        if self.state() != 1 || self.entry_pending() || self.duty() || self.barred {
             return None;
         }
         if self.dumah.is_some() {
@@ -504,7 +504,7 @@ impl MonsterBrain {
     }
 
     /// State 1: run at the player, or home when too far from it.
-    pub(super) fn chase(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
+    pub(super) fn chase(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh) {
         let leash = i64::from(self.setup.distance_b);
         let leashed = self.setup.behaviour == 7;
         let homeward = leashed && flat_distance(position, self.home()) > leash;
@@ -525,7 +525,22 @@ impl MonsterBrain {
             Some(_) if !self.follows_him() => return self.switch(2),
             Some(_) => self.joins().map_or((prey.position, self.reach() - 200), |ally| (ally.at, 0)),
         };
+        self.barred = !self.goes_down_to(walls, target);
+        if self.barred {
+            // It waits until its enemy stands where it can go too.
+            return self.stand();
+        }
         let distance = flat_distance(position, target);
+        let runs = self.fight.play.filter(|play| [WALK, RUN].iter().any(|&gait| self.action(gait) == Some(play.anim)));
+        let speed = runs.and_then(|play| Some(self.moves()?.clip(play.anim)?.ground_speed())).unwrap_or(0);
+        if !self.way_goes_on(position, speed, walls) {
+            // At an edge it stops, but first looks where it was to go.
+            if runs.is_some() || self.facing() == perception::facing_toward(position, target) {
+                let fights = enemy.is_some_and(|record| record.distance <= self.reach());
+                return self.switch(if fights { 13 } else { 2 });
+            }
+            return self.turn_toward(position, target);
+        }
         if distance < limit {
             return self.switch(13);
         }

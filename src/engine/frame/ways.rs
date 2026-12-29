@@ -1,5 +1,7 @@
 //! The paths of the monsters of a unit (`docs/notes/path-planner.md`).
 
+use std::sync::Arc;
+
 use super::FrameState;
 use super::afar::{Afar, hunted};
 use crate::engine::live::LiveId;
@@ -11,12 +13,12 @@ impl FrameState {
     /// What this unit is for a path that goes through it, `shift` away.
     pub fn ways(&self, shift: [i32; 3]) -> Near {
         let level = &self.world.level;
-        Near { unit: level.unit_id.map_or(-1, i32::from), shift, ways: self.world.ways.clone(), water: level.water }
+        Near { unit: level.unit_id.map_or(-1, i32::from), shift, ways: self.world.ways.clone(), water: level.water, floors: self.world.floors.clone(), sunny: level.sunny }
     }
 
     /// The loaded units around this one.
     pub fn set_ways_beyond(&mut self, near: Vec<Near>) {
-        self.ways_beyond = near;
+        self.ways_beyond = Arc::new(near);
     }
 
     fn ways_around(&self) -> Around<'_> {

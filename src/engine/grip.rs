@@ -180,6 +180,11 @@ impl Flight {
         Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, leaps: false }
     }
 
+    /// It goes over an edge along `angle`, with this speed across and up.
+    pub fn hop(angle: i64, speed: i64) -> Self {
+        Self { gravity: 2 * GRAVITY, ..Self::along(angle, speed, speed) }
+    }
+
     /// It leaves a wall with this speed, per frame.
     pub fn leap(speed: [i64; 3]) -> Self {
         Self { velocity: speed.map(|part| part << 12), leaps: true, ..Self::dropped() }

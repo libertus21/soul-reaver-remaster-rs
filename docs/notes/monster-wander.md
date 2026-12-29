@@ -34,14 +34,44 @@ That matters: in `city9` they are 800 over the floor, and a monster would never 
   none, state 2.
 - It walks with action 2 and turns at the variant's rate for walking, twice that when
   `speed * 4096 / rate` is over three times the distance.
-- It looks 8 steps ahead, at least 100 units: without a floor there, or with one more than 320 lower, it
-  goes back to state 2.
+- It looks 8 steps ahead, at least 100 units: where it may not go (§4), it goes back to state 2.
 - **Within 100** it is there. Behaviour 4 goes to state 20 (`monster-ambush.md`). Of the others, one in four goes to
   another place at once, and the rest go to state 2.
 - If it notices Raziel it takes its triggered behaviour and goes to state 24 or 25, as from state 2.
 
-## 4. Limits
+## 4. Where it may go
 
-- A floor of the unit next door does not count when it looks ahead, so it does not cross a doorway.
-- It does not avoid the kinds of ground that its monster may not step on.
+Code: `src/engine/monster_ground.rs`. The same rule holds while it hunts, and in any state at an edge.
+
+A line down from 25 over the place looks for a floor, first in its own unit and then in the loaded ones
+around. A place is no good:
+
+- without a floor within the depth. That is `+0x16` of its variant (1200; 1500 for `sluagh`, 1800 for
+  `skinner` variants 1 and 2), and 320 on its way in state 5;
+- where the floor does something to it: fire, water or sun by the flags of the terrain group and of the unit
+  (`vampire-deaths.md` §5), if its byte for that is not 0. At night there is no sun. For the ones that
+  water hurts, the line ends at the surface.
+
+| When | What it does |
+|---|---|
+| it looks for a random place (state 5) | tries another one in the next frame |
+| its enemy is there (state 1) | forgets its path and stands until the enemy is somewhere else |
+| it is ahead on its way (states 1 and 5) | stops, but turns to its goal first if it has not begun to walk. State 5 goes to 2. State 1 goes to 13 with the enemy within its reach, or else to 2 |
+| the floor ends under it (any state) | **goes over the edge** if the floor below is good, or else stays where it was |
+
+It goes over an edge in state 4, a fall. From states 1, 5, 13 and 19 it leaves at 40 ahead and 40 up per
+frame, from the others it just drops. Then it lands in state 15, hurt by the speed (`monster-combat.md`).
+
+Sweep of 140 units, 500 ticks each with Raziel near a monster: those of `conectg2` and `oracle22`
+that stand on something come down from it. In `tompil5` one that walks about goes through a doorway.
+
+## 5. Limits
+
+- Pushed by another body, or led by a scene, it does not go over an edge.
+- It never steps onto ground that hurts it, unless a blow or a scene takes it there. The original only looks
+  ahead.
+- Waiting for an enemy that it cannot reach, it stands at once. In the original the clip it plays goes on.
+- Objects are not floors for it here, so an enemy on a block over a deep hole counts as out of reach.
+- While it falls, the original moves one that hangs still for two seconds a little at random.
+- No shipped level was seen where it waits for an enemy in the sun or in water; tests cover it.
 - Each monster has its own random sequence. The original shares one.

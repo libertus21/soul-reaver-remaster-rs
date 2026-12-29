@@ -439,7 +439,7 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
 - A hit goes to Raziel's health (`player-health.md` §3b) and makes him reel (§3c), with its pause of one
   second without further hits.
 - `FrameState::tick_monsters` moves the body: walls stop it, the floor carries
-  it within 128 units per step, and it does not walk off an edge.
+  it within 128 units per step, and at an edge it goes down or stops (`monster-wander.md` §4).
 - What it does before it notices Raziel is in `monster-wander.md`.
 
 **Differences from the original:**
