@@ -257,6 +257,19 @@ impl Fight {
         }
     }
 
+    /// Another one is its enemy now.
+    pub(super) fn forgets(&mut self) {
+        (self.doing, self.threatened, self.idle_ticks) = (0, false, 0);
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.hitting && !self.landed
+    }
+
+    pub(super) fn lands(&mut self) {
+        (self.hitting, self.landed) = (false, true);
+    }
+
     pub(super) fn was_hit(&mut self) {
         self.doing |= HIT_ME;
     }
@@ -454,7 +467,7 @@ impl MonsterBrain {
             return self.way_back();
         }
         let homeward = self.setup.behaviour == 7 && flat_distance(position, self.home()) > i64::from(self.setup.distance_b);
-        if homeward { Some(self.home()) } else { self.sensed().map(|_| self.joins().map_or(prey.position, |ally| ally.at)) }
+        if homeward { Some(self.home()) } else { self.enemy().map(|_| self.joins().map_or(prey.position, |ally| ally.at)) }
     }
 
     pub fn has_path(&self) -> bool {
@@ -830,16 +843,21 @@ impl MonsterBrain {
 
     /// Whether what strikes meets him now, as its clip moves it.
     pub(super) fn meets(&self, strike: &crate::monster_moves::Strike, position: [i32; 3], prey: &Prey) -> bool {
+        self.strike_edges(strike, position).into_iter().any(|(at, radius)| crate::engine::zephon::strikes(at, radius, prey))
+    }
+
+    /// Where the spheres are now with which it strikes.
+    pub(super) fn strike_edges(&self, strike: &crate::monster_moves::Strike, position: [i32; 3]) -> Vec<([i32; 3], i32)> {
         let scale = i64::from(self.setup.variant.scale);
         let play = self.fight.play.zip(self.setup.moves.as_ref()).and_then(|(play, moves)| Some((play.time(), moves.clip(play.anim)?.key_time)));
-        play.is_some_and(|(time, key_time)| {
-            let scaled = |value: i32| (i64::from(value) * scale >> 12) as i32;
-            let spheres = self.fight.weapon.as_ref().unwrap_or(&strike.spheres);
-            spheres.iter().any(|&(centre, radius)| {
-                let at = crate::player_moves::held_at(&strike.keys, key_time, centre, time).map(|at| self.placed(position, at.map(scaled)));
-                at.is_some_and(|at| crate::engine::zephon::strikes(at, scaled(radius), prey))
-            })
-        })
+        let Some((time, key_time)) = play else { return Vec::new() };
+        let scaled = |value: i32| (i64::from(value) * scale >> 12) as i32;
+        let spheres = self.fight.weapon.as_ref().unwrap_or(&strike.spheres);
+        let placed = spheres.iter().filter_map(|&(centre, radius)| {
+            let at = crate::player_moves::held_at(&strike.keys, key_time, centre, time)?;
+            Some((self.placed(position, at.map(scaled)), scaled(radius)))
+        });
+        placed.collect()
     }
 }
 

@@ -406,6 +406,20 @@ block, on a wall or a ledge, casting a glyph's power, using a switch, or led by 
 (which states these are is INFERRED from their clips and messages).
 All body spheres of the monsters and bosses have the flag (`0x2000`) that this needs.
 
+## 8f. A blow hurts whom it touches (CONFIRMED)
+
+- The sphere that strikes hurts the first body that it touches, also that of another monster and of one
+  of its kind, and then the blow is over. It pushes as its record says (§1).
+- The one struck reels, is stunned or dies as from a blow of Raziel, and takes who struck
+  it for an enemy (`monster-perception.md` §9). One that Raziel holds feels nothing.
+- An arrow, a bolt or a knife hurts the first one it meets, but not who threw it.
+- Flames burn only the enemy of the hunter: Raziel loses health, and a monster catches fire.
+- Nobody throws while another one that it knows stands nearer than its enemy, in front of it
+  and less than 200 to the side.
+- With a wall between the monster and the bone that throws, nothing flies.
+
+In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hits` for those of other units.
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -436,7 +450,6 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 - A boss does not give way to him.
 - Of two bodies only the spheres that overlap most count. Bosses, their parts and those
   that a scene leads are not moved. The original has its own functions for some bosses.
-- A blow only hurts Raziel, never another monster.
 - Without the clips on disk, a blow lands when he is within the attack's distance
   + 150, 45° of its front and 250 of its height.
 - The room around it is measured when it is needed. The original refreshes one
@@ -450,9 +463,7 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
   its first idle clip begins.
   The walls that stop its body do too, except for bosses (`engine-collision.md`).
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
-- The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
-  from throwing.
-- A wall between the monster and the bone that throws does not stop what it throws. The original looks.
+- A possessed vampire that drinks from another monster grows stronger, but that one loses nothing.
 - A knife begins to turn from upright, not from how the hand held it.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - A monster placed in a unit that it may not be in waits there: it has no last allowed place.

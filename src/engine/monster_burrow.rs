@@ -82,7 +82,7 @@ impl MonsterBrain {
 
     /// A place next to him where it would come up, if it wants one now.
     pub fn seeks_place(&mut self, prey: &Prey) -> Option<[i32; 3]> {
-        let distance = self.sensed().filter(|_| self.digs() && self.state() == 1 && self.is_enemy())?.distance;
+        let distance = self.enemy().filter(|_| self.digs() && self.state() == 1)?.distance;
         let wants = match self.burrow.phase {
             None => self.burrow.ground.soft && GOES_UNDER.contains(&distance),
             Some(Phase::Under) => self.clock() > self.burrow.until && GOES_ON.contains(&distance),

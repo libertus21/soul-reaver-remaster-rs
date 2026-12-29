@@ -21,6 +21,8 @@ use crate::engine::monster_wander::{Wander, WANDERING};
 use crate::engine::drinking::{self, DRINKING};
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
+use crate::engine::frame::afar::Who;
+use crate::engine::monster_rivals::Rival;
 use crate::engine::perception::{self, PLAYER_TYPE, Prey, Sensed};
 use crate::engine::player_physics::{TIME_MULT_PER_TICK, approach};
 use crate::engine::monster_allies::Ally;
@@ -294,7 +296,7 @@ pub struct MonsterBrain {
     state: i32,
     previous: i32,
     entry_pending: bool,
-    /// The id of the unit that Raziel is in.
+    /// The id of the unit that its enemy is in.
     foe_unit: Option<i16>,
     /// The last place that it had in a unit where it may be, and whether it is in
     /// another one.
@@ -314,6 +316,11 @@ pub struct MonsterBrain {
     facing: i64,
     /// What it remembers of the player.
     sensed: Option<Sensed>,
+    /// The other monsters that it knows of, which of them is its enemy now, if not
+    /// Raziel, and who strikes it.
+    pub(super) rivals: Vec<Rival>,
+    pub(super) rival: Option<Who>,
+    pub(super) blamed: Option<Who>,
     /// Ticks this monster has lived through: its plane's clock.
     clock: u64,
     /// State 24 ends when the clock passes this.
@@ -381,6 +388,9 @@ impl MonsterBrain {
             swim: None,
             facing,
             sensed: None,
+            rivals: Vec::new(),
+            rival: None,
+            blamed: None,
             clock: 0,
             alert_until: 0,
             home: [0; 3],
@@ -594,10 +604,9 @@ impl MonsterBrain {
             return;
         };
         let expires = self.memory_until();
-        let reach = self.reach();
-        self.fight.watch(position, prey, distance, reach);
-        let threat = self.threat();
-        self.fight.watch_attack(position, prey, distance, threat, bits & perception::SEEN != 0);
+        if self.rival.is_none() {
+            self.watches(position, prey, distance, bits & perception::SEEN != 0);
+        }
         match self.sensed.as_mut() {
             Some(record) => {
                 // A known enemy keeps being tracked; only a sense that fires
@@ -615,6 +624,13 @@ impl MonsterBrain {
         }
     }
 
+    /// What its enemy is doing.
+    pub(super) fn watches(&mut self, position: [i32; 3], prey: &Prey, distance: i64, seen: bool) {
+        let (reach, threat) = (self.reach(), self.threat());
+        self.fight.watch(position, prey, distance, reach);
+        self.fight.watch_attack(position, prey, distance, threat, seen);
+    }
+
     /// Command 14: whether it may go into the unit with this id.
     fn may_be_in(&self, unit: Option<i16>) -> bool {
         self.setup.zones.is_empty() || unit.is_none_or(|unit| self.setup.zones.contains(&unit))
@@ -629,7 +645,7 @@ impl MonsterBrain {
         self.allowed_at.filter(|_| self.astray)
     }
 
-    /// Raziel is in the unit with this id.
+    /// Its enemy is in the unit with this id.
     pub fn hears_where(&mut self, unit: Option<i16>) {
         self.foe_unit = unit;
     }
@@ -658,7 +674,7 @@ impl MonsterBrain {
             act.step = step;
             return act;
         }
-        let known = if self.is_enemy() { self.sensed } else { None };
+        let known = self.enemy();
         if self.cling.holds() {
             self.clings(position, prey, known, walls);
             act.step = [0; 2];
@@ -687,7 +703,7 @@ impl MonsterBrain {
             return act;
         }
         self.heal();
-        let enemy = if self.is_enemy() { self.sensed } else { None };
+        let enemy = self.enemy();
         self.thirsty &= enemy.is_some();
         let called = std::mem::take(&mut self.called);
         let notice = enemy.filter(|record| record.fresh).map(|record| {
@@ -696,9 +712,7 @@ impl MonsterBrain {
                 _ => 25,
             }
         });
-        if let Some(record) = self.sensed.as_mut() {
-            record.fresh = false;
-        }
+        self.sensed.iter_mut().chain(self.rivals.iter_mut().map(|rival| &mut rival.record)).for_each(|record| record.fresh = false);
         let allowed = self.may_be_in(zone);
         self.astray = !allowed;
         if allowed {

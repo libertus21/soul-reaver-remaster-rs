@@ -236,7 +236,7 @@ impl MonsterBrain {
     /// Stunned, or not aware of him: a staff finishes it.
     pub fn defenceless(&self) -> bool {
         let busy = self.defeated() || self.falls() || matches!(self.state(), GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING);
-        let unaware = self.sensed().is_none() || self.state() == 24;
+        let unaware = self.enemy().is_none() || self.state() == 24;
         !self.setup.boss && !busy && !self.entry_pending() && (self.state() == STUNNED || unaware)
     }
 
@@ -802,10 +802,14 @@ impl MonsterBrain {
     }
 
     fn notice(&mut self, position: [i32; 3], from: [i32; 3]) {
-        self.wronged = true;
         let (distance, local) = perception::relative(position, self.facing(), from);
         let expires = self.memory_until();
-        self.remember(Sensed { distance, local, senses: 0, fresh: false, expires });
+        let record = Sensed { distance, local, senses: 0, fresh: false, expires };
+        if let Some(who) = self.blamed.take() {
+            return self.turns_on(who, record);
+        }
+        self.wronged = true;
+        self.remember(record);
     }
 
     /// A script doubles the health it has, or gives it back as it was.
@@ -939,7 +943,7 @@ impl MonsterBrain {
 
     pub(super) fn fall_dead(&mut self) {
         self.hurt.dead_since = self.clock();
-        self.hurt.by_him = self.is_enemy() && self.sensed().is_some();
+        self.hurt.by_him = self.rival().is_none() && self.is_enemy() && self.sensed().is_some();
     }
 
     /// Whether it fell dead with Raziel for an enemy since the last time.

@@ -305,7 +305,8 @@ use crate::engine::thrown::Missile as Flies;
 use crate::engine::glyphs;
 use crate::engine::reaver::{self, Reaver};
 use crate::engine::weapons::{Means, Stab};
-use afar::{Deed, Open};
+use afar::{Deed, Harm, Hit, Open};
+use crate::engine::monster_rivals::meet;
 use crate::engine::whirl::{self, Circle};
 use crate::engine::touch::{Struck, Touch};
 use crate::engine::hint::Hint;
@@ -337,7 +338,7 @@ use crate::engine::monster_cling::wall_behind;
 use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
 use crate::engine::climb::{self, Climb};
 use crate::engine::blood::{Bleeding, Blood, Flow, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
-use crate::engine::monster_fight::{MonsterAct, Play};
+use crate::engine::monster_fight::{MonsterAct, Play, Shot};
 use crate::engine::monster_hurt::Blow;
 use crate::engine::perception::{self, Prey, SenseTurns};
 use crate::engine::player_attack::Swing;
@@ -884,7 +885,9 @@ pub struct FrameState {
     ways_beyond: Vec<Near>,
     /// The monsters of the other loaded units, and whom those of this one called.
     afar: Vec<afar::Afar>,
-    calls: Vec<u32>,
+    calls: Vec<afar::Call>,
+    /// What they did to those of the other units.
+    hits_abroad: Vec<afar::Hit>,
     /// How the bodies of this unit push who is in another one.
     guest_push: [i32; 2],
     planner_beat: bool,
@@ -1154,6 +1157,7 @@ impl FrameState {
             ways_beyond: Vec::new(),
             afar: Vec::new(),
             calls: Vec::new(),
+            hits_abroad: Vec::new(),
             guest_push: [0; 2],
             planner_beat: false,
             switches_beyond: Vec::new(),
@@ -3191,13 +3195,21 @@ impl FrameState {
             .filter(|(id, brain)| brain.is_in(spectral) && acts(**id, brain))
             .map(|(id, _)| *id)
             .collect();
+        let (others, unit) = (self.everybody(), self.unit_number());
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get(*id)) else {
                 continue;
             };
+            brain.knows_only(|who| others.iter().any(|other| other.who == who));
             if self.sense_turn == Some(*id) {
                 brain.refresh_senses(object.position, &prey, self.world.monster_walls());
+                brain.forgets_rivals();
+                let me = afar::Who { unit, id: *id };
+                for other in others.iter().filter(|other| other.who != me && other.reachable) {
+                    brain.senses_rival(object.position, other.who, other.kind, other.dead, &other.prey);
+                }
             }
+            brain.picks_enemy();
         }
         self.sense_turn = self.sense_turns.next(&awake);
         // A body that lay drowned gets up when the water has gone.
@@ -3211,14 +3223,14 @@ impl FrameState {
         }
         self.gather_flocks(&awake);
         if !self.frozen {
-            self.plan_paths(&awake, &prey);
+            self.plan_paths(&awake, &prey, &others);
         }
         self.gather_brood();
         self.ready_arms();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
-        let (mut calls, mut dens) = (Vec::new(), Vec::new());
+        let (mut calls, mut dens, mut hits) = (Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
@@ -3227,20 +3239,24 @@ impl FrameState {
             if self.goodwill < 0 {
                 brain.turns_on_him();
             }
+            // Its enemy can be another monster.
+            let me = afar::Who { unit, id: *id };
+            let foe = brain.rival().and_then(|who| others.iter().find(|other| other.who == who));
+            let hunts = foe.map_or(prey, |foe| foe.prey);
             let was = if brain.is_rooted() { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
             brain.sees_realm(&self.realm, self.guest.is_none());
-            brain.hears_where(if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
+            brain.hears_where(if let Some(foe) = foe { i16::try_from(foe.unit()).ok() } else if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
             if brain.digs() {
-                Self::feels_ground(&self.world, brain, object.position, &prey);
+                Self::feels_ground(&self.world, brain, object.position, &hunts);
             }
             let act = if brain.duty() {
-                MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
+                MonsterAct { step: brain.run_duty(object.position, &hunts), ..MonsterAct::default() }
             } else {
                 let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
-                brain.think(object.position, &prey, zone, bars.map_or(self.world.monster_walls(), |[_, rest]| rest))
+                brain.think(object.position, &hunts, zone, bars.map_or(self.world.monster_walls(), |[_, rest]| rest))
             };
             if let Some(place) = act.place {
                 object.position = place;
@@ -3310,22 +3326,53 @@ impl FrameState {
                     wounds.extend(brain.own_wound(*id, WORLD_DROPS));
                 }
             }
-            shots.extend(act.shot.map(|shot| (*id, brain.facing(), shot)));
+            let pelvis_there = foe.map_or(self.player_moves.pelvis, |foe| foe.pelvis);
+            shots.extend(act.shot.map(|shot| (*id, brain.facing(), Shot { at: [shot.at[0], shot.at[1], shot.at[UP] + pelvis_there], ..shot }, object.position)));
             draws.extend(act.draws.then_some(*id));
-            drains += act.drains.unwrap_or(0);
+            drains += act.drains.filter(|_| foe.is_none()).unwrap_or(0);
             shakes |= act.shakes;
             bursts |= brain.takes_burst();
             dens.extend(brain.lurk.takes_break());
             if brain.killed_by_him() {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
-            calls.extend(brain.takes_call().map(|kind| (*id, kind)));
+            calls.extend(brain.takes_call().map(|kinds| (*id, afar::Call { kinds, foe: brain.rival() })));
             if brain.takes_cry() {
                 cries.push(object.position);
             }
-            // Flames reach him when they are as high as his bone 1.
-            let scorches = act.scorches.filter(|(height, _)| (height - prey.position[UP] - self.player_moves.pelvis).abs() < crate::engine::flame_thrower::LEVEL);
-            if let Some(damage) = act.damage.or(scorches.map(|(_, damage)| damage)) {
+            // Flames reach its enemy when they are as high as its bone 1.
+            let scorches = act.scorches.filter(|(height, _)| (height - hunts.position[UP] - pelvis_there).abs() < crate::engine::flame_thrower::LEVEL);
+            // What it strikes with stops at the first body, whoever that is.
+            let from = object.position;
+            let harm = |damage, [push_distance, push_frames]: [i64; 2]| Harm::Blow(Blow { from, damage, push_distance, push_frames, fire: false });
+            let mut on_him = act.damage.or(scorches.map(|(_, damage)| damage));
+            let mut struck = None;
+            if let Some(foe) = foe {
+                if on_him.take().is_some() && scorches.is_some() {
+                    hits.push(Hit::new(foe.who, me, Harm::Flames));
+                }
+                if let Some(damage) = act.damage {
+                    struck = Some(foe);
+                    hits.push(Hit::new(foe.who, me, harm(damage, brain.push())));
+                }
+            }
+            if let Some(swipe) = brain.swipe(from).filter(|_| act.damage.is_none()) {
+                let meets_him = foe.is_some() && prey.body.is_some_and(|body| meet(&swipe.edges, &body));
+                let other = others.iter().find(|other| other.who != me && other.reachable && !other.dead && meet(&swipe.edges, &other.body));
+                if meets_him {
+                    on_him = Some(swipe.damage);
+                } else if let Some(other) = other {
+                    struck = Some(other);
+                    hits.push(Hit::new(other.who, me, harm(swipe.damage, swipe.push)));
+                }
+                if meets_him || other.is_some() {
+                    brain.lands();
+                }
+            }
+            if let Some((bone, other)) = brain.striking_bone().zip(struck) {
+                wounds.push(Wound { by: *id, bone, still: false, flow: Flow::Drops(PLAYER_DROPS), blood: other.blood, on: None, burns: false });
+            }
+            if let Some(damage) = on_him {
                 let bone = brain.striking_bone();
                 wounds.extend(bone.map(|bone| Wound { by: *id, bone, still: false, flow: Flow::Drops(PLAYER_DROPS), blood: Blood::Blue, on: None, burns: false }));
                 blow = blow.or(Some((damage, object.position)));
@@ -3348,7 +3395,10 @@ impl FrameState {
                 self.despawn_queue.extend(sword.filter(|_| brain.has_left()));
             }
         }
-        self.carry_calls(&calls, &awake, &prey);
+        self.carry_calls(&calls, &awake, &prey, &others);
+        for hit in hits {
+            self.hurts(hit);
+        }
         self.part_bodies(&stood);
         self.part_from_player(&stood, &prey);
         if self.guest.is_some() {
@@ -3371,12 +3421,13 @@ impl FrameState {
         for id in draws {
             self.draw_knife(id);
         }
-        for (id, facing, shot) in shots {
-            // It flies at the middle of him.
-            let at = [shot.at[0], shot.at[1], shot.at[2] + self.player_moves.pelvis];
+        for (id, facing, shot, feet) in shots {
+            // It flies at the middle of its enemy.
+            let at = shot.at;
             self.bolts_thrown += 1;
             let number = self.bolts_thrown;
-            let hostile = |kind| Bolt::hostile(shot.from, at, shot.speed, number, kind);
+            let by = Some(afar::Who { unit, id });
+            let hostile = |kind| Bolt { by, ..Bolt::hostile(shot.from, at, shot.speed, number, kind) };
             let bolt = match shot.what {
                 Flies::Bolt(kind) => hostile(kind),
                 Flies::Arrow => Bolt { thing: Some(Thing::Arrow), ..hostile(None) },
@@ -3387,7 +3438,10 @@ impl FrameState {
                     Bolt { thing: Some(Thing::Knife(radius, facing)), foe: Some(knife.damage), ..bolt }
                 }
             };
-            self.bolts.push(bolt);
+            // With a wall between it and its hand nothing flies.
+            if self.world.collision.line_face([feet[0], feet[1], shot.from[UP]], shot.from).is_none() {
+                self.bolts.push(bolt);
+            }
         }
         self.cue(cries.into_iter().map(Cue::wails));
         for (id, splinters) in broken {
@@ -4124,7 +4178,7 @@ impl FrameState {
                 None => Missile::thrown(start, facing, self.throw_target(), moves.speed),
             };
             self.bolts_thrown += 1;
-            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, thing: None, foe: None, number: self.bolts_thrown, over: None });
+            self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, thing: None, foe: None, by: None, number: self.bolts_thrown, over: None });
             return;
         }
         let Some(held) = self.player_held.take() else { return };
@@ -4264,6 +4318,12 @@ impl FrameState {
             if let Some(damage) = bolt.foe {
                 if self.guest.or_else(|| self.prey()).is_some_and(|prey| crate::engine::zephon::strikes(next, bolt.radius(), &prey)) {
                     self.blow_lands(damage, start);
+                    return false;
+                }
+                let unit = self.unit_number();
+                let thrower = bolt.by.filter(|by| by.unit == unit).map(|by| by.id);
+                if let Some((monster, at, _)) = self.touched_by(&[(next, bolt.radius())], thrower) {
+                    let _ = self.takes_blow(monster, at, bolt.stray(start, damage), false);
                     return false;
                 }
                 continue;
@@ -4796,11 +4856,16 @@ impl FrameState {
     /// The first monster of the player's plane that one of `hands` touches, and
     /// which of them does.
     fn touched(&self, hands: &[([i32; 3], i32)]) -> Option<(LiveId, [i32; 3], usize)> {
+        self.touched_by(hands, None)
+    }
+
+    /// What a monster threw does not touch that one.
+    fn touched_by(&self, hands: &[([i32; 3], i32)], thrower: Option<LiveId>) -> Option<(LiveId, [i32; 3], usize)> {
         if hands.is_empty() {
             return None;
         }
         self.monsters.iter().find_map(|(id, brain)| {
-            if !self.reachable(brain) || brain.defeated() || self.cast.away(*id) {
+            if thrower == Some(*id) || !self.reachable(brain) || brain.defeated() || self.cast.away(*id) {
                 return None;
             }
             let at = self.live.get(*id).ok()?.position;

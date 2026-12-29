@@ -115,7 +115,7 @@ impl MonsterBrain {
     /// Whether it strikes its enemy from here (`docs/notes/monster-combat.md` §8c).
     pub(super) fn fires_at(&self, enemy: &Sensed) -> bool {
         let Some(ranged) = self.ranged().filter(|_| !self.is_empty_handed()) else { return false };
-        enemy.senses & SEEN != 0 && self.fight.roll < i64::from(ranged.chance) && enemy.distance < ranged.farthest
+        enemy.senses & SEEN != 0 && self.fight.roll < i64::from(ranged.chance) && enemy.distance < ranged.farthest && !self.line_is_taken(enemy)
     }
 
     /// Whether it does so while it stands and fights, too.

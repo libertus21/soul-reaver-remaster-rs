@@ -154,7 +154,6 @@ same outcome for turning and timers.
 - `--input-script` runs print `monsters count=N states=... aware=N`.
 
 **Differences from the original:**
-- Monsters sense only Raziel, not each other.
 - The look-from bone uses the model's rest pose, and the monster's frame uses
   only its facing. The original reads the animated bones.
 - The line of sight tests room faces only, not doors or objects.
@@ -171,6 +170,37 @@ same outcome for turning and timers.
 | `cathy57` | two `hunter` hear Raziel and stay in state 2: he is not their enemy |
 | `city2` | a villager sees Raziel and stays in state 2 |
 | `aluka3` | a soul takes 25; an `aluka` in state 26 senses him, hidden in an egg (`monster-lurk.md`) |
+
+## 9. Monsters as enemies of one another (CONFIRMED)
+
+A monster keeps a record of each one it senses, five at most, Raziel's among them. Its type word
+is its model flags. It takes notice of vampires (`2`), humans (`8`), Raziel (`1`) and of what is in
+its own masks.
+
+- **An enemy** is one whose type meets the first mask when the record is made, unless it is dead
+  or hidden then.
+- **Who has other monsters for enemies**: `hunter` (`0x2002`), the villagers (`0x2`), `skinner`
+  (`0xC001`: hunters and villagers), `ronin` and `soul` (`0x801`: the `sluagh`, which is in the other plane).
+- **Its current enemy** is Raziel when he is one, and otherwise the nearest.
+- **The senses** are those of §2. Only the line to Raziel is stopped by walls. One that only
+  stands makes no noise. An ally nearer than the ally range is always sensed.
+- **Who strikes it** becomes an enemy, whatever the mask says. For a weapon, or something thrown,
+  it takes Raziel.
+- **A call** (`monster-combat.md` §8e) names the enemy of the caller.
+
+In the engine: `monster_rivals.rs`. `FrameState::tick_monsters` gives each monster what it hunts
+as a `Prey`, so chase, fight and flight are the same for Raziel and for a monster.
+
+**Differences from the original:**
+- What an enemy is doing (`monster-combat.md` §3) is known of the current one only.
+- With five records, one that strikes it replaces the last. The third and fourth masks are not used.
+- One forgets at once a monster that is unloaded or removed.
+- Bosses never go for another monster.
+
+**Measured**: in `huba17`, and in `out1` beside it, two `skinner` run after a villager, who flees through
+the doorways. Both burn in the camp fire on their way. With that fire out and a villager
+who does not flee, one kills it with two blows and goes on to Raziel. In the other units with
+humans no pair of enemies shares a plane and senses each other in the first 12 s.
 
 ## 8. UNKNOWN
 

@@ -1,5 +1,6 @@
 //! Which monsters know of one another (`docs/notes/monster-combat.md` §8e).
 
+use super::afar::{Afar, Call, Who, hunted};
 use super::{FrameState, body_step, monster_step};
 use crate::engine::collision::Body;
 use crate::engine::live::LiveId;
@@ -111,13 +112,15 @@ impl FrameState {
     }
 
     /// The `calls` of this tick reach the monsters of the kinds that they name.
-    pub(super) fn carry_calls(&mut self, calls: &[(LiveId, u32)], awake: &[LiveId], prey: &Prey) {
-        self.calls = calls.iter().map(|(_, kinds)| *kinds).collect();
-        for (caller, kinds) in calls {
-            for id in awake.iter().filter(|id| *id != caller) {
+    pub(super) fn carry_calls(&mut self, calls: &[(LiveId, Call)], awake: &[LiveId], prey: &Prey, others: &[Afar]) {
+        self.calls = calls.iter().map(|(_, call)| *call).collect();
+        let unit = self.unit_number();
+        for (caller, Call { kinds, foe }) in calls {
+            let Some(prey) = hunted(others, *foe, prey) else { continue };
+            for id in awake.iter().filter(|id| *id != caller && *foe != Some(Who { unit, id: **id })) {
                 let Some((brain, object)) = self.monsters.get_mut(id).zip(self.live.get(*id).ok()) else { continue };
                 if brain.setup.model_flags & kinds != 0 {
-                    brain.hears_call(object.position, prey);
+                    brain.hears_call(object.position, &prey, *foe);
                 }
             }
         }

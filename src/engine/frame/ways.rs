@@ -1,6 +1,7 @@
 //! The paths of the monsters of a unit (`docs/notes/path-planner.md`).
 
 use super::FrameState;
+use super::afar::{Afar, hunted};
 use crate::engine::live::LiveId;
 use crate::engine::perception::Prey;
 use crate::engine::planner::{Around, Near, MOST_PATHS};
@@ -29,7 +30,7 @@ impl FrameState {
 
     /// Every other tick, 1/30 s of the path of each monster that wants to go
     /// somewhere. Without terrain nothing is planned.
-    pub(super) fn plan_paths(&mut self, awake: &[LiveId], prey: &Prey) {
+    pub(super) fn plan_paths(&mut self, awake: &[LiveId], prey: &Prey, others: &[Afar]) {
         if self.world.ways.is_empty() {
             return;
         }
@@ -39,7 +40,7 @@ impl FrameState {
         let mut paths = monsters.values().filter(|brain| brain.has_path()).count();
         for (id, brain) in &mut monsters {
             let at = self.live.get(*id).ok().map(|object| object.position).filter(|_| awake.contains(id));
-            let target = at.and_then(|at| Some((at, brain.seeks(at, prey)?)));
+            let target = at.and_then(|at| Some((at, brain.seeks(at, &hunted(others, brain.rival(), prey)?)?)));
             let had = brain.has_path();
             match (target, &around) {
                 (Some(_), _) if !had && paths >= MOST_PATHS => {}

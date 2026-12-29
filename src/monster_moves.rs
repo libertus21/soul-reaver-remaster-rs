@@ -57,6 +57,8 @@ pub struct MonsterAttack {
     pub distance: i16,
     /// `+0x02`: the height above the monster it aims at.
     pub height: i16,
+    /// `+0x04` and `+0x06`: how far it pushes, and in how many frames.
+    pub push: [i64; 2],
     /// `+0x07`, `0x100` per count: the damage in `0x1000` units.
     pub damage: i64,
     /// `+0x08`: the bone whose sphere hits.
@@ -396,6 +398,7 @@ impl MonsterAttack {
         Some(Self {
             distance: i16_at(data, at)?,
             height: i16_at(data, at + 2)?,
+            push: [i16_at(data, at + 4)?.into(), byte(6)?.into()],
             damage: i64::from(byte(7)? as i8) << 8,
             bone: byte(8)?,
             opens: (usize::from(byte(0x0A)?), i64::from(byte(9)?)),
