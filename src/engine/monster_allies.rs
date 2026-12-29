@@ -89,7 +89,7 @@ impl MonsterBrain {
 
     /// Its body can touch others: it is not down and nobody holds it.
     pub fn is_solid(&self) -> bool {
-        !self.defeated() && !self.held() && !self.flying()
+        !self.defeated() && !self.held() && !self.flying() && !self.is_untouchable()
     }
 
     /// One of its kind is near it.

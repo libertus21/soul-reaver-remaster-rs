@@ -104,6 +104,7 @@ impl FrameState {
     fn monster_in_reach(&self, at: [i32; 3]) -> bool {
         self.monsters.iter().any(|(id, brain)| {
             !brain.defeated()
+                && !brain.is_untouchable()
                 && !self.cast.away(*id)
                 && self.live.get(*id).is_ok_and(|live| {
                     let gap = [0, 1, 2].map(|axis| i64::from(live.position[axis] - at[axis]));

@@ -1,11 +1,12 @@
 """Count the faces of each room that are in the shade (docs/notes/object-lighting.md).
 
 Usage (inside tools/py, without -I, because it imports another script):
-    python shade_census.py <BIGFILE.DAT>
+    python shade_census.py <BIGFILE.DAT> [bit]
 
 Whoever comes down on one of them gets half the light of the level. For each
 level with any: how many there are, how many are floors, and the middle of one
-wide floor, to stand on it. Read-only.
+wide floor, to stand on it. With `bit`, such as 0x100 (docs/notes/monster-burrow.md),
+the faces that have that bit of the texture record instead. Read-only.
 """
 import struct
 import sys
@@ -20,7 +21,7 @@ def cross(points):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
-def census(region):
+def census(region, bit=SHADED):
     word = lambda at: struct.unpack_from('<I', region, at)[0]
     room = word(0)
     corners, first = word(room + 0x1C), word(room + 0x20)
@@ -31,7 +32,7 @@ def census(region):
         texture = struct.unpack_from('<H', region, at + 10)[0]
         if texture == 0xFFFF or texture % 12 or records + texture >= end:
             continue
-        if not struct.unpack_from('<H', region, records + texture + 10)[0] & SHADED:
+        if not struct.unpack_from('<H', region, records + texture + 10)[0] & bit:
             continue
         faces += 1
         points = [struct.unpack_from('<3h', region, corners + 12 * i) for i in struct.unpack_from('<3H', region, at)]
@@ -44,10 +45,10 @@ def census(region):
     return faces, floors, place
 
 
-def main(archive):
+def main(archive, bit=SHADED):
     for name, region in units(archive):
         try:
-            faces, floors, place = census(region)
+            faces, floors, place = census(region, bit)
         except struct.error:
             continue
         if faces:
@@ -55,6 +56,6 @@ def main(archive):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], *(int(bit, 0) for bit in sys.argv[2:]))

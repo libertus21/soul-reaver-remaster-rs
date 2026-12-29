@@ -140,7 +140,7 @@ impl FrameState {
     pub(super) fn tick_wave(&mut self) {
         let Some(mut wave) = self.wave.take_if(|_| !self.frozen) else { return };
         let goes_on = wave.tick();
-        let there = self.monsters.iter().filter(|(id, brain)| self.awake(brain) && !self.cast.away(**id));
+        let there = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !self.cast.away(**id));
         let there: Vec<_> = there.filter_map(|(&id, _)| Some((id, self.live.get(id).ok()?.position))).collect();
         let reached: Vec<_> = there.into_iter().filter(|&(id, at)| wave.reaches(id, at)).collect();
         for (id, at) in reached {

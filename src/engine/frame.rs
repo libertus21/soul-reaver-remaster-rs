@@ -141,6 +141,7 @@ pub mod posture;
 mod fades;
 pub mod flinch;
 mod brood;
+mod burrow;
 mod flocks;
 mod lair;
 mod near;
@@ -3188,7 +3189,7 @@ impl FrameState {
         self.ready_arms();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
-        let (mut holds, mut drains, mut shakes) = (0, 0, false);
+        let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
         let mut calls = Vec::new();
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
@@ -3202,6 +3203,9 @@ impl FrameState {
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.sees_realm(&self.realm, self.guest.is_none());
+            if brain.digs() {
+                Self::feels_ground(&self.world, brain, object.position, &prey);
+            }
             let act = if brain.duty() {
                 MonsterAct { step: brain.run_duty(object.position, &prey), ..MonsterAct::default() }
             } else {
@@ -3268,6 +3272,7 @@ impl FrameState {
             draws.extend(act.draws.then_some(*id));
             drains += act.drains.unwrap_or(0);
             shakes |= act.shakes;
+            bursts |= brain.takes_burst();
             if brain.killed_by_him() {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
@@ -3309,6 +3314,9 @@ impl FrameState {
             self.hold_him(holds);
         }
         self.drain_him(drains);
+        if bursts {
+            self.shake_pad(Shock::BURST);
+        }
         if shakes {
             let (frames, percent) = crate::engine::glyphs::STONE_SHAKE;
             self.obey_scene(PlayerOrder::Shake(frames, percent));
@@ -3637,7 +3645,7 @@ impl FrameState {
             .monsters
             .iter()
             .filter(|(_, brain)| fits(brain))
-            .filter(|(id, brain)| self.awake(brain) && !self.cast.away(**id))
+            .filter(|(id, brain)| self.reachable(brain) && !self.cast.away(**id))
             .filter_map(|(&id, _)| {
                 let at = self.live.get(id).ok()?.position;
                 let distance = crate::engine::player_health::approx_distance(i64::from(at[0] - feet[0]), i64::from(at[1] - feet[1]));
@@ -4010,7 +4018,7 @@ impl FrameState {
     fn throw_target(&self) -> Option<[i32; 3]> {
         use crate::engine::weapons::{AIM_ARC, AIM_FROM};
         let (feet, facing) = (self.player_position()?, self.player_facing.unwrap_or(1024));
-        let seen = self.monsters.iter().filter(|(id, brain)| self.awake(brain) && !brain.defeated() && !self.cast.away(**id));
+        let seen = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !brain.defeated() && !self.cast.away(**id));
         seen.filter_map(|(&id, brain)| {
             let at = self.live.get(id).ok()?.position;
             let gap = [0, 1, 2].map(|axis| i64::from(at[axis] - feet[axis]));
@@ -4577,7 +4585,7 @@ impl FrameState {
             let gap = |point: [i32; 3]| perception::relative(object.position, 0, point).0;
             let level = (object.position[UP] - from[UP]).abs() < MONSTER_BODY_HEIGHT;
             let solid = brain.setup.moves.as_ref().is_some_and(|moves| !moves.body.is_empty());
-            level && solid && !self.cast.away(*id) && self.awake(brain) && !brain.defeated() && gap(to) < MONSTER_BODY_GAP && gap(to) < gap(from)
+            level && solid && !self.cast.away(*id) && self.reachable(brain) && !brain.defeated() && gap(to) < MONSTER_BODY_GAP && gap(to) < gap(from)
         })
     }
 
@@ -4706,7 +4714,7 @@ impl FrameState {
             return None;
         }
         self.monsters.iter().find_map(|(id, brain)| {
-            if !self.awake(brain) || brain.defeated() || self.cast.away(*id) {
+            if !self.reachable(brain) || brain.defeated() || self.cast.away(*id) {
                 return None;
             }
             let at = self.live.get(*id).ok()?.position;
@@ -5936,7 +5944,7 @@ impl FrameState {
                 continue;
             };
             let by = self.carrier(id);
-            let hidden = self.interaction.hides(by) || self.cast.undrawn(by) || by != id && self.cast.away(by) || self.elsewhere(by) || veiled.contains(&Some(id));
+            let hidden = self.interaction.hides(by) || self.cast.undrawn(by) || by != id && self.cast.away(by) || self.elsewhere(by) || self.monsters.get(&by).is_some_and(MonsterBrain::is_unseen) || veiled.contains(&Some(id));
             let hidden = hidden && surface != Some(id);
             let radius = if visitors.contains(&id) { self.visitor_sight.max(view.radius) } else { view.radius };
             let visible = within_radius(view.eye, position, radius) && !hidden;

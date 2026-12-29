@@ -20,7 +20,7 @@ const FULL_TURN: i64 = 0x2000;
 
 impl MonsterBrain {
     /// Behaviour `behaviour` begins, in the state that it calls for.
-    fn takes_up(&mut self, behaviour: u8) {
+    pub(super) fn takes_up(&mut self, behaviour: u8) {
         if behaviour == NONE {
             return;
         }
@@ -35,6 +35,9 @@ impl MonsterBrain {
 
     pub(super) fn start_hiding(&mut self) {
         self.comes_out = false;
+        if self.digs() {
+            return self.starts_under();
+        }
         self.rest_once();
     }
 
@@ -84,6 +87,7 @@ impl MonsterBrain {
         let variant = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index));
         self.fight.attack = variant.and_then(|variant| variant.combat.as_ref()?.spring);
         self.start_attack();
+        self.breaks_out();
         if self.setup.behaviour == SPRINGS {
             self.setup.behaviour = self.setup.after_spring.unwrap_or(self.setup.initial_behaviour);
         }

@@ -11,6 +11,7 @@ use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_ambush::{HIDING, SPRINGING};
+use crate::engine::monster_burrow::Burrow;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_wander::{Wander, WANDERING};
@@ -296,6 +297,7 @@ pub struct MonsterBrain {
     /// It comes out of its hiding place, and the mark that it watches there.
     pub(super) comes_out: bool,
     pub(super) watched: Option<[i32; 3]>,
+    pub burrow: Burrow,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
     /// What it remembers of the player.
@@ -358,6 +360,7 @@ impl MonsterBrain {
             stays: false,
             comes_out: false,
             watched: None,
+            burrow: Burrow::default(),
             facing,
             sensed: None,
             clock: 0,
@@ -474,6 +477,7 @@ impl MonsterBrain {
         self.thirsty &= self.state != DRINKING;
         self.state = state;
         self.stays = false;
+        self.burrow.switches(state);
         self.entry_pending = true;
     }
 
@@ -681,9 +685,14 @@ impl MonsterBrain {
             DODGING if !self.entry_pending && (self.shown().is_none() || self.alert_played()) => self.switch(13),
             13 if self.thirsty && enemy.is_some() => self.switch(DRINKING),
             DRINKING => self.drink(position, prey, enemy, &mut act),
-            1 => self.chase(position, prey, enemy, allowed),
+            1 => {
+                if !self.tunnels(position, prey, enemy, &mut act.place) {
+                    self.chase(position, prey, enemy, allowed);
+                }
+            }
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wanders(position, prey, enemy, walls),
+            HIDING if self.digs() => self.hides_under(position, prey, enemy, notice.is_some()),
             HIDING => self.hides(position, prey, enemy),
             6 | SPRINGING | 13 if enemy.is_none() => self.switch(2),
             6 | SPRINGING => act.damage = self.attack(position, prey),
