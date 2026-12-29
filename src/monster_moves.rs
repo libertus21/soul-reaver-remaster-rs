@@ -587,7 +587,8 @@ impl MonsterMoves {
         let splinters = u32_at(data, record + SPLINTERS).filter(|&at| at != 0).and_then(|at| Splinters::read(data, at));
         let melchiah = crate::engine::melchiah::Traits::read(data, record);
         let mut kain = crate::engine::kain::Traits::read(data, record);
-        if let (Some(kain), Some(attack)) = (&mut kain, attacks.get(crate::engine::kain::FAR)) {
+        for (fight, number) in crate::engine::kain::FROM_AFAR.into_iter().enumerate() {
+            let (Some(kain), Some(attack)) = (&mut kain, attacks.get(number)) else { break };
             // Where the bone that fires is once he aims.
             let aims = || {
                 let clip = usize::try_from(*data.get(list_of_clips + attack.chain.last()? * ANIM_STRIDE + 0x0C)? as i8).ok()?;
@@ -595,7 +596,7 @@ impl MonsterMoves {
                 let hand = keys.last()?.get(usize::from(attack.bone))?.translation;
                 Some(hand.map(|axis| axis.round() as i32))
             };
-            kain.hand = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
+            kain.hands[fight] = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
         }
         let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         // In the water it bites with the first bone that strikes at all.

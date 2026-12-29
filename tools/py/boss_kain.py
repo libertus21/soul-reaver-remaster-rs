@@ -1,4 +1,4 @@
-"""Kain's data: the marks of the Pillars, his numbers, clips, attacks and lights.
+"""Kain's data: the marks of his two levels, his numbers, clips, attacks and lights.
 
     cd tools/py
     python -B boss_kain.py <BIGFILE.DAT>
@@ -34,9 +34,9 @@ def named(path):
 
 def main(path):
     for name, data in units(path):
-        if name.lower() == "pillars1":
+        if name.lower() in ("pillars1", "chrono1"):
             for place, number in marks(data):
-                print(f"mark {number & 0xFFF:3} {place}")
+                print(f"{name} mark {number & 0xFFF:3} {place}")
     models = named(path)
     data, common = models["kain"], models["particle"]
     record = word(data, 0x1C)

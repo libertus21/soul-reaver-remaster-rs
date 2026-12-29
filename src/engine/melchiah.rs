@@ -344,7 +344,7 @@ impl MonsterBrain {
     /// Give Melchiah the marks of his lair and other monsters those they walk by,
     /// and tell Kain whether his weapon is there.
     pub fn lair(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
-        self.becomes_kain(armed);
+        self.becomes_kain(marks, armed);
         self.becomes_zephon();
         self.becomes_rahab(marks);
         self.becomes_dumah(marks);
@@ -361,7 +361,7 @@ impl MonsterBrain {
 
     /// What the scripts of his lair see of him, and what they would after a gate
     /// is let go now: 1 the masher can kill him, 2 a gate caught him, 8 it holds
-    /// him and he has struggled. Of Kain only that he is beaten, of Dumah that he is
+    /// him and he has struggled. Of Kain that he is beaten or waits, of Dumah that he is
     /// free.
     pub fn tells(&self, position: [i32; 3]) -> Option<[i32; 2]> {
         if let Some(beaten) = self.kain_tells().or_else(|| self.zephon_tells()).or_else(|| self.dumah_tells()) {

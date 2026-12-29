@@ -1,7 +1,7 @@
-# Kain at the Pillars (`kain`)
+# Kain (`kain`)
 
-The fight of `pillars1`, after which Raziel gets the Soul Reaver. Read in the binary
-(CONFIRMED) unless it says otherwise. `tools/py/boss_kain.py` prints the data.
+The fight of `pillars1`, after which Raziel gets the Soul Reaver, and the last one, in
+`chrono1` (§5). Read in the binary (CONFIRMED) unless it says otherwise. `tools/py/boss_kain.py` prints the data.
 
 He is placed in `pillars10`, a unit without a room of its own (its lists of vertices,
 faces and textures are empty) that is one doorway from `pillars1`. The scripts of
@@ -12,8 +12,8 @@ faces and textures are empty) that is one doorway from `pillars1`. The scripts o
 ## 1. Data
 
 His kind (`monster record +0x10`) is `0x10002`, in `chrono1` too. When the weapon
-`matsrevr` exists as he is made, he follows the rules below. In `chrono1` it does not,
-and the same functions take other ways (§5).
+`matsrevr` exists as he is made, he follows the rules of §2. In `chrono1` it does not,
+and the same functions take the ways of §5.
 
 | Block | Offset | Value | Meaning |
 |---|---|---|---|
@@ -66,6 +66,7 @@ in the level.
 |---|---|
 | `monster.33 = 0` | he fades out and is gone for good, with his sword |
 | `monster.33 = 2` | he holds the sword in his hand (bone 26) and not at bone 14 |
+| `monster.33 = 1`, `5`, `6`, `7` | only of use in `chrono1` (§5) |
 | `monster.A3 = object`, `monster.33 = 3` | he fires three lights at it, or at Raziel, without harm |
 | `monster.A4`, `monster.33 = 4` | he stops |
 
@@ -82,7 +83,47 @@ from afar, 46 and 45 in `chrono1`. Each goes from the hand to its end. Near, the
 are bones of Raziel that change by chance every 5 frames. The light of the charge has
 the colour `1F 1F BF`; its radii go from 128 and 1024 to 0 and 64.
 
-## 5. In the engine
+## 5. The last fight, in `chrono1`
+
+He uses the same states, without the sword.
+
+- **What counts** is only the Soul Reaver in Raziel's hand: a blow of its blade, or
+  the finishing blow of the special button, which he can always be tried with. It does
+  not count when the blade burns (the finishing blow only). His claws, what he throws
+  and the bolt of the Soul Reaver make Kain shrug: clip 0 for 40 frames, a sound, and
+  then he vanishes. As before, he must be charging or firing.
+- **Where he goes.** The level has twelve marks at three heights, four at each. In
+  round `n` (from 0) he goes to the farthest from Raziel of the marks `4n + 1` to
+  `4n + 4`. No mark is a middle.
+- **He charges** for 45, 120 and 180 frames in the three rounds, and fires attack 2 from
+  near and 3 from afar.
+- **He goes** with clip 3 and comes with clip 2, which he keeps until he fires.
+- **After a blow that counts** he plays clip 7, 8 or 9, fades out and **stays away until
+  a scene calls him**. The third one beats him.
+
+| Order | |
+|---|---|
+| `monster.33 = 5` | he comes back where he is now |
+| `monster.33 = 6` | he fades out and waits for the next 5 |
+| `monster.33 = 1` | the scripts have answered the blow: he fights on, at the next four marks |
+| `monster.33 = 7` | everything from the start. `chrono1` does not use it |
+
+`monster.38` has bit 0 once he is beaten and bit 1 from a blow that counted until the
+order 1. A scene that holds him (`4E`) does not stop state 8 or his leaving.
+
+The scripts of `chrono1` run so:
+
+1. `chrono18`: the action button at its last door opens it and lets the fight begin.
+   Event −1 is the long talk; Kain is let go at its end.
+2. Each blow arms one of the events 2, 3 and 4. By which mark he is near, he is told 5, put
+   beside a dial and told to fire at it (`c_dialc`, `c_dialb`, `c_diala`). Then the event
+   −2, −3 or −4 shows the machine, tells him 4, 6, puts him elsewhere and tells him 5 and 1.
+3. −4 ends with Kain gone through the portal, and begins −5: Raziel follows him, and
+   `game.91` ends the game.
+4. When Raziel died and comes back through the door of `chrono18`, −6 is a short talk and
+   the variables of the events are as at the start.
+
+## 6. In the engine
 
 `engine::kain`; `frame::lair` gives him the marks, hangs the sword and holds Raziel, and
 `Flames::lights_of_kain` draws the lights.
@@ -91,6 +132,7 @@ the colour `1F 1F BF`; its radii go from 128 and 1024 to 0 and 64.
   at half speed.
 - The hand is taken where the clip of the shot has it.
 - The three near lights end at three heights of his body, not at bones.
-- His sounds are missing.
-- The ways of `chrono1` (`monster.33 = 1`, `5`, `6`, `7`, other targets of `.A3`) are
-  not done. There he is a common monster.
+- Of his sounds only those that end by themselves are there: he goes, he comes, he
+  shrugs. The one that grows as he charges and the one of the light are missing.
+- The lights at a dial end in its middle, not at bones of it.
+- A blow that he shrugs off draws no sparks from him.

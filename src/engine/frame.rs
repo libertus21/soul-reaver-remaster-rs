@@ -3044,6 +3044,13 @@ impl FrameState {
                     }
                 }
             }
+            CastOrder::FireAt(target) => {
+                let there = self.cast.who(target).and_then(|target| self.live.get(target).ok()).map(|target| target.position);
+                if let (Some(brain), Some(there)) = (self.monsters.get_mut(&id), there) {
+                    brain.told_to_fire_at(there);
+                    self.cast.release(id);
+                }
+            }
             CastOrder::Strengthen(on) => {
                 if let Some(brain) = self.monsters.get_mut(&id) {
                     brain.strengthen(on);
@@ -3231,7 +3238,7 @@ impl FrameState {
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
-        let (mut calls, mut dens, mut hits) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
@@ -3250,6 +3257,7 @@ impl FrameState {
             brain.knows_ground(Soil { sun, water: self.world.level.water, near: self.ways_beyond.clone(), spectral });
             brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
             brain.sees_realm(&self.realm, self.guest.is_none());
+            brain.is_home(self.guest.is_none());
             brain.hears_where(if let Some(foe) = foe { i16::try_from(foe.unit()).ok() } else if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
             if brain.digs() {
                 Self::feels_ground(&self.world, brain, object.position, &hunts);
@@ -3344,6 +3352,7 @@ impl FrameState {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
             calls.extend(brain.takes_call().map(|kinds| (*id, afar::Call { kinds, foe: brain.rival() })));
+            heard.extend(brain.takes_heard().map(|what| (what, object.position)));
             if brain.takes_cry() {
                 cries.push(object.position);
             }
@@ -3451,6 +3460,7 @@ impl FrameState {
             }
         }
         self.cue(cries.into_iter().map(Cue::wails));
+        self.cue(heard.into_iter().flat_map(|(what, at)| Cue::of_kain(what, at)));
         for (id, splinters) in broken {
             self.break_up(id, splinters);
         }
@@ -4777,6 +4787,9 @@ impl FrameState {
         let spectral = self.monsters.get(&id).is_some_and(|brain| brain.setup.spectral);
         let Some((blow, armed)) = self.blow_on(spectral) else { return };
         let burns = self.blow_burns(&blow);
+        if self.blade().is_some() {
+            self.monsters.get_mut(&id).into_iter().for_each(MonsterBrain::feels_the_reaver);
+        }
         match self.takes_blow(id, at, blow, armed) {
             Ok(hit) => {
                 self.player_hits += u64::from(hit);

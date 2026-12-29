@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::engine::frame::FrameState;
 use crate::engine::hum::Hum;
+use crate::engine::kain;
 use crate::engine::live::LiveId;
 use crate::engine::noises::{Change, Ears, Heard, Listener, Noises, Source};
 use crate::engine::realm::Plane;
@@ -101,6 +102,16 @@ impl Cue {
             // The others have one, so their second is silent.
             Some(_) => [Self::new(0x0D, -120, 124, 25000, at), Self::new(0x0D, 0, 0, 0, at)],
             None => [Self::new(0x0D, 0, 124, 25000, at), Self::new(0x0D, 0, 0, 0, at)],
+        }
+    }
+
+    /// Kain goes or comes, or a blow does nothing to him.
+    pub const fn of_kain(heard: kain::Heard, at: [i32; 3]) -> [Self; 2] {
+        let silent = Self::new(0x15, 0, 0, 0, at);
+        match heard {
+            kain::Heard::Goes => [Self::new(0x196, 0, 90, 32000, at), silent],
+            kain::Heard::Comes => [Self::new(0x195, 0, 90, 32000, at), silent],
+            kain::Heard::Shrugs => [Self::new(0x193, 0, 100, 15500, at), Self::new(0x15, 650, 70, 15500, at)],
         }
     }
 

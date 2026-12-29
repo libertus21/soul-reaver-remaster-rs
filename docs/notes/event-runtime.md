@@ -212,8 +212,8 @@ invisible wall goes.
 | `player.6D` | back to the usual 45 degrees | CONFIRMED |
 | `player.6E` | he dies at once: `cliff1`, when he is below its last marker ([health](player-health.md)) | CONFIRMED |
 | `block.36 = n` | the block goes a square by path 6, over an edge too: 0 to +y, 1 to +x, 2 to -y, 3 to -x. `tomb1` | CONFIRMED |
-| `monster.33 = n` | tells `skinbos` what a gate or the masher does ([Melchiah](melchiah.md)), and `kain` to draw his sword (2) or to go (0) ([Kain](kain.md)). 0 kills `walboss` and his legs ([Zephon](zephon.md)). To `roninbss`: 0 burns him, 4 frees him, 5 lets his ghost hunt ([Dumah](dumah.md)) | CONFIRMED |
-| `monster.A3 = player`, `monster.A4` | `kain` fires at him without harm, and stops ([Kain](kain.md)) | CONFIRMED |
+| `monster.33 = n` | tells `skinbos` what a gate or the masher does ([Melchiah](melchiah.md)), and `kain` to draw his sword (2), to go (0) and how his last fight goes on (1, 5, 6, 7) ([Kain](kain.md)). 0 kills `walboss` and his legs ([Zephon](zephon.md)). To `roninbss`: 0 burns him, 4 frees him, 5 lets his ghost hunt ([Dumah](dumah.md)) | CONFIRMED |
+| `monster.A3 = object`, `monster.A4` | `kain` fires at Raziel or at an object without harm, and stops ([Kain](kain.md)) | CONFIRMED |
 | `monster.40 = 1`, `0` | doubles the health it has, or halves it again. The `morlock` of `boss2` | CONFIRMED |
 | `game.58 = percent`, `game.59 = percent` | how much snow and rain falls ([weather](weather.md)) | CONFIRMED |
 | `unit.70`, `unit.71` | how far and how near the fog of a unit is ([weather](weather.md)) | CONFIRMED |
@@ -229,7 +229,6 @@ Read and with nothing to do here:
 
 Not done yet:
 
-- The `kain` of `chrono1`: `object.33`, `38`, `A3`, `A4`.
 - `player.20` with 1, 2 and 4, `player.A5` (`tower11`), `game.96` (a film by its number).
 
 ## Census

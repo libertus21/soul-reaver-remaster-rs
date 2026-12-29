@@ -1073,6 +1073,7 @@ impl EventRuntime {
 
     /// An order for an object. What one puts in its place, the next script reads.
     fn order_cast(&mut self, id: u32, attr: u16, value: &Val) {
+        let target = if let (0xA3, Val::Obj(Kind::Instance, Id::Object(target))) = (attr, value) { self.placed.get(target).map(|target| target.slot) } else { None };
         let Some(placed) = self.placed.get_mut(&id) else { return };
         let on = !matches!(value, Val::Num(0));
         let mut orders = Vec::new();
@@ -1118,8 +1119,9 @@ impl EventRuntime {
                     tells[0] = tells[1];
                 }
             }
-            // Fire at Raziel, and stop.
+            // Fire at Raziel or at an object, and stop.
             (0xA3, Val::Obj(Kind::Instance, Id::Player)) => orders.push(CastOrder::Tell(3)),
+            (0xA3, _) => orders.extend(target.map(CastOrder::FireAt)),
             (0xA4, _) => orders.push(CastOrder::Tell(4)),
             (0x40, _) => orders.push(CastOrder::Strengthen(on)),
             _ => {}
@@ -1714,6 +1716,11 @@ impl EventRuntime {
                     match (key, self.resolve(&value, signal_index, word, player_pos)) {
                         (Some(PLAYER), Some(value)) => self.order_player(*attr, &value),
                         (Some(key), Some(value)) => {
+                            // An object is asked for by what it is, not by its place in this signal.
+                            let value = match value {
+                                Val::Obj(Kind::Instance, id @ Id::Desc(_)) => Val::Obj(Kind::Instance, self.object_id(signal_index, id).map_or(id, Id::Object)),
+                                value => value,
+                            };
                             self.order_cast(key, *attr, &value);
                             if *attr == PLACE {
                                 self.visit(key, of);
@@ -2245,6 +2252,11 @@ pub(crate) mod tests {
             events.order_cast(5, 0x04, &Val::Num(way));
         }
         assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::Forgive)]);
+        // Kain fires at an object or at Raziel until he is told to stop.
+        for (attr, value) in [(0xA3, Val::Obj(Kind::Instance, Id::Object(5))), (0xA3, Val::Obj(Kind::Instance, Id::Player)), (0xA4, Val::Num(1))] {
+            events.order_cast(5, attr, &value);
+        }
+        assert_eq!(events.take_cast_orders(), [(9, CastOrder::FireAt(9)), (9, CastOrder::Tell(3)), (9, CastOrder::Tell(4))]);
         for (attr, value) in [(0x36, 1), (0x36, 4), (0x40, 1), (0x40, 0)] {
             events.order_cast(5, attr, &Val::Num(value));
         }
