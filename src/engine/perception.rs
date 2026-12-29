@@ -42,6 +42,15 @@ pub struct Prey {
     pub body: Option<[([i32; 3], i32); 2]>,
 }
 
+impl Prey {
+    /// The same for who measures from a place that is `shift` away.
+    pub fn moved(self, shift: [i32; 3]) -> Self {
+        let moved = |at: [i32; 3]| std::array::from_fn(|axis| at[axis] + shift[axis]);
+        let body = self.body.map(|body| body.map(|(at, radius)| (moved(at), radius)));
+        Self { position: moved(self.position), sight_point: moved(self.sight_point), body, ..self }
+    }
+}
+
 /// The monster's remembered record of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sensed {

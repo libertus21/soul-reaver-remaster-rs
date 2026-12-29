@@ -247,10 +247,11 @@ impl Region {
         main.tell_sight_beyond(&seen);
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
         self.tell_ways(main);
-        self.tell_monsters(main);
+        self.pass_hits(main);
         self.pass_blocks(main);
         self.pass_throws(main);
         self.pass_sent(main);
+        self.tell_monsters(main);
         self.tell_doorsteps(main);
         if let Some(room) = main.gate_target() {
             if let Some(unit) = self.units.get_mut(room) {
@@ -367,6 +368,21 @@ impl Region {
         }
     }
 
+    /// What monsters did to those of other units.
+    fn pass_hits(&mut self, main: &mut FrameState) {
+        let places: BTreeMap<String, [i32; 3]> = self.places.iter().rev().map(|place| (place.name.clone(), place.shift)).collect();
+        let mut hits = vec![(main.take_hits_abroad(), [0; 3])];
+        hits.extend(places.iter().filter_map(|(name, shift)| Some((self.units.get_mut(name)?.take_hits_abroad(), *shift))));
+        for (hits, from) in hits.iter().filter(|(hits, _)| !hits.is_empty()) {
+            main.takes_hits(hits, from.map(|part| -part));
+            for (name, shift) in &places {
+                if let Some(unit) = self.units.get_mut(name) {
+                    unit.takes_hits(hits, std::array::from_fn(|axis| shift[axis] - from[axis]));
+                }
+            }
+        }
+    }
+
     /// The blocks that stand in his unit and are of the next one come into it,
     /// and he is told what lies around the one that he holds.
     fn pass_blocks(&mut self, main: &mut FrameState) {
@@ -393,7 +409,8 @@ impl Region {
             let unit = self.units.get_mut(&name)?;
             let scripts = unit.number_of(id, main.scripts_of(unit));
             let now = main.put(unit.take_monster(id, scripts)?, shift);
-            main.foe_goes((number, id), (main.unit_number(), now));
+            let is = (main.unit_number(), now);
+            self.units.values_mut().chain([&mut *main]).for_each(|unit| unit.foe_goes((number, id), is));
             self.changes.push(Change { from: (name, id), to: (key(&main.world().level.name), now) });
             Some(now)
         });
@@ -452,7 +469,7 @@ impl Region {
             if let Some((id, now)) = passing.monster().zip(now) {
                 let number = |name: &String| if *name == home { Some(main.unit_number()) } else { self.units.get(name).map(FrameState::unit_number) };
                 if let Some((was, is)) = number(&from).zip(number(&target)) {
-                    main.foe_goes((was, id), (is, now));
+                    self.units.values_mut().chain([&mut *main]).for_each(|unit| unit.foe_goes((was, id), (is, now)));
                 }
                 self.changes.push(Change { from: (from, id), to: (target, now) });
             }
@@ -666,7 +683,7 @@ mod tests {
         // Without him nothing moves in a unit.
         let mut main = FrameState::new(world);
         let start = [0, 900, 0];
-        main.put_thrown(Thrown::Bolt(Bolt { at: start, missile: Missile::thrown(start, 1024, None, 344), age: 0, kind: None, thing: None, foe: None, number: 1, over: None }), [0; 3]);
+        main.put_thrown(Thrown::Bolt(Bolt { at: start, missile: Missile::thrown(start, 1024, None, 344), age: 0, kind: None, thing: None, foe: None, by: None, number: 1, over: None }), [0; 3]);
         let mut region = Region::default();
         region.units.insert("b".into(), unit("b", &[(7, "a", 1, [-50, 0, 0])]));
         region.join(&main);

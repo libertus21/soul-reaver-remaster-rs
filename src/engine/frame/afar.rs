@@ -4,16 +4,19 @@
 
 use super::flocks::ATTACKING;
 use super::{Blow, FrameState};
+use crate::engine::blood::{Blood, WORLD_DROPS};
 use crate::engine::live::LiveId;
 use crate::engine::monster::MonsterBrain;
+use crate::engine::monster_hurt::Exposure;
+use crate::engine::perception::Prey;
 use crate::engine::realm::Plane;
 use crate::engine::weapons::Means;
 
 /// A monster, whatever unit it is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Who {
-    unit: i32,
-    pub(super) id: LiveId,
+    pub(in crate::engine) unit: i32,
+    pub(in crate::engine) id: LiveId,
 }
 
 /// A monster of another unit, in the coordinates of this one.
@@ -31,6 +34,33 @@ pub struct Afar {
     /// It has a body that stands in the way.
     pub(super) solid: bool,
     pub(super) open: Open,
+    pub(super) dead: bool,
+    /// Its body, what the others sense of it and what comes out of it.
+    pub(super) body: Vec<([i32; 3], i32)>,
+    pub(super) prey: Prey,
+    pub(super) blood: Blood,
+}
+
+/// What a monster does to another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Harm {
+    Blow(Blow),
+    Flames,
+}
+
+/// Whom it does it to, and who.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    on: Who,
+    by: Who,
+    harm: Harm,
+}
+
+/// Somebody calls those of these `kinds` against `foe`, or against Raziel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Call {
+    pub(super) kinds: u32,
+    pub(super) foe: Option<Who>,
 }
 
 /// What Raziel can do to a monster now.
@@ -66,9 +96,25 @@ fn stands(brain: &MonsterBrain) -> bool {
     brain.setup.moves.as_ref().is_some_and(|moves| !moves.body.is_empty())
 }
 
+/// What a monster goes for: Raziel, or the one that is its enemy.
+pub(super) fn hunted(others: &[Afar], foe: Option<Who>, him: &Prey) -> Option<Prey> {
+    match foe {
+        Some(who) => others.iter().find(|other| other.who == who).map(|other| other.prey),
+        None => Some(*him),
+    }
+}
+
+impl Hit {
+    pub(super) fn new(on: Who, by: Who, harm: Harm) -> Self {
+        Self { on, by, harm }
+    }
+}
+
 impl Afar {
     pub fn seen_from(&self, shift: [i32; 3]) -> Self {
-        Self { at: std::array::from_fn(|axis| self.at[axis] - shift[axis]), ..self.clone() }
+        let moved = |at: [i32; 3]| std::array::from_fn(|axis| at[axis] - shift[axis]);
+        let body = self.body.iter().map(|&(at, radius)| (moved(at), radius)).collect();
+        Self { at: moved(self.at), body, prey: self.prey.moved(shift.map(|part| -part)), ..self.clone() }
     }
 
     pub fn unit(&self) -> i32 {
@@ -85,9 +131,12 @@ impl FrameState {
         self.world.level.unit_id.map_or(-1, i32::from)
     }
 
-    /// The one he fights has gone into another unit.
+    /// A monster has gone into another unit. Those who fight it still do.
     pub fn foe_goes(&mut self, was: (i32, LiveId), is: (i32, LiveId)) {
         let [was, is] = [was, is].map(|(unit, id)| Who { unit, id });
+        self.monsters.values_mut().for_each(|brain| brain.rival_goes(was, is));
+        self.afar.iter_mut().filter(|afar| afar.who == was).for_each(|afar| afar.who = is);
+        self.afar.retain(|afar| afar.who.unit != self.world.level.unit_id.map_or(-1, i32::from));
         self.foe.goes(was, is);
     }
 
@@ -96,9 +145,14 @@ impl FrameState {
         let here = self.monsters.iter().filter(|(id, brain)| self.awake(brain) && !self.cast.away(**id));
         let seen = here.filter_map(|(&id, brain)| {
             let place = self.live.get(id).ok()?.position;
+            let moved = |at: [i32; 3]| std::array::from_fn(|axis| at[axis] + shift[axis]);
             Some(Afar {
                 who: self.who(id),
-                at: std::array::from_fn(|axis| place[axis] + shift[axis]),
+                at: moved(place),
+                dead: brain.is_dead(),
+                body: brain.body(place).into_iter().map(|(at, radius)| (moved(at), radius)).collect(),
+                prey: brain.as_prey(place).moved(shift),
+                blood: brain.blood(),
                 kind: brain.setup.model_flags,
                 pelvis: brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis),
                 attacks: brain.state() == ATTACKING,
@@ -170,19 +224,69 @@ impl FrameState {
     }
 
     /// Whom the monsters of this unit have called since the last time.
-    pub fn take_calls(&mut self) -> Vec<u32> {
+    pub fn take_calls(&mut self) -> Vec<Call> {
         std::mem::take(&mut self.calls)
     }
 
-    /// Monsters of another unit call these `kinds`.
-    pub fn hears_calls(&mut self, kinds: &[u32]) {
-        let Some(prey) = self.guest.or_else(|| self.prey()).filter(|_| !kinds.is_empty() && !self.frozen) else { return };
-        let spectral = self.realm.player_plane() == Plane::Spectral;
+    /// Monsters of another unit call.
+    pub fn hears_calls(&mut self, calls: &[Call]) {
+        let Some(prey) = self.guest.or_else(|| self.prey()).filter(|_| !calls.is_empty() && !self.frozen) else { return };
+        let others = self.everybody();
+        let (spectral, unit) = (self.realm.player_plane() == Plane::Spectral, self.unit_number());
         for (id, brain) in self.monsters.iter_mut().filter(|(id, brain)| brain.is_in(spectral) && self.cast.free(**id)) {
             let Ok(object) = self.live.get(*id) else { continue };
-            if kinds.iter().any(|kinds| brain.setup.model_flags & kinds != 0) {
-                brain.hears_call(object.position, &prey);
+            let who = Who { unit, id: *id };
+            let kind = brain.setup.model_flags;
+            for call in calls.iter().filter(|call| kind & call.kinds != 0 && call.foe != Some(who)) {
+                if let Some(prey) = hunted(&others, call.foe, &prey) {
+                    brain.hears_call(object.position, &prey, call.foe);
+                }
             }
+        }
+    }
+
+    /// The monsters of all the units, as those of this one see them.
+    pub(super) fn everybody(&self) -> Vec<Afar> {
+        let mut all = self.monsters_from_afar([0; 3]);
+        all.extend(self.afar.iter().cloned());
+        all
+    }
+
+    /// One monster hurts others. Those of other units hear of it at the end of the tick.
+    pub(super) fn hurts(&mut self, hit: Hit) {
+        if hit.on.unit != self.unit_number() {
+            self.hits_abroad.push(hit);
+            return;
+        }
+        let id = hit.on.id;
+        let Ok(at) = self.live.get(id).map(|object| object.position) else { return };
+        match hit.harm {
+            Harm::Blow(blow) => {
+                let Some(brain) = self.monsters.get_mut(&id).filter(|brain| !brain.held()) else { return };
+                brain.blames(Some(hit.by));
+                let _ = self.takes_blow(id, at, blow, false);
+                self.monsters.entry(id).and_modify(|brain| brain.blames(None));
+            }
+            Harm::Flames => {
+                let wound = self.monsters.get_mut(&id).and_then(|brain| brain.exposed(Exposure::Fire).then(|| brain.own_wound(id, WORLD_DROPS)));
+                self.wound(wound.flatten());
+            }
+        }
+    }
+
+    pub fn take_hits_abroad(&mut self) -> Vec<Hit> {
+        std::mem::take(&mut self.hits_abroad)
+    }
+
+    /// Those of a unit that is `shift` away, in the coordinates of this one.
+    pub fn takes_hits(&mut self, hits: &[Hit], shift: [i32; 3]) {
+        let unit = self.unit_number();
+        for &hit in hits.iter().filter(|hit| hit.on.unit == unit) {
+            let harm = match hit.harm {
+                Harm::Blow(blow) => Harm::Blow(Blow { from: std::array::from_fn(|axis| blow.from[axis] + shift[axis]), ..blow }),
+                Harm::Flames => Harm::Flames,
+            };
+            self.hurts(Hit { harm, ..hit });
         }
     }
 
@@ -299,8 +403,43 @@ mod tests {
             setup.variant.call_range = 7680;
             let mut unit = beside([1000, 0, 0], setup);
             unit.guest = main.prey();
-            unit.hears_calls(&[kinds]);
+            unit.hears_calls(&[Call { kinds, foe: None }]);
             assert_eq!(unit.monsters.values().all(|brain| brain.sensed().is_some()), knows);
+        }
+    }
+
+    #[test]
+    fn a_blow_of_one_monster_hurts_another_in_this_unit_or_the_next() {
+        let mut unit = beside([0; 3], skinner());
+        let id = *unit.monsters.keys().next().expect("a monster");
+        let by = Who { unit: 7, id };
+        let blow = Blow { from: [0, -500, 0], damage: 0x1000, push_distance: 200, push_frames: 4, fire: false };
+        let on = unit.who(id);
+        unit.hurts(Hit::new(on, by, Harm::Blow(blow)));
+        assert_eq!(unit.monsters[&id].health(), 0x1000);
+        unit.monsters.values_mut().for_each(MonsterBrain::picks_enemy);
+        assert_eq!((unit.monsters[&id].rival(), unit.monsters[&id].sensed()), (Some(by), None), "it knows who did it");
+
+        let mut other = beside([0; 3], skinner());
+        other.world.level.unit_id = Some(3);
+        other.hurts(Hit::new(on, by, Harm::Flames));
+        let hits = other.take_hits_abroad();
+        assert_eq!(hits.len(), 1);
+        other.takes_hits(&hits, SHIFT);
+        assert_eq!(other.monsters.values().next().map(MonsterBrain::health), Some(0x2000), "not one of its own");
+        assert!(other.take_hits_abroad().is_empty());
+    }
+
+    #[test]
+    fn what_a_monster_throws_hurts_another_one_but_not_the_one_that_threw_it() {
+        for own in [false, true] {
+            let mut unit = beside([0; 3], skinner());
+            unit.guest = Some(crate::engine::monster_ghost::tests::prey(-20_000));
+            let id = *unit.monsters.keys().next().expect("a monster");
+            let by = own.then(|| unit.who(id));
+            unit.bolts.push(super::super::Bolt { by, ..super::super::Bolt::hostile([0, -900, 300], [0, 900, 300], 100, 1, None) });
+            (0..60).for_each(|_| unit.tick_bolts());
+            assert_eq!(unit.monsters[&id].health(), if own { 0x2000 } else { 0x1000 });
         }
     }
 

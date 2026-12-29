@@ -1,6 +1,7 @@
 //! The force bolt Raziel throws with his bare hands (`docs/notes/force.md`), and
 //! the one of the Soul Reaver (`docs/notes/soul-reaver.md` §6).
 
+use crate::engine::frame::afar::Who;
 use crate::engine::glows::Shape;
 use crate::engine::monster_hurt::Blow;
 use crate::engine::reaver;
@@ -62,6 +63,8 @@ pub struct Bolt {
     pub thing: Option<Thing>,
     /// What it takes from Raziel, when a monster threw it.
     pub foe: Option<i64>,
+    /// That monster, which it does not hit.
+    pub by: Option<Who>,
     /// Which of all that he threw.
     pub number: u32,
     /// Ticks since it met something: it ends where it is.
@@ -75,7 +78,7 @@ const REAVER_ENDS: u32 = 40;
 impl Bolt {
     /// One of a monster, who throws it at a place.
     pub fn hostile(from: [i32; 3], at: [i32; 3], speed: i64, number: u32, kind: Option<u8>) -> Self {
-        Self { at: from, missile: Missile::thrown(from, 0, Some(at), speed), age: 0, kind, thing: None, foe: Some(DAMAGE), number, over: None }
+        Self { at: from, missile: Missile::thrown(from, 0, Some(at), speed), age: 0, kind, thing: None, foe: Some(DAMAGE), by: None, number, over: None }
     }
 
     /// The sphere that meets things.
@@ -102,6 +105,11 @@ impl Bolt {
         self.over = self.over.map(|ticks| ticks + 1);
         let ends = if self.kind.is_some() { REAVER_ENDS } else { ENDS };
         self.over.is_none_or(|ticks| ticks < ends)
+    }
+
+    /// Its blow on a monster, when another one threw it.
+    pub fn stray(&self, from: [i32; 3], damage: i64) -> Blow {
+        Blow { damage, ..blow(from) }
     }
 
     /// Its blow on a monster, which is `spectral` or not.

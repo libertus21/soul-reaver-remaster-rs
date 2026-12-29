@@ -77,6 +77,7 @@ pub mod zephon;
 pub mod melchiah;
 pub mod monster;
 pub mod monster_allies;
+pub mod monster_rivals;
 pub mod monster_fight;
 pub mod monster_ghost;
 pub mod monster_hurt;

@@ -2,6 +2,7 @@
 //! §8e): one that notices Raziel calls the others, and a `sluagh` is only brave
 //! in company.
 
+use crate::engine::frame::afar::Who;
 use crate::engine::monster::{MonsterBrain, NO_STATE};
 use crate::engine::monster_ghost::SLUAGH;
 use crate::engine::perception::{self, Prey, Sensed};
@@ -54,17 +55,23 @@ impl MonsterBrain {
         std::mem::take(&mut self.calling).then_some(self.setup.variant.allies)
     }
 
-    /// `0x1000011`: one of its kind has seen Raziel. He is its enemy from now on,
-    /// if it did not know of him and he is not too far.
-    pub fn hears_call(&mut self, position: [i32; 3], prey: &Prey) {
+    /// `0x1000011`: one of its kind has seen Raziel, or the monster `who`. That is its
+    /// enemy from now on, if it did not know of it and it is not too far.
+    pub fn hears_call(&mut self, position: [i32; 3], prey: &Prey, who: Option<Who>) {
         let near = apart(position, prey.position) < i64::from(self.setup.variant.call_range);
-        if !near || self.sensed().is_some() || self.state() == NO_STATE || self.defeated() || self.petrified() || self.held() {
+        let known = who.map_or(self.sensed().is_some(), |who| self.has_met(who));
+        if !near || known || self.state() == NO_STATE || self.defeated() || self.petrified() || self.held() {
             return;
         }
         let (distance, local) = perception::relative(position, self.facing(), prey.position);
         let expires = self.memory_until();
-        self.remember(Sensed { distance, local, senses: 0, fresh: true, expires });
-        (self.wronged, self.called) = (true, true);
+        let record = Sensed { distance, local, senses: 0, fresh: true, expires };
+        self.called = true;
+        if let Some(who) = who {
+            return self.turns_on(who, record);
+        }
+        self.remember(record);
+        self.wronged = true;
     }
 
     /// A `sluagh`, which looks for company.
@@ -141,7 +148,7 @@ mod tests {
             if knows {
                 brain.remember(Sensed { distance: 400, local: [0; 3], senses: 0, fresh: false, expires: 9000 });
             }
-            brain.hears_call([0; 3], &prey(y));
+            brain.hears_call([0; 3], &prey(y), None);
             brain.think([0; 3], &prey(y), None, &CollisionMesh::default());
             (brain.is_enemy(), brain.state())
         };
