@@ -303,6 +303,8 @@ pub struct MonsterMoves {
     /// Where those spheres are at every key of each clip, by animation record;
     /// empty without a readable clip.
     pub postures: Vec<Vec<Vec<[i32; 3]>>>,
+    /// The same of its bone 3.
+    pub spines: Vec<Vec<[i32; 3]>>,
     /// The record of the clip it stands with.
     pub stands: Option<usize>,
     /// How high its bone 1 is above its root at rest: the water check's point.
@@ -420,7 +422,7 @@ impl MonsterMoves {
         for (centre, radius) in &mut self.body {
             (*centre, *radius) = (centre.map(sized), sized(*radius));
         }
-        self.postures.iter_mut().flatten().flatten().for_each(|at| *at = at.map(sized));
+        self.postures.iter_mut().flatten().chain(&mut self.spines).flatten().for_each(|at| *at = at.map(sized));
         self.pelvis = sized(self.pelvis);
         self.impaled_at = self.impaled_at.map(sized);
         self.hung.values_mut().flatten().for_each(|at| *at = at.map(sized));
@@ -516,6 +518,11 @@ impl MonsterMoves {
             keys.as_ref()?.iter().map(|bones| flesh.iter().map(|sphere| place(bones, sphere)).collect()).collect::<Option<Vec<_>>>()
         };
         let postures = numbers.iter().map(|clip| posture(clip).unwrap_or_default()).collect();
+        let mut spine = |clip: &Option<usize>| {
+            let keys = posed.get(&(*clip)?)?.as_ref()?;
+            keys.iter().map(|bones| Some(bones.get(3)?.translation.map(|axis| axis.round() as i32))).collect::<Option<Vec<_>>>()
+        };
+        let spines = numbers.iter().map(|clip| spine(clip).unwrap_or_default()).collect();
         let stands = crate::monster_anim::MonsterAnimTable::parse(bytes).and_then(|table| table.idle_anim());
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
         for throw in &mut ranged {
@@ -564,7 +571,7 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
-        Some(Self { postures, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
@@ -573,12 +580,23 @@ impl MonsterMoves {
 
     /// Its body spheres at a time of the clip of record `anim`, in the model's frame.
     pub fn body_at(&self, anim: usize, time: i64) -> Option<Vec<([i32; 3], i32)>> {
-        let (keys, step) = (self.postures.get(anim)?, self.clip(anim)?.key_time.max(1));
+        let (from, to, between) = self.keys_at(&self.postures, anim, time)?;
+        Some(from.iter().zip(to).map(|(from, to)| between(from, to)).zip(&self.body).map(|(at, &(_, radius))| (at, radius)).collect())
+    }
+
+    /// Its bone 3 at a time of that clip, in the model's frame.
+    pub fn spine_at(&self, anim: usize, time: i64) -> Option<[i32; 3]> {
+        let (from, to, between) = self.keys_at(&self.spines, anim, time)?;
+        Some(between(from, to))
+    }
+
+    /// The keys of a clip before and after `time`, and what is between two of their points then.
+    fn keys_at<'a, T>(&self, clips: &'a [Vec<T>], anim: usize, time: i64) -> Option<(&'a T, &'a T, impl Fn(&[i32; 3], &[i32; 3]) -> [i32; 3] + use<T>)> {
+        let (keys, step) = (clips.get(anim)?, self.clip(anim)?.key_time.max(1));
         let key = usize::try_from(time / step).ok()?.min(keys.len().checked_sub(1)?);
-        let (from, to) = (&keys[key], keys.get(key + 1).unwrap_or(&keys[key]));
         let part = (time - key as i64 * step).min(step);
-        let between = |(from, to): (&[i32; 3], &[i32; 3])| [0, 1, 2].map(|axis| from[axis] + (i64::from(to[axis] - from[axis]) * part / step) as i32);
-        Some(from.iter().zip(to).map(between).zip(&self.body).map(|(at, &(_, radius))| (at, radius)).collect())
+        let between = move |from: &[i32; 3], to: &[i32; 3]| [0, 1, 2].map(|axis| from[axis] + (i64::from(to[axis] - from[axis]) * part / step) as i32);
+        Some((&keys[key], keys.get(key + 1).unwrap_or(&keys[key]), between))
     }
 
     /// The `--monster-moves` report of one model.
@@ -716,10 +734,10 @@ pub(crate) mod tests {
     fn a_bigger_variant_has_a_bigger_body() {
         let hung = [(4, vec![[0, 0, 700]])].into();
         let postures = vec![vec![vec![[0, 0, 200]]]];
-        let moves = MonsterMoves { body: vec![([100, 0, -400], 80)], postures, pelvis: 300, impaled_at: [0, 20, 500], hung, ..MonsterMoves::default() };
+        let moves = MonsterMoves { body: vec![([100, 0, -400], 80)], postures, spines: vec![vec![[0, 0, 400]]], pelvis: 300, impaled_at: [0, 20, 500], hung, ..MonsterMoves::default() };
         assert_eq!(moves.clone().sized(0x1000), moves);
         let big = moves.sized(0x1800);
         assert_eq!((big.body, big.pelvis, big.impaled_at), (vec![([150, 0, -600], 120)], 450, [0, 30, 750]));
-        assert_eq!((&big.hung[&4], &big.postures[0][0]), (&vec![[0, 0, 1050]], &vec![[0, 0, 300]]));
+        assert_eq!((&big.hung[&4], &big.postures[0][0], big.spines[0][0]), (&vec![[0, 0, 1050]], &vec![[0, 0, 300]], [0, 0, 600]));
     }
 }

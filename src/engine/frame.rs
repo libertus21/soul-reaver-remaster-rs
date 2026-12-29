@@ -665,13 +665,6 @@ const MONSTER_STEP_HEIGHT: i32 = 128;
 /// A model flag of monsters the water check skips.
 const AQUATIC: u32 = 4;
 
-/// A monster's widest body sphere, in the world, and its radius.
-fn widest_sphere(brain: &MonsterBrain, position: [i32; 3]) -> Option<([i32; 3], i32)> {
-    let moves = brain.setup.moves.as_ref()?;
-    let &(centre, radius) = moves.body.iter().max_by_key(|(_, radius)| *radius)?;
-    Some((crate::engine::perception::body_point(position, centre, brain.facing()), radius))
-}
-
 /// How far under a body its ground counts: on its feet, and in the air.
 const ON_FEET: i32 = 100;
 const FLYING_OVER: i32 = 400;
@@ -3372,12 +3365,13 @@ impl FrameState {
     fn throw_monster(&mut self, id: LiveId, angle: i64, [across, up]: [i64; 2]) {
         let markers = self.impalers();
         let Some(brain) = self.monsters.get_mut(&id) else { return };
+        // The aim starts from where he held it.
+        let sphere = self.live.get(id).ok().and_then(|object| brain.widest_sphere(object.position));
         brain.throw();
         // It turns back toward him (a monster looks along -y).
         brain.face(angle + 0x400 + 0x800);
         // A vampire is first aimed at a marker in reach, and then at what burns
         // or drowns, whether it fears it or not.
-        let sphere = self.live.get(id).ok().and_then(|object| widest_sphere(brain, object.position));
         let spikes = brain.setup.moves.as_ref().and_then(|moves| moves.variants.get(brain.setup.variant_index)).map(|variant| variant.spikes);
         if let (Some((from, _)), Some(spikes)) = (sphere.filter(|_| brain.setup.model_flags & 8 == 0), spikes) {
             let throw = (angle + 0x400) & 0xfff;
@@ -3413,15 +3407,14 @@ impl FrameState {
     fn impale_on_marker(&mut self, id: LiveId) -> bool {
         let markers = self.impalers();
         let (Some(brain), Ok(object)) = (self.monsters.get_mut(&id), self.live.get_mut(id)) else { return false };
-        let Some((sphere, radius)) = widest_sphere(brain, object.position) else { return false };
+        let Some((sphere, radius)) = brain.widest_sphere(object.position) else { return false };
         let near = |marker: &crate::engine::grip::Impaler| {
-            let gap = [0, 1, 2].map(|axis| i64::from(marker.position[axis] - sphere[axis]));
-            gap.iter().map(|part| part * part).sum::<i64>() < (crate::engine::grip::IMPALE_RADII * i64::from(radius)).pow(2)
+            crate::engine::grip::about([0, 1, 2].map(|axis| marker.position[axis] - sphere[axis])) < crate::engine::grip::IMPALE_RADII * radius
         };
         let Some((slot, marker)) = markers.into_iter().find(|(_, marker)| near(marker)) else { return false };
         let facing = i64::from(marker.rotation[2]);
-        let bone = brain.setup.moves.as_ref().map_or([0; 3], |moves| moves.impaled_at);
-        let held = crate::engine::perception::body_point([0; 3], bone, facing);
+        // The point goes in before it turns.
+        let held = brain.spine([0; 3]);
         object.position = [0, 1, 2].map(|axis| marker.position[axis] - held[axis]);
         brain.face(facing);
         let tilt = i64::from(marker.rotation[0]) & 0xfff;
@@ -3472,7 +3465,7 @@ impl FrameState {
                     wound = brain.own_wound(id, 0);
                 }
                 // The face it hits may burn it.
-                if let Some((centre, radius)) = widest_sphere(brain, from) {
+                if let Some((centre, radius)) = brain.widest_sphere(from) {
                     let length = f64::from(travel[0]).hypot(f64::from(travel[1])).max(1.0);
                     let past = (length + 2.0 * f64::from(radius)) / length;
                     let end = [0, 1, 2].map(|axis| centre[axis] + (f64::from(across[axis]) * past) as i32);
@@ -3846,8 +3839,7 @@ impl FrameState {
                         torch.lit = false;
                     }
                 } else if tick.goes_in && brain.pierce() {
-                    let bone = brain.setup.moves.as_ref().map_or([0; 3], |moves| moves.impaled_at);
-                    let there = perception::body_point(object.position, bone, brain.facing());
+                    let there = brain.spine(object.position);
                     if let Some(staff) = self.player_held.take() {
                         self.skewers.insert(staff, stab.monster);
                         if let Ok(staff) = self.live.get_mut(staff) {

@@ -24,13 +24,20 @@ pub const THROW_LIFT: i64 = 50;
 const GRAVITY: i64 = -8;
 /// An impaling marker takes a thrown body within three radii of its widest
 /// body sphere.
-pub const IMPALE_RADII: i64 = 3;
+pub const IMPALE_RADII: i32 = 3;
 
 /// An impaling marker: where it is and how it is turned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Impaler {
     pub position: [i32; 3],
     pub rotation: [i16; 3],
+}
+
+/// How long `gap` is, as the original reckons it without a root: up to 8% off.
+pub fn about(gap: [i32; 3]) -> i32 {
+    let mut parts = gap.map(i32::abs);
+    parts.sort_unstable();
+    (parts[2] * 30 + parts[1] * 12 + parts[0] * 9) >> 5
 }
 
 /// Fold a binary angle into `-0x7FF..=0x800`.
@@ -247,6 +254,11 @@ pub(crate) mod tests {
         let mut dropped = Flight::dropped();
         let fallen: i32 = (0..60).map(|_| dropped.step()[2]).sum();
         assert!((-7300..-7000).contains(&fallen) && dropped.lands(90, [0, 0, -4]), "{fallen}");
+    }
+
+    #[test]
+    fn a_distance_is_reckoned_without_a_root() {
+        assert_eq!([[0, -320, 0], [300, 0, 400], [100, -100, 100]].map(about), [300, 487, 159]);
     }
 
     #[test]

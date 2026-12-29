@@ -149,7 +149,8 @@ archive).
   takes no other.
 
 **The aim.** A throw or a drop of a vampire (not a human) first looks for a
-free marker. It measures from the monster's widest body sphere, using each
+free marker. It measures from the monster's widest body sphere (the first of two alike), where
+the clip in his grip has it: up to 480 lower than at rest. It uses each
 variant's six spike values (file `+0x42`, all monsters alike):
 
 | Value | Shipped |
@@ -176,9 +177,12 @@ variant's six spike values (file `+0x42`, all monsters alike):
 - With nothing found, the throw is the usual one (`vampire-grab.md`).
 
 **The impaling.** Flying, when the body lands, or hits a face of the level,
-within three radii of its widest body sphere of a free marker:
+within three radii of its widest body sphere of a free marker, the sphere being where the clip
+of the flight has it and the distance being reckoned without a root (`grip::about`):
 - `0x100001C` puts it in state 29.
-- Its bone 3 goes to the marker's point, and it turns as the marker is.
+- Its bone 3, as the flight has it, goes to the marker's point, and it turns as the marker is.
+  Then its own clip begins, whose bone 3 is somewhere else (an `aluka`'s is some 200 away), and
+  nothing puts it back on the point.
 
 **State 29:**
 - it plays clip `0x20` on a level marker (tilt within `0x2AA`), else `0x1F`,
@@ -188,7 +192,8 @@ within three radii of its widest body sphere of a free marker:
 
 ## 7. In the engine
 
-- `MonsterMoves` reads `Spikes` and the bone 3 rest position (`impaled_at`).
+- `MonsterMoves` reads `Spikes` and where bone 3 is in each clip (`spines`) and at rest
+  (`impaled_at`). `MonsterBrain::widest_sphere` and `spine` give both as it is posed.
 - `grip::aim` is the aim at a marker, and `grip::aim_at` at a fire, sun or water.
 - `FrameState::throw_monster` tries the unit's free markers first.
 - `FrameState::impale_on_marker` runs when a flying body lands or is blocked.
@@ -230,6 +235,9 @@ within three radii of its widest body sphere of a free marker:
   - it writhed 3 s, fell over, lay dead after about 6.6 s, and its soul came
     out;
   - no other monster of the unit died.
+
+- Headless, with a temporary probe that threw each vampire at the free markers of `chapel4`,
+  `stone5`, `out1`, `add3`, `oracle16`, `cathy13` and `aluka4`: 33 throws, 23 of them impaled.
 
 ## Limits
 
