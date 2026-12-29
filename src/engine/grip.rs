@@ -158,6 +158,8 @@ pub struct Flight {
     /// It has been higher than [`NEAR_FLOOR`]: a body let go lower than that
     /// does not land at once (ours).
     clear: bool,
+    /// It leapt: it goes on to the ground whatever happens to it.
+    pub leaps: bool,
 }
 
 impl Flight {
@@ -170,12 +172,17 @@ impl Flight {
     pub fn along(angle: i64, speed: i64, lift: i64) -> Self {
         let radians = angle as f64 * std::f64::consts::TAU / 4096.0;
         let across = |part: f64| (speed as f64 * part * 4096.0).round() as i64;
-        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false }
+        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false, leaps: false }
     }
 
     /// It drops from where it is, after a wall or his grip.
     pub fn dropped() -> Self {
-        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true }
+        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, leaps: false }
+    }
+
+    /// It leaves a wall with this speed, per frame.
+    pub fn leap(speed: [i64; 3]) -> Self {
+        Self { velocity: speed.map(|part| part << 12), leaps: true, ..Self::dropped() }
     }
 
     /// Whether it lands `above` the floor after moving by `travel`.
