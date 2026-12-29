@@ -281,7 +281,11 @@ for the thrown. What differs:
 - A face that bodies stand on does not push, and a monster on the ground is not lifted:
   the ground probe gives its height. In the original a thrown body whose spheres touch the
   floor hits it like a wall; here it lands.
-- Bosses, and monsters without spheres, keep the upright cylinder.
+- Zephon and his legs are never pushed: they do not move at all. In the original walls and bodies
+  push his body only by those 4 units.
+- Monsters without spheres keep the upright cylinder, and so does Melchiah while a gate has him.
+  In the original walls do not push him then. As a ghost he passes faces with the attribute `0x1000`.
+- In the original nothing pushes Dumah while the realm changes. Here he then stands still.
 - A body in Raziel's grip or dead is not tested.
 
 ## UNKNOWN / limits

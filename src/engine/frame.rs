@@ -3226,7 +3226,7 @@ impl FrameState {
             if self.goodwill < 0 {
                 brain.turns_on_him();
             }
-            let was = if brain.setup.boss { Vec::new() } else { brain.body(object.position) };
+            let was = if brain.is_rooted() { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.sees_realm(&self.realm, self.guest.is_none());
@@ -3250,7 +3250,7 @@ impl FrameState {
             let body = spheres.flatten().unwrap_or_default();
             let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
             if let Some([bars, _]) = bars {
-                lair::feels_bars(brain, &gates, bars, object.position, act.step, body);
+                lair::feels_bars(brain, &gates, bars, &was, object.position, act.step, body);
             }
             let posed = !was.is_empty() && brain.is_solid();
             if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {

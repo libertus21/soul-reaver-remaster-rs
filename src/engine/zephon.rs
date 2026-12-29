@@ -1127,6 +1127,7 @@ pub(crate) mod tests {
     fn ticks(brain: &mut MonsterBrain, count: u64) -> Vec<Say> {
         let act = |brain: &mut MonsterBrain| {
             assert_eq!(brain.think(NEST, &prey([0, -90000, 0]), None, &CollisionMesh::default()).step, [0; 2], "it never leaves its place");
+            assert!(brain.is_rooted());
             brain.takes_says()
         };
         (0..count).flat_map(|_| act(brain)).collect()

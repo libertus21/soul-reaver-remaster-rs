@@ -59,17 +59,21 @@ impl FrameState {
     }
 }
 
-/// Tell him whether he is among bars or in a gate, or runs into them.
-pub(super) fn feels_bars(brain: &mut MonsterBrain, gates: &[CollisionMesh], bars: &CollisionMesh, at: [i32; 3], step: [i32; 2], body: Body) {
+/// Tell him whether he is among bars or in a gate, or runs into them. His spheres `was`
+/// there before: solid, the bars stop them where his clip has them.
+pub(super) fn feels_bars(brain: &mut MonsterBrain, gates: &[CollisionMesh], bars: &CollisionMesh, was: &[([i32; 3], i32)], at: [i32; 3], step: [i32; 2], body: Body) {
     let ghost = brain.is_ghost() == Some(true);
+    let posed = !ghost && bars.bumped(was, &brain.body([at[0] + step[0], at[1] + step[1], at[2]])).is_some();
     let step = if ghost && step == [0; 2] { [1, 0] } else { step };
     let to = [at[0] + step[0], at[1] + step[1], at[2]];
     let gate = to != at && blocked(gates, at, to, body);
-    let touches = gate || to != at && stops(bars, at, to, body);
+    let touches = gate || posed || to != at && stops(bars, at, to, body);
     if ghost {
         brain.among_bars(touches);
     } else if touches {
-        brain.meets_bars(at, if gate { None } else { ahead(bars, at, step, body) });
+        // His clip alone may bring him there: then they are where he looks.
+        let way = if step == [0; 2] { super::step_ahead([0; 3], brain.facing(), 100) } else { step };
+        brain.meets_bars(at, if gate { None } else { ahead(bars, at, way, body) });
     }
 }
 
