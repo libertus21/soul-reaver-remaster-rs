@@ -55,7 +55,7 @@ impl FrameState {
         }
         let (beyond, walls) = (brain.is_free().then_some(&self.roamer_ground), self.world.monster_walls());
         let was = brain.body(at);
-        let to = if brain.setup.boss || was.is_empty() {
+        let to = if was.is_empty() {
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
             monster_step(walls, beyond, at, way, body)
         } else {

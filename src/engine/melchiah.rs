@@ -395,6 +395,12 @@ impl MonsterBrain {
         self.melchiah.as_ref().map(|boss| boss.ghost > 0 || boss.pinned())
     }
 
+    /// Whether no wall pushes his body: Zephon and his legs are of one place, and
+    /// Melchiah is not pushed while a gate has him.
+    pub fn is_rooted(&self) -> bool {
+        self.is_zephon() || self.is_leg() || self.melchiah.as_ref().is_some_and(|boss| boss.pinned())
+    }
+
     /// The masher has him: he dies whoever holds him.
     pub fn is_crushed(&self) -> bool {
         self.melchiah.is_some() && matches!(self.state(), DYING | DEAD)
@@ -891,6 +897,7 @@ mod tests {
         brain.switch(HUNTING);
         wait(&mut brain, at, him, |brain| of(brain).busy == Busy::Held);
         assert_eq!((brain.tells(at).expect("him")[0], of(&brain).caught), (2 | 8, 1));
+        assert!(brain.is_rooted(), "no wall pushes him out of it");
         assert!(!brain.take_blow(at, BLOW));
         for _ in 0..500 {
             brain.think(at, &prey(him), None, &CollisionMesh::default());
@@ -899,6 +906,7 @@ mod tests {
         brain.told(4, at);
         wait(&mut brain, at, him, |brain| of(brain).busy == Busy::No);
         assert_eq!(brain.tells(at).expect("him")[0] & 8, 0);
+        assert!(!brain.is_rooted());
     }
 
     #[test]

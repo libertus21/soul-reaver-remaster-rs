@@ -85,6 +85,7 @@ all the same, and that is when `switch.90` is true: without it no gate ever clos
 - The way round walls is by the marks of the level, but how the original chooses among
   them was not read. Here it is the shortest.
 - His blood and the sounds of his blows are missing.
+- He turns into a ghost when one of his spheres, or the cylinder around them at rest, meets the bars.
 - The original takes the face from its collision test. Here it is the first one ahead of his
   middle, or else the least aside.
 - What he does while Raziel is in the spectral realm was not studied.
