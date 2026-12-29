@@ -28,12 +28,13 @@ const FASTEST: i64 = 400;
 /// How it lets go, per frame: away from the wall, and up.
 const AWAY: i64 = 20;
 const UP: i64 = 42;
-/// Without an open way to him it lets go after this many ticks (ours).
+/// It looks for a way to him for this many ticks. No way leads off a wall, so then
+/// it lets go.
 const PATIENCE: u32 = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hold {
-    /// On the wall, and for how long it has known of him.
+    /// On the wall, and for how long it has looked for a way to him.
     Wall(u32),
     Flies,
     Lands,
@@ -115,7 +116,7 @@ impl MonsterBrain {
     }
 
     /// A tick on the wall, in the air after it, or as it lands.
-    pub(super) fn clings(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh) {
+    pub(super) fn clings(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
         let ended = self.fight.play.is_none_or(|play| play.ended);
         match self.cling.hold {
             Some(Hold::Wall(_)) if self.state() == 2 => {
@@ -136,9 +137,7 @@ impl MonsterBrain {
                 }
             }
             Some(Hold::Wall(waited)) => {
-                if enemy.is_none() {
-                    self.passes_to(2);
-                } else if waited > PATIENCE || walls.line_clear(position, prey.sight_point) {
+                if waited > PATIENCE {
                     let ahead = perception::body_point([0; 3], [0, -4096, 0], self.facing());
                     let [x, y, _] = ahead.map(|part| i64::from(part) * AWAY / 4096);
                     self.leaves(LETS_GO, [x, y, UP]);
@@ -209,12 +208,14 @@ mod tests {
     }
 
     #[test]
-    fn it_lets_go_when_it_notices_him() {
+    fn it_lets_go_when_it_has_found_no_way_to_him() {
         let mut brain = crawler();
         brain.setup.sense_radius = 0;
-        for _ in 0..3 {
+        for tick in 0..PATIENCE {
             think(&mut brain, -1500, true);
+            assert!(!brain.flying(), "it looks for one at {tick}");
         }
+        (0..3).for_each(|_| think(&mut brain, -1500, true));
         assert_eq!((brain.state(), brain.flying()), (1, true));
         assert_eq!(brain.cling.takes_launch(), Some([0, -20, 42]), "away from the wall behind it");
     }
