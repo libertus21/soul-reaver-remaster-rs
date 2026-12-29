@@ -332,7 +332,7 @@ use crate::engine::interaction::{
 use crate::engine::follow_camera::{FollowCamera, Followed};
 use crate::engine::grip::{Flight, Grip};
 use crate::engine::monster_hurt::Exposure;
-use crate::engine::soul::{Devour, Soul};
+use crate::engine::soul::{Devour, Fate, Soul};
 use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
 use crate::engine::monster_cling::wall_behind;
 use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
@@ -3939,6 +3939,12 @@ impl FrameState {
     /// The soul of a dead body goes back and it gets up. A wraith that a level names
     /// as its soul gets into it and is gone from where it was.
     fn wake_body(&mut self, body: LiveId) {
+        // One that is in this realm has to fly back first.
+        let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
+        let near = self.souls.iter_mut().find(|(id, soul)| soul.body == Some(body) && soul.spectral == spectral && !self.cast.away(**id));
+        if let Some((soul, at)) = near.zip(self.live.get(body).ok()).map(|((_, soul), object)| (soul, object.position)) {
+            return soul.goes_back(at);
+        }
         let soul_id = self.monsters.get(&body).map_or(0, |brain| brain.setup.soul_id);
         let soul = self.event_runtime.as_ref().and_then(|events| self.cast.who(events.slot_of(soul_id)?));
         self.wake_with(body, soul);
@@ -3953,6 +3959,11 @@ impl FrameState {
             }
         }
         self.despawn_queue.extend(wraith);
+        self.takes_soul(body);
+    }
+
+    /// The soul that came out of a body is in it again.
+    fn takes_soul(&mut self, body: LiveId) {
         let soul = self.souls.iter().find(|(_, soul)| soul.body == Some(body)).map(|(&id, _)| id);
         if let Some(soul) = soul {
             self.souls.remove(&soul);
@@ -4588,7 +4599,8 @@ impl FrameState {
     fn tick_souls(&mut self) {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let mouth = self.mouth();
-        let mut eaten = Vec::new();
+        let prey = self.guest.or_else(|| self.prey());
+        let (mut eaten, mut back) = (Vec::new(), Vec::new());
         for (id, soul) in &mut self.souls {
             let Ok(object) = self.live.get_mut(*id) else { continue };
             let there = !self.cast.away(*id);
@@ -4603,13 +4615,23 @@ impl FrameState {
                 let gap = [0, 1, 2].map(|axis| f64::from(point[axis] - object.position[axis]));
                 (gap.iter().map(|part| part * part).sum::<f64>().sqrt() as i64) < crate::engine::soul::REACH
             };
-            if soul.tick(mouth.filter(|&point| near(point))) {
-                eaten.push((*id, soul.juice));
-                if let Some(brain) = soul.body.and_then(|body| self.monsters.get_mut(&body)) {
-                    brain.soulless();
+            match soul.tick(mouth.filter(|&point| near(point)), prey.as_ref(), self.world.monster_walls()) {
+                Fate::Floats => {}
+                Fate::Eaten => {
+                    eaten.push((*id, soul.juice));
+                    if let Some(brain) = soul.body.and_then(|body| self.monsters.get_mut(&body)) {
+                        brain.soulless();
+                    }
                 }
+                Fate::Back => back.extend(soul.body),
             }
             object.position = soul.position();
+        }
+        for body in back {
+            self.takes_soul(body);
+            if let Some(brain) = self.monsters.get_mut(&body) {
+                brain.pull_out();
+            }
         }
         for (id, juice) in eaten {
             self.souls.remove(&id);
@@ -10396,11 +10418,15 @@ pub(crate) mod tests {
         for index in 500..504 {
             tick(&mut frame, index);
         }
-        assert_eq!((frame.player_held, frame.skewers.len(), frame.souls.len()), (Some(staff), 0, 0));
+        assert_eq!((frame.player_held, frame.skewers.len(), frame.souls.len()), (Some(staff), 0, 1));
+        assert_eq!(frame.monsters[&vampire].state(), DEAD, "its soul kept away from him, and flies back");
         assert_eq!([frame.take_grasp(), frame.take_grasp()], [Some(player), None], "one light for it");
-        for index in 504..700 {
+        let back = (504..1100).find(|&index| {
             tick(&mut frame, index);
-        }
+            frame.souls.is_empty()
+        });
+        assert!(back.is_some_and(|index| index > 520), "it took a while: {back:?}");
+        run(&mut frame, 1100, 196);
         assert!(frame.monsters[&vampire].state() != DEAD, "it got up");
     }
 

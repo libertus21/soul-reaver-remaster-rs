@@ -121,7 +121,7 @@ python -B tools/py/progress.py --write
 
 ## Souls, glyphs and abilities
 
-- [~] Souls rise, float, and fly to Raziel, who drinks them ([notes](notes/souls.md))
+- [~] Souls rise, stroll, keep away from Raziel, go back to a body that gets up, and fly to him as he drinks them ([notes](notes/souls.md))
 - [x] The ring of the glyphs and their energy ([notes](notes/glyphs.md))
 - [~] The powers of the glyphs, with their cost, wave and light
 - [x] Abilities given by the levels, and kept ([notes](notes/abilities.md))

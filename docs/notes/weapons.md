@@ -171,7 +171,7 @@ goes in it plays `0x16`, and at its end it is dead (state 23) and its soul
 comes out. Its blood is in `particles.md` §11. If the weapon never goes in, it is let go 1000 ms after the clip.
 
 **The body.** A dead monster with a weapon in it stays. Pulling the weapon out
-plays action `0x17`, its soul goes back and it fights again.
+calls its soul, which flies back (`souls.md` §2). Then it plays action `0x17` and fights again.
 
 **Corpses.** A monster with initial behaviour 13 is placed dead, 13 in all
 (`tools/py/corpse_census.py`):
@@ -436,9 +436,7 @@ Picking up was checked in `skinnr4` with the script
 - The game state keeps a held weapon at his hand's rest position turned with
   him; that is where it falls from. Only its drawing and its spheres follow the
   animated bone, and without `OBJECT/RAZIEL.SRA` the drawing does not either.
-- A vampire's soul goes back at once when the weapon is pulled out. In the
-  original a soul that can still be reached flies back to the body first. A
-  soul placed elsewhere for a corpse is not tied to it.
+- A soul placed elsewhere for a corpse is not tied to it.
 - With a weapon in his hand and a human nearest, the throw button makes the original
   strike. We aim.
 - The blood is not drawn.

@@ -1,13 +1,18 @@
-//! A soul (`docs/notes/souls.md`): it rises from a dead body, floats, fades
-//! into the spectral realm, and flies to Raziel while he sucks it in.
+//! A soul (`docs/notes/souls.md`): it rises from a dead body, floats about, keeps
+//! away from Raziel, fades into the spectral realm, flies to him while he sucks it
+//! in, and goes back to a body that can get up again.
 //!
 //! The velocities are per 1/30 s frame, kept in 1/4096 units so that the
 //! half frames of the 60 Hz tick add up.
 
+use crate::engine::collision::CollisionMesh;
 use crate::engine::fading::{self, Fading};
-use crate::engine::monster_fight::Play;
+use crate::engine::monster_fight::{ahead, Play};
+use crate::engine::perception::{facing_toward, sense, Prey};
+use crate::engine::player_health::approx_distance;
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
 use crate::engine::realm::Realm;
+use crate::monster_data::MonsterSenses;
 use crate::player_moves::{Devours, Gait, DEVOUR_FROM};
 
 /// What a dead human's soul gives (`juice`): its health quartered, at most
@@ -23,24 +28,65 @@ const BIRTH_TICKS: u64 = 90;
 /// the spectral realm in so many frames of 1/30 s.
 const FADE_AFTER: u64 = 390;
 const FADES_IN: i32 = 100;
-/// Its largest speed on each axis, floating and drawn to him.
+/// Its largest speed on each axis: floating or away from him, about its place, and
+/// drawn to him.
 const FLOAT: [i64; 3] = [15, 15, 17];
+const STROLL: [i64; 3] = [10, 10, 17];
 pub(super) const DRAWN: [i64; 3] = [600, 600, 17];
 /// It bobs: `±4` a frame, changing every 16 frames.
 const BOB: i64 = 4;
 /// Floating, it slows by at most 3 a frame.
 const BRAKE: i64 = 3;
+/// It gains at most this much a frame on its way somewhere, and on its way back to
+/// its body.
+const GAINS: i64 = 2;
+const GAINS_BACK: i64 = 16;
+/// It rests for 3000 ms and up to as much again, then goes somewhere up to so far
+/// from its place, and is there within so much.
+const RESTS: u64 = 180;
+const ABOUT: i64 = 1000;
+const THERE: i64 = 100;
+/// It is back in its body within this distance, aside, and aims this far over it.
+const BACK: i64 = 250;
+const OVER_THE_BODY: i32 = 160;
+/// What it notices him with: all round, for one more second.
+const SENSES: MonsterSenses = MonsterSenses { sight_cone: [2048, 1024], sight_range: 2400, hearing_cone: [2048, 1024], hearing_range: 1200, near_range: 640 };
+const REMEMBERS: u64 = 60;
+/// How often it looks around, in ticks (ours: in the original each monster has its turn).
+const LOOKS: u64 = 4;
+/// It keeps away from him where so much is free.
+const FREE: i32 = 500;
+/// This near a wall it stops (INFERRED).
+const WALL: i32 = 100;
 /// Farther than this, his suck does not reach it.
 pub const REACH: i64 = 7000;
-/// This near his bone 15 it is his (INFERRED: the original waits for its
-/// sphere to touch his).
+/// Its sphere: it is his when it touches one of those of his body.
+const RADIUS: i64 = 65;
+/// This near his bone 15 it is his when his body is not known (ours).
 pub const TOUCH: i64 = 150;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Birth,
-    Idle,
+    /// Until this age.
+    Idle(u64),
+    /// About its place, to here.
+    Strolls([i32; 3]),
+    /// Away from him.
+    Flees,
     Drawn,
+    /// To its body, which is here.
+    Returns([i32; 3]),
+}
+
+/// What became of a soul in a tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fate {
+    Floats,
+    /// It reached him.
+    Eaten,
+    /// It is back in its body.
+    Back,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +95,13 @@ pub struct Soul {
     fine: [i64; 3],
     velocity: [i64; 3],
     phase: Phase,
+    /// Its largest speeds as it is.
+    most: [i64; 3],
+    /// Where a level put it.
+    home: Option<[i32; 3]>,
+    /// Where he was when it last looked, and until what age it knows of him.
+    knows: Option<([i32; 3], u64)>,
+    seed: u32,
     /// Ticks since its birth.
     age: u64,
     /// Its age when it was last kept from leaving.
@@ -81,12 +134,113 @@ impl Soul {
     /// `MON_BirthSoul` and the birth state's entry.
     pub fn born(body: [i32; 3], juice: i16) -> Self {
         let at = [i64::from(body[0]), i64::from(body[1]), i64::from(body[2]) + RISE];
-        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase: Phase::Birth, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
+        let seed = body.iter().fold(1, |seed: u32, &part| seed.wrapping_mul(0x9E37_79B1).wrapping_add(part as u32));
+        let (phase, most) = (Phase::Birth, FLOAT);
+        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase, most, home: None, knows: None, seed, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
     }
 
     /// One that a level has: it floats where it is, in the spectral realm.
     pub fn placed(at: [i32; 3]) -> Self {
-        Self { fine: at.map(|axis| i64::from(axis) << 12), phase: Phase::Idle, spectral: true, ..Self::born(at, PLACED_JUICE) }
+        let mut soul = Self { fine: at.map(|axis| i64::from(axis) << 12), home: Some(at), spectral: true, ..Self::born(at, PLACED_JUICE) };
+        soul.rest();
+        soul
+    }
+
+    fn random(&mut self) -> i64 {
+        self.seed = self.seed.wrapping_mul(214_013).wrapping_add(2_531_011);
+        i64::from(self.seed >> 16 & 0x7fff)
+    }
+
+    fn rest(&mut self) {
+        let until = self.age + RESTS + self.random() as u64 % RESTS;
+        (self.phase, self.most) = (Phase::Idle(until), FLOAT);
+    }
+
+    /// Its body can get up, and lies here: it goes back.
+    pub fn goes_back(&mut self, body: [i32; 3]) {
+        self.phase = Phase::Returns([body[0], body[1], body[2] + OVER_THE_BODY]);
+    }
+
+    /// It looks for him now and then, and remembers him for a while.
+    fn looks(&mut self, prey: Option<&Prey>, walls: &CollisionMesh) {
+        if self.age % LOOKS != 0 {
+            return;
+        }
+        self.knows = self.knows.filter(|&(_, until)| until >= self.age).map(|(was, until)| (prey.map_or(was, |prey| prey.position), until));
+        let at = self.position();
+        let found = prey.filter(|prey| sense(&SENSES, at, at, 0, prey, walls).is_some_and(|(.., bits)| bits != 0));
+        if let Some(prey) = found {
+            self.knows = Some((prey.position, self.age + REMEMBERS));
+        }
+    }
+
+    /// Where it goes to keep away from him: straight from him, or the nearest of
+    /// eight ways that is free.
+    fn way_from(&self, him: [i32; 3], walls: &CollisionMesh) -> i64 {
+        let at = self.position();
+        let away = facing_toward(him, at);
+        let ways = [1, -1, 2, -2, 3, -3].map(|eighths| (((away + 0x100) >> 9) + eighths) * 0x200);
+        std::iter::once(away).chain(ways).find(|&way| walls.line_clear(at, ahead(at, way, FREE))).unwrap_or(away)
+    }
+
+    /// What it gains across this frame, and what it does next.
+    fn floats(&mut self, walls: &CollisionMesh) -> [i64; 2] {
+        let at = self.position();
+        let speed = [0, 1].map(|axis| self.velocity[axis] >> 12);
+        let toward = |to: [i64; 2], most: i64| [0, 1].map(|axis| (to[axis] - speed[axis]).clamp(-most, most));
+        match (self.phase, self.knows) {
+            (Phase::Birth, _) => {
+                if self.age >= BIRTH_TICKS {
+                    self.rest();
+                }
+                [0; 2]
+            }
+            (Phase::Returns(to), _) => toward([0, 1].map(|axis| i64::from(to[axis] - at[axis])), GAINS_BACK),
+            (Phase::Flees, Some((him, _))) => {
+                let to = ahead([0; 3], self.way_from(him, walls), 2000);
+                toward([to[0].into(), to[1].into()], GAINS)
+            }
+            (Phase::Flees | Phase::Drawn, None) => {
+                self.rest();
+                [0; 2]
+            }
+            (_, Some(_)) => {
+                (self.phase, self.most) = (Phase::Flees, FLOAT);
+                [0; 2]
+            }
+            (Phase::Idle(until), None) => {
+                if self.age > until {
+                    let (far, angle) = (self.random() % ABOUT, self.random() & 0xfff);
+                    (self.phase, self.most) = (Phase::Strolls(ahead(self.home.unwrap_or(at), angle, far as i32)), STROLL);
+                }
+                // It comes to rest across.
+                speed.map(|speed| -speed.clamp(-BRAKE, BRAKE))
+            }
+            (Phase::Strolls(to), None) => {
+                let gap = [0, 1].map(|axis| i64::from(to[axis] - at[axis]));
+                if approx_distance(gap[0], gap[1]) < THERE {
+                    self.rest();
+                }
+                toward(gap, GAINS)
+            }
+        }
+    }
+
+    /// Floating about it does not go through walls.
+    fn stops_at_walls(&mut self, walls: &CollisionMesh) {
+        let across = [0, 1].map(|axis| self.velocity[axis] as f64);
+        let speed = across[0].hypot(across[1]);
+        if !matches!(self.phase, Phase::Idle(_) | Phase::Strolls(_) | Phase::Flees) || speed < 1.0 {
+            return;
+        }
+        let at = self.position();
+        let ahead = [0, 1].map(|axis| at[axis] + (across[axis] / speed * f64::from(WALL)) as i32);
+        if !walls.line_clear(at, [ahead[0], ahead[1], at[2]]) {
+            (self.velocity[0], self.velocity[1]) = (0, 0);
+            if matches!(self.phase, Phase::Strolls(_)) {
+                self.rest();
+            }
+        }
     }
 
     pub fn position(&self) -> [i32; 3] {
@@ -99,6 +253,10 @@ impl Soul {
             return;
         }
         self.fading.frame();
+        // On its way back it does not go over to that realm.
+        if matches!(self.phase, Phase::Returns(_)) {
+            return;
+        }
         if self.age <= self.rests + FADE_AFTER {
         } else if self.fading.now() == fading::ALL {
             (self.spectral, self.fading) = (true, Fading::default());
@@ -118,44 +276,49 @@ impl Soul {
     }
 
     /// One tick. `drawn_to` is his bone 15 while he sucks, when it is in his
-    /// realm and within [`REACH`]. Returns whether it reached him.
-    pub fn tick(&mut self, drawn_to: Option<[i32; 3]>) -> bool {
+    /// realm and within [`REACH`]; `prey` is him, whom it may notice.
+    pub fn tick(&mut self, drawn_to: Option<[i32; 3]>, prey: Option<&Prey>, walls: &CollisionMesh) -> Fate {
         self.age += 1;
         self.fade();
+        self.looks(prey, walls);
         let frame = (self.age - 1) / 2;
         let bob = if frame & 31 < 16 { BOB } else { -BOB };
         let mut accel = [0, 0, bob];
-        let most = match (drawn_to, self.phase) {
-            (Some(target), _) => {
-                self.phase = Phase::Drawn;
+        match drawn_to.filter(|_| !matches!(self.phase, Phase::Returns(_))) {
+            Some(target) => {
+                (self.phase, self.most) = (Phase::Drawn, DRAWN);
+                // Whoever draws it, it knows.
+                self.knows = Some((target, self.age + REMEMBERS));
                 let delta = [0, 1, 2].map(|axis| i64::from(target[axis]) - (self.fine[axis] >> 12));
                 let distance = (delta.iter().map(|part| (part * part) as f64).sum::<f64>()).sqrt() as i64;
-                if distance < TOUCH {
-                    return true;
+                let at = self.position();
+                let touches = |(centre, radius): ([i32; 3], i32)| {
+                    let gap: i64 = (0..3).map(|axis| i64::from(centre[axis] - at[axis]).pow(2)).sum();
+                    gap < (RADIUS + i64::from(radius)).pow(2)
+                };
+                if prey.and_then(|prey| prey.body).map_or(distance < TOUCH, |body| body.into_iter().any(touches)) {
+                    return Fate::Eaten;
                 }
                 for axis in 0..3 {
                     accel[axis] += pull(delta[axis], self.velocity[axis] >> 12, distance);
                 }
-                DRAWN
             }
-            (None, Phase::Birth) if self.age >= BIRTH_TICKS => {
-                self.phase = Phase::Idle;
-                FLOAT
-            }
-            (None, Phase::Birth) => FLOAT,
-            (None, _) => {
-                self.phase = Phase::Idle;
-                // Floating, it comes to rest across.
-                for axis in 0..2 {
-                    accel[axis] = -(self.velocity[axis] >> 12).clamp(-BRAKE, BRAKE);
+            None => {
+                [accel[0], accel[1]] = self.floats(walls);
+                if let Phase::Returns(to) = self.phase {
+                    let at = self.position();
+                    accel[2] += (i64::from(to[2] - at[2]) - (self.velocity[2] >> 12)).clamp(-GAINS_BACK, GAINS_BACK);
+                    if approx_distance((to[0] - at[0]).into(), (to[1] - at[1]).into()) < BACK {
+                        return Fate::Back;
+                    }
                 }
-                FLOAT
+                self.stops_at_walls(walls);
             }
-        };
-        for axis in 0..3 {
-            self.fine[axis] += integrate(&mut self.velocity[axis], accel[axis], most[axis]);
         }
-        false
+        for axis in 0..3 {
+            self.fine[axis] += integrate(&mut self.velocity[axis], accel[axis], self.most[axis]);
+        }
+        Fate::Floats
     }
 }
 
@@ -245,13 +408,26 @@ impl Devour {
 mod tests {
     use super::*;
 
+    /// A tick with nobody there.
+    fn alone(soul: &mut Soul) {
+        soul.tick(None, None, &CollisionMesh::default());
+    }
+
+    fn drawn(soul: &mut Soul, to: [i32; 3]) -> bool {
+        soul.tick(Some(to), None, &CollisionMesh::default()) == Fate::Eaten
+    }
+
+    fn him(at: [i32; 3]) -> Prey {
+        Prey { position: at, sight_point: at, silent: true, moving: false, attacking: false, facing: 0, body: None }
+    }
+
     #[test]
     fn it_rises_above_the_body_and_bobs() {
         let mut soul = Soul::born([0, 0, 0], HUMAN_JUICE);
         assert_eq!(soul.position(), [0, 0, 120]);
         let mut heights = Vec::new();
         for _ in 0..128 {
-            soul.tick(None);
+            alone(&mut soul);
             heights.push(soul.position()[2]);
         }
         let (low, high) = (*heights.iter().min().unwrap(), *heights.iter().max().unwrap());
@@ -263,7 +439,7 @@ mod tests {
     fn left_alone_it_fades_into_the_spectral_realm() {
         let mut soul = Soul::born([0, 0, 0], HUMAN_JUICE);
         let realm = Realm::default();
-        let mut left = |soul: &mut Soul, ticks: u64| (0..ticks).for_each(|_| drop(soul.tick(None)));
+        let mut left = |soul: &mut Soul, ticks: u64| (0..ticks).for_each(|_| alone(soul));
         left(&mut soul, 300);
         soul.stays();
         left(&mut soul, FADE_AFTER);
@@ -279,17 +455,70 @@ mod tests {
     fn drawn_to_him_it_flies_to_his_bone_and_is_his() {
         let mut soul = Soul::born([2000, 0, 0], HUMAN_JUICE);
         let mouth = [0, 0, 300];
-        let ticks = (1..400).find(|_| soul.tick(Some(mouth))).expect("it reaches him");
+        let ticks = (1..400).find(|_| drawn(&mut soul, mouth)).expect("it reaches him");
         assert!((20..200).contains(&ticks), "{ticks} ticks");
         // Let go, it slows down and floats.
         let mut soul = Soul::born([2000, 0, 0], HUMAN_JUICE);
         for _ in 0..30 {
-            soul.tick(Some(mouth));
+            drawn(&mut soul, mouth);
         }
         let fast = soul.velocity[0].abs();
         for _ in 0..4 {
-            soul.tick(None);
+            alone(&mut soul);
         }
         assert!(soul.velocity[0].abs() <= 15 << 12 && fast > 15 << 12);
+        assert_eq!(soul.phase, Phase::Flees, "it knows him now");
+        (0..70).for_each(|_| alone(&mut soul));
+        assert!(matches!(soul.phase, Phase::Idle(_)), "and forgets him");
+    }
+
+    #[test]
+    fn it_is_his_when_it_touches_his_body() {
+        let touches = |x: i32, z: i32| {
+            let mut soul = Soul::placed([x, 0, z]);
+            let him = Prey { body: Some([([0, 0, 317], 107), ([0, 0, 407], 108)]), ..him([0; 3]) };
+            soul.tick(Some([0, 0, 417]), Some(&him), &CollisionMesh::default()) == Fate::Eaten
+        };
+        assert!(touches(165, 400) && touches(0, 570) && !touches(180, 400) && !touches(0, 590));
+    }
+
+    #[test]
+    fn it_strolls_about_its_place() {
+        let home = [3000, -2000, 500];
+        let mut soul = Soul::placed(home);
+        let far = |soul: &Soul| f64::from(soul.position()[0] - home[0]).hypot(f64::from(soul.position()[1] - home[1]));
+        (0..RESTS).for_each(|_| alone(&mut soul));
+        assert_eq!(soul.position()[..2], home[..2], "first it rests");
+        let trip: Vec<f64> = (0..6000).map(|_| (alone(&mut soul), far(&soul)).1).collect();
+        assert!(trip.iter().any(|&far| far > 300.0) && trip.iter().all(|&far| far < 1200.0));
+    }
+
+    #[test]
+    fn it_keeps_away_from_him_and_from_walls() {
+        let far = |soul: &Soul| soul.position()[0];
+        let runs = |from: i32, walls: &CollisionMesh| {
+            let mut soul = Soul::placed([0, 0, 0]);
+            (0..240).for_each(|_| drop(soul.tick(None, Some(&him([from, 0, 0])), walls)));
+            soul
+        };
+        let open = CollisionMesh::default();
+        assert!(far(&runs(-1000, &open)) > 1200, "15 a frame");
+        assert_eq!(far(&runs(-3000, &open)), 0, "it does not see him so far");
+        let wall = CollisionMesh::from_room_triangles(&[[400, -9000, -900], [400, 9000, -900], [400, 0, 9000]], &[[0, 1, 2]]);
+        let soul = runs(-1000, &wall);
+        assert!(far(&soul) < 400 && soul.position()[1].abs() > 500, "along the wall: {:?}", soul.position());
+    }
+
+    #[test]
+    fn it_flies_back_to_its_body_and_he_does_not_draw_it() {
+        let mut soul = Soul::born([2000, 0, 0], HUMAN_JUICE);
+        soul.goes_back([0, 0, 0]);
+        let walls = CollisionMesh::default();
+        let fates: Vec<Fate> = (0..600).map(|_| soul.tick(Some([4000, 0, 0]), None, &walls)).take_while(|&fate| fate == Fate::Floats).collect();
+        assert!((150..240).contains(&fates.len()), "some three seconds: {}", fates.len());
+        assert!((-20..=280).contains(&soul.position()[0]) && !soul.spectral);
+        let mut near = Soul::born([200, 0, 0], HUMAN_JUICE);
+        near.goes_back([0, 0, 0]);
+        assert_eq!(near.tick(None, None, &walls), Fate::Back);
     }
 }
