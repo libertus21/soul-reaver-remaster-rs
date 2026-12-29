@@ -36,7 +36,7 @@ That matters: in `city9` they are 800 over the floor, and a monster would never 
   `speed * 4096 / rate` is over three times the distance.
 - It looks 8 steps ahead, at least 100 units: without a floor there, or with one more than 320 lower, it
   goes back to state 2.
-- **Within 100** it is there. Behaviour 4 goes to state 20. Of the others, one in four goes to
+- **Within 100** it is there. Behaviour 4 goes to state 20 (`monster-ambush.md`). Of the others, one in four goes to
   another place at once, and the rest go to state 2.
 - If it notices Raziel it takes its triggered behaviour and goes to state 24 or 25, as from state 2.
 
@@ -44,5 +44,4 @@ That matters: in `city9` they are 800 over the floor, and a monster would never 
 
 - A floor of the unit next door does not count when it looks ahead, so it does not cross a doorway.
 - It does not avoid the kinds of ground that its monster may not step on.
-- State 20 (waiting in ambush) is not modelled.
 - Each monster has its own random sequence. The original shares one.

@@ -156,6 +156,8 @@ pub struct MonsterCombat {
     pub attacks: Vec<usize>,
     /// `+0x1E`: what it strikes with from far.
     pub ranged: Option<usize>,
+    /// `+0x1F`: the attack it springs from its hiding place with.
+    pub spring: Option<usize>,
 }
 
 /// What the world does to a variant, from `+0x38` (sun), `+0x39` (fire),
@@ -488,7 +490,7 @@ impl MonsterMoves {
         // The record has no attack count of its own in use here: read as many
         // as the variants name.
         let listed = variants.iter().filter_map(|variant| variant.combat.as_ref());
-        let count = listed.flat_map(|combat| &combat.attacks).max().map_or(0, |last| last + 1);
+        let count = listed.flat_map(|combat| combat.attacks.iter().chain(&combat.spring)).max().map_or(0, |last| last + 1);
         let list = u32_at(data, record + ATTACK_LIST)?;
         let attacks = (0..count)
             .map(|index| MonsterAttack::parse(data, list + index * ATTACK_STRIDE))
@@ -702,6 +704,7 @@ fn parse_combat(data: &[u8], at: usize) -> Option<MonsterCombat> {
         dodge: signed(data, at + 0x20)?,
         attacks: attacks.iter().map(|&index| usize::from(index)).collect(),
         ranged: usize::try_from(*data.get(at + 0x1E)? as i8).ok(),
+        spring: usize::try_from(*data.get(at + 0x1F)? as i8).ok(),
     })
 }
 
