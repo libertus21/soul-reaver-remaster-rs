@@ -135,7 +135,7 @@ impl FrameState {
             if shove.stage == Stage::Through {
                 (at[HORIZONTAL_A], at[HORIZONTAL_B]) = (at[HORIZONTAL_A] + step[0], at[HORIZONTAL_B] + step[1]);
             } else if shove.bars.is_none() {
-                at = self.world.collision.sweep(at, [step[0], step[1], 0], self.player_body);
+                at = self.swept(at, [step[0], step[1], 0]);
             }
             self.set_player_at(player, at);
         }

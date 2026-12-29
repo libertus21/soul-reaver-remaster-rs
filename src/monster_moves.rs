@@ -518,7 +518,7 @@ impl MonsterMoves {
             keys.as_ref()?.iter().map(|bones| flesh.iter().map(|sphere| place(bones, sphere)).collect()).collect::<Option<Vec<_>>>()
         };
         let postures = numbers.iter().map(|clip| posture(clip).unwrap_or_default()).collect();
-        let mut spine = |clip: &Option<usize>| {
+        let spine = |clip: &Option<usize>| {
             let keys = posed.get(&(*clip)?)?.as_ref()?;
             keys.iter().map(|bones| Some(bones.get(3)?.translation.map(|axis| axis.round() as i32))).collect::<Option<Vec<_>>>()
         };

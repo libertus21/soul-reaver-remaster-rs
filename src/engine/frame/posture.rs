@@ -3,6 +3,7 @@
 //! (`docs/notes/monster-combat.md` §8f).
 
 use super::{FALL_CLIP, FrameState, IDLE_CLIP, PlayerClip};
+use crate::engine::collision::CollisionMesh;
 use crate::engine::perception;
 
 /// The two spheres of his body, in the model's frame or in the world.
@@ -11,6 +12,11 @@ pub type Spheres = [([i32; 3], i32); 2];
 /// Time units of a clip in one tick, and in a 1/30 s frame of its blend.
 const TICK: u64 = 50;
 const FRAME: u64 = 100;
+/// Ours: he steps over what is this high, and this wide are his feet for walls that are
+/// nearly slopes (`docs/notes/player-physics.md` section 7).
+const FEET: (i32, i32) = (212, 108);
+/// How often the walls around him are asked in a step.
+const PASSES: usize = 4;
 /// Interpolation frames into standing.
 const IDLE_BLEND: u8 = 3;
 
@@ -24,6 +30,8 @@ pub(super) struct Posture {
     from: Option<(Spheres, u64)>,
     leave: u8,
     shown: Option<Spheres>,
+    /// Where his body was around his feet in the tick before.
+    was: Option<Spheres>,
 }
 
 impl FrameState {
@@ -40,6 +48,7 @@ impl FrameState {
     pub(super) fn tick_posture(&mut self) {
         let clip = self.legs_clip();
         let mut posture = self.player_posture;
+        posture.was = self.body_now([0; 3]);
         if posture.playing == Some((clip.clip, clip.serial)) {
             posture.clock += TICK;
         } else {
@@ -64,6 +73,52 @@ impl FrameState {
         let facing = self.body_facing().unwrap_or(1024) + 0x400;
         Some(body.map(|(centre, radius)| (perception::body_point(position, centre, facing), radius)))
     }
+
+    /// How far his body reaches over his feet: what the ceilings stop.
+    pub(super) fn top(&self) -> i32 {
+        let body = self.player_posture.shown;
+        body.map_or(self.player_body.to, |body| body.map(|(centre, radius)| centre[2] + radius).into_iter().max().unwrap_or_default())
+    }
+
+    /// Whether his clip or his turn moved his body around his feet.
+    pub(super) fn sways(&self) -> bool {
+        self.player_posture.was.is_some_and(|was| self.body_now([0; 3]).is_some_and(|now| now != was))
+    }
+
+    /// Where a step takes him: what his spheres run into on the way, from where the clip
+    /// had them before it, pushes him back; in the air also up or down. `None` when it is not known where they are.
+    pub(super) fn body_swept(&self, walls: &CollisionMesh, before: [i32; 3], delta: [i32; 3]) -> Option<[i32; 3]> {
+        let moved = |at: [i32; 3], by: [i32; 3]| -> [i32; 3] { std::array::from_fn(|axis| at[axis] + by[axis]) };
+        let mut after = moved(before, delta);
+        let mut now = self.body_now(after)?;
+        // How far he fell since is part of the way.
+        let (air, from) = (!self.player_grounded, moved(before, [0, 0, -self.player_fell]));
+        let was = self.player_posture.was.map_or_else(|| self.body_now(from), |was| Some(was.map(|(at, radius)| (moved(from, at), radius))))?;
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let meshes: Vec<_> = [walls, &self.walls_beyond].into_iter().chain(solids).collect();
+        // What one wall gives back may be in the way of another.
+        for _ in 0..PASSES {
+            let mut stopped = false;
+            for mesh in &meshes {
+                let bump = mesh.bumped_player(&was, &now, air);
+                let by = bump.map_or([0; 3], |bump| [bump.by[0], bump.by[1], if air { bump.by[2] } else { 0 }]);
+                // The original finds these with its search for the ground.
+                let feet = |at| (moved(at, [0, 0, FEET.1 + 2]), FEET.1);
+                let slope = mesh.bumped_feet(feet(from), feet(moved(after, by)), after[2] + FEET.0);
+                let by = slope.map_or(by, |bump| moved(by, [bump.by[0], bump.by[1], 0]));
+                if by == [0; 3] {
+                    continue;
+                }
+                now = now.map(|(at, radius)| (moved(at, by), radius));
+                (after, stopped) = (moved(after, by), true);
+            }
+            if !stopped {
+                return Some(after);
+            }
+        }
+        // In a narrow corner they do not agree: he stays rather than go through one.
+        Some(before)
+    }
 }
 
 /// Part of the way from one pose of the body to another.
@@ -79,6 +134,30 @@ mod tests {
     use super::*;
     use crate::engine::frame::tests::attack_run;
     use crate::player_moves::BodyKeys;
+
+    #[test]
+    fn a_wall_stops_his_body_where_his_clip_has_it() {
+        let mut frame = attack_run(None, 1000, 2).1;
+        // It looks along -x, with its foot at 0.
+        let faces = [[0, 1, 2], [0, 2, 3]];
+        let wall = CollisionMesh::from_room_triangles(&[[1000, -900, 0], [1000, -900, 900], [1000, 900, 900], [1000, 900, 0]], &faces);
+        let posed = |x: i32| Some([([x, 0, 300], 100); 2]);
+        frame.player_facing = Some(0);
+        frame.player_grounded = true;
+        let mut step = |was, now, from: i32, by: i32| {
+            frame.player_posture = Posture { shown: was, ..Posture::default() };
+            let was = frame.body_now([0; 3]);
+            frame.player_posture = Posture { shown: now, was, ..Posture::default() };
+            let lean = frame.body_now([0; 3]).expect("body")[0].0[0];
+            (frame.body_swept(&wall, [from, 0, 0], [by, 0, 0]).expect("body")[0], lean)
+        };
+        assert_eq!(step(posed(0), posed(0), 700, 50).0, 750);
+        assert_eq!(step(posed(0), posed(0), 880, 50).0, 900, "its radius away");
+        // Leaning toward it or away from it moves him, or lets him nearer.
+        let near = [100, -100].map(|y| [([0, y, 300], 100); 2]);
+        let leans: Vec<_> = near.iter().map(|body| step(posed(0), Some(*body), 890, 0)).collect();
+        assert!(leans.contains(&(890 - 90, 100)) && leans.contains(&(890, -100)), "{leans:?}");
+    }
 
     #[test]
     fn his_body_goes_with_the_clip_of_his_legs() {

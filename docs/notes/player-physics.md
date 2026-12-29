@@ -397,9 +397,8 @@ not checked. Its dust (`dusta`) is an object of its own.
   the short hop (a two-thirds vertical velocity in one branch) are not
   reproduced. Hanging from ledges is in `ledges.md` and climbing walls in
   `wall-climbing.md`.
-- **Body against walls.** Only the two body spheres are used, as one cylinder
-  in the rest pose (§7). The original moves them with the clip, so crouching
-  lowers them.
+- **Body against walls.** His two body spheres meet them where the clip of his legs has
+  them (§7). On the ground only the part of the push along the ground counts.
 - **Message order.** Whether take-off lands on the 16th or the 17th tick
   depends on the order of the animation and state passes within a frame
   (INFERRED: the 16th).
@@ -415,9 +414,25 @@ the bone 317 units over the feet, they make a body of:
 | lower end | 212 over the feet |
 | upper end | 515 over the feet |
 
-Walls that end under 212 do not touch him and the ground probe lifts him onto
+At rest walls that end under 212 do not touch him and the ground probe lifts him onto
 what is behind them, so he walks up kerbs and steps. Ceilings stop him at 515.
-`engine::collision::Body` reads this from the model; monsters use their own.
+
+**The clip moves them** (CONFIRMED): walls, closed doors, blocks and the walls of the next units
+push each sphere out as they do those of monsters (`engine-collision.md`), from where the clip
+had it in the tick before to where it has it now, also when he only turns or sways. Running he
+stops a bit farther from a wall, and crouching he fits under more. `FrameState::body_swept` is that,
+and `top` is what the ceilings stop. In the air floors and ceilings push too, up and down,
+so he does not drop into a wall whose top he just clears.
+
+Ours, where the search for the ground of the original does more than the engine's:
+
+- Walls that lean far back (upward part of the normal from 0.3 to 0.5) and end over 212 also
+  stop a sphere of 108 at his feet. His body would let the feet under them, where there is no
+  floor (`cathy47`).
+- The walls are asked up to 4 times in a step. If they do not agree, in a corner narrower than he
+  is, he stays where he was (behind the pillar of `stone5`). The original asks once a frame.
+
+Without the clips on disk the resting cylinder (`engine::collision::Body`) stops him.
 
 **Falls out of a level.** Nothing lies under the floors of a unit. When he is
 2000 units under the lowest point of its walls and floors, the engine puts him
