@@ -331,7 +331,8 @@ use crate::engine::grip::{Flight, Grip};
 use crate::engine::monster_hurt::Exposure;
 use crate::engine::soul::{Devour, Soul};
 use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
-use crate::engine::monster::{CRAWLER, CRAWLER_FLOOR, CRAWLER_REACH, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
+use crate::engine::monster_cling::wall_behind;
+use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
 use crate::engine::climb::{self, Climb};
 use crate::engine::blood::{Bleeding, Blood, Flow, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
 use crate::engine::monster_fight::{MonsterAct, Play};
@@ -3452,6 +3453,11 @@ impl FrameState {
         for (&id, _) in self.monsters.iter().filter(|(id, brain)| brain.falls() && !waits(**id, brain)) {
             self.flights.entry(id).or_insert_with(Flight::dropped);
         }
+        for (&id, brain) in &mut self.monsters {
+            if let Some(speed) = brain.cling.takes_launch() {
+                self.flights.insert(id, Flight::leap(speed));
+            }
+        }
         let hangs = |id: LiveId, brain: &MonsterBrain| self.live.get(id).is_ok_and(|body| self.footing(body.position, &brain.setup) == Footing::Air);
         let limp = self.monsters.iter().filter(|(id, brain)| brain.limp() && !waits(**id, brain) && !self.flights.contains_key(id));
         let limp: Vec<LiveId> = limp.filter(|(id, brain)| hangs(**id, brain)).map(|(id, _)| *id).collect();
@@ -3464,7 +3470,7 @@ impl FrameState {
                 continue;
             };
             let limp = brain.limp();
-            if !limp && !brain.flying() && !brain.entry_pending() {
+            if !limp && !brain.flying() && !brain.entry_pending() && !flight.leaps {
                 self.flights.remove(&id);
                 continue;
             }
@@ -3522,7 +3528,7 @@ impl FrameState {
             let landed = ground.is_some_and(|ground| flight.lands(to[UP] - ground, travel));
             if landed {
                 to[UP] = ground.unwrap_or(to[UP]);
-                if !limp {
+                if !limp && brain.flying() {
                     brain.land(flight.fall());
                 }
                 self.flights.remove(&id);
@@ -4828,12 +4834,8 @@ impl FrameState {
         let walls = self.world.monster_walls();
         let reach = GROUND_PROBE_DEPTH + i32::from(setup.variant.probe_height);
         let ground = walls.ground_height(position[0], position[1], position[UP] + reach);
-        if setup.model_flags == CRAWLER && ground.is_some() {
-            let [up, down] = CRAWLER_REACH.map(|point| crate::engine::perception::body_point(position, point, setup.facing));
-            let hangs = !walls.line_clear(position, up) || !walls.line_clear(position, down) || !walls.line_clear(up, down);
-            if hangs && walls.line_clear(position, [position[0], position[1], position[UP] - CRAWLER_FLOOR]) {
-                return Footing::Wall;
-            }
+        if setup.model_flags == CRAWLER && ground.is_some() && wall_behind(walls, position, setup.facing).is_some() {
+            return Footing::Wall;
         }
         match ground {
             Some(ground) if (position[UP] - ground).abs() <= reach => Footing::Ground,
@@ -6941,6 +6943,12 @@ impl FrameState {
                 let mut brain = MonsterBrain::new(setup).place(position, id.index.wrapping_mul(0x9E37_79B1));
                 if self.shows_clearly(position) {
                     brain.appears();
+                }
+                if let (Footing::Wall, Some((place, facing))) = (footing, wall_behind(self.world.monster_walls(), position, brain.facing())) {
+                    brain.face(facing);
+                    if let Ok(object) = self.live.get_mut(id) {
+                        object.position = place;
+                    }
                 }
                 brain.create(footing);
                 brain.lair(self.world.ways.marks(), self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());

@@ -13,6 +13,7 @@ use crate::engine::flame_thrower::{Jet, FIRING};
 use crate::engine::monster_ambush::{HIDING, SPRINGING};
 use crate::engine::monster_burrow::Burrow;
 use crate::engine::monster_lurk::{Lurk, LURKING};
+use crate::engine::monster_cling::Cling;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_wander::{Wander, WANDERING};
@@ -300,6 +301,7 @@ pub struct MonsterBrain {
     pub(super) watched: Option<[i32; 3]>,
     pub burrow: Burrow,
     pub lurk: Lurk,
+    pub cling: Cling,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
     /// What it remembers of the player.
@@ -364,6 +366,7 @@ impl MonsterBrain {
             watched: None,
             burrow: Burrow::default(),
             lurk: Lurk::default(),
+            cling: Cling::default(),
             facing,
             sensed: None,
             clock: 0,
@@ -440,7 +443,7 @@ impl MonsterBrain {
         self.switch(state);
         if footing == Footing::Wall && self.setup.initial_behaviour != 16 {
             self.switch(2);
-            self.stays = true;
+            self.holds_on();
         }
         self.stays |= state == FALLING && footing == Footing::Nothing;
         // A kind's own routine runs the default one first, then may switch
@@ -482,7 +485,12 @@ impl MonsterBrain {
         self.stays = false;
         self.burrow.switches(state);
         self.lurk.switches(state);
+        self.cling.switches();
         self.entry_pending = true;
+    }
+
+    pub(super) fn enters_nothing(&mut self) {
+        self.entry_pending = false;
     }
 
     /// Run the pending entry of a modelled state.
@@ -503,7 +511,7 @@ impl MonsterBrain {
             DODGING => self.step_aside(),
             FLEEING => self.start_running(),
             WANDERING if self.duty.is_none() => self.start_wandering(),
-            2 if !self.stays => self.rest(),
+            2 if !self.stays && !self.cling.holds() => self.rest(),
             3 | 7..=17 | 29 => {}
             FALLING if self.falls() => self.enter_hurt(self.home),
             23 => self.fall_dead(),
@@ -603,10 +611,6 @@ impl MonsterBrain {
         self.clock += 1;
         self.haunt();
         if self.stays {
-            // On its wall it lets go when it notices an enemy.
-            if self.state == 2 && self.is_enemy() && self.sensed.is_some() {
-                self.switch(FALLING);
-            }
             return MonsterAct::default();
         }
         let target = prey.position;
@@ -623,6 +627,11 @@ impl MonsterBrain {
             return act;
         }
         let known = if self.is_enemy() { self.sensed } else { None };
+        if self.cling.holds() {
+            self.clings(position, prey, known, walls);
+            act.step = [0; 2];
+            return act;
+        }
         if self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
@@ -842,7 +851,8 @@ mod tests {
         step(&mut crawler, prey(0, 60000, true));
         assert_eq!(crawler.state(), 2);
         step(&mut crawler, prey(0, -1000, true));
-        assert!(crawler.falls(), "it lets go of the wall when it sees him");
+        step(&mut crawler, prey(0, -1000, true));
+        assert!(crawler.flying(), "it lets go of the wall when it sees him");
     }
 
     /// A monster at the origin facing `-y`, in state 2.

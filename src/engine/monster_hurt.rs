@@ -565,7 +565,7 @@ impl MonsterBrain {
 
     /// It flies: thrown or knocked against a wall.
     pub fn flying(&self) -> bool {
-        matches!(self.state(), THROWN | IMPACT) || self.falls()
+        matches!(self.state(), THROWN | IMPACT) || self.falls() || self.cling.leaps()
     }
 
     /// The point he holds it by at this moment of its clip, seen from its bone 2.
@@ -668,6 +668,9 @@ impl MonsterBrain {
 
     /// It lands with this vertical speed (per frame); a hard landing hurts.
     pub fn land(&mut self, fall: i64) {
+        if self.ends_leap() {
+            return;
+        }
         let damage = match fall {
             -0x65.. => 0,
             -0xF6.. => 0x1000,

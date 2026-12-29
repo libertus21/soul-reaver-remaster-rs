@@ -268,7 +268,8 @@ monster:
   confirms it);
 - it then starts in state 2, on the wall.
 
-In the levels it holds one `wallcr` in `cathy10` and one in `cathy53`. The others
+In the levels it holds one `wallcr`, in `cathy10` (`monster-cling.md`). The one of `cathy53` that seems to
+hang stands on its floor. The others
 that are placed high have no wall that near, and most hang 400 to 750
 under a ceiling.
 They fall when their room is there, those of behaviour 4 too: nothing in state 20 holds them up.
@@ -286,8 +287,7 @@ because shipped `sluagh` sit up to about 50 units under their floor.
 - `FrameState::queue_spawn_monster` carries the setup from the boot pass;
 - stage 18 creates a `MonsterBrain`, by its `Footing` (`FrameState::footing`);
 - one in the air falls when its plane is up and no scene holds it (`FrameState::tick_flights`);
-- ours: one with no floor under it stays where it is; one on a wall waits there, and lets
-  go when it notices Raziel (the original climbs or jumps at him);
+- ours: one with no floor under it stays where it is;
 - a swimmer in state 18 does not act yet;
 - `--input-script` runs print `monsters count=N states=state:count,...`.
 

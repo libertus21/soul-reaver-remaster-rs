@@ -104,7 +104,8 @@ python -B tools/py/progress.py --write
 - [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
 - [~] Skinners that go under the ground ([notes](notes/monster-burrow.md))
 - [~] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
-- [ ] Vampires that swim or climb after him
+- [~] Vampires that hold on to a wall and leap at him ([notes](notes/monster-cling.md))
+- [ ] Vampires that swim after him, or climb to the ceiling
 
 ## Bosses
 

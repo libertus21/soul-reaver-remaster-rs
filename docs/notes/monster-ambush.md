@@ -36,7 +36,7 @@ monster fights as any other. Its behaviour becomes that of command 20, or else i
 ## 3. Kinds with their own rule
 
 - **`skinner`**, but not its first variant, waits under the ground (`monster-burrow.md`; modelled).
-- **`wallcr`** has its own state 21, with jumps to the ceiling and back (not modelled).
+- **`wallcr`** has its own state 21, with leaps from a wall (`monster-cling.md`) and to the ceiling (not modelled).
 - **Behaviour 16** (state 26): it is hidden in an object of the level (`monster-lurk.md`; modelled).
 
 ## 4. Checked
