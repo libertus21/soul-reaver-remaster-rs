@@ -5,7 +5,9 @@
 use super::flocks::ATTACKING;
 use super::{Blow, FrameState};
 use crate::engine::live::LiveId;
+use crate::engine::monster::MonsterBrain;
 use crate::engine::realm::Plane;
+use crate::engine::weapons::Means;
 
 /// A monster, whatever unit it is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,6 +28,42 @@ pub struct Afar {
     pub(super) down: bool,
     /// Something can touch it.
     pub(super) reachable: bool,
+    /// It has a body that stands in the way.
+    pub(super) solid: bool,
+    pub(super) open: Open,
+}
+
+/// What Raziel can do to a monster now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Open {
+    pub(super) grab: bool,
+    pub(super) stab: bool,
+    pub(super) reaver: bool,
+    /// He can try, whether it works or not.
+    pub(super) tries: bool,
+    pub(super) human: bool,
+}
+
+impl Open {
+    fn of(brain: &MonsterBrain) -> Self {
+        Self { grab: brain.grabbable(), stab: brain.open_to_a_stab(), reaver: brain.open_to_the_reaver(), tries: brain.invites_a_try(), human: brain.is_human() }
+    }
+
+    pub(super) fn to(self, means: Means) -> bool {
+        if means == Means::Reaver { self.reaver } else { self.stab }
+    }
+}
+
+/// What he does to a monster that he takes hold of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Deed {
+    Grab,
+    Finish(Means),
+    TooSoon(Means),
+}
+
+fn stands(brain: &MonsterBrain) -> bool {
+    brain.setup.moves.as_ref().is_some_and(|moves| !moves.body.is_empty())
 }
 
 impl Afar {
@@ -66,6 +104,8 @@ impl FrameState {
                 attacks: brain.state() == ATTACKING,
                 down: brain.defeated(),
                 reachable: self.reachable(brain),
+                solid: stands(brain),
+                open: Open::of(brain),
             })
         });
         seen.collect()
@@ -84,6 +124,49 @@ impl FrameState {
             Some((self.who(id), self.live.get(id).ok()?.position, pelvis))
         });
         own.chain(self.afar.iter().filter(|afar| afar.reachable && !afar.down).map(|afar| (afar.who, afar.at, afar.pelvis)))
+    }
+
+    /// Those that he can touch, of any unit, where they are and what he can do to them.
+    pub(super) fn in_touch(&self) -> impl Iterator<Item = (Who, [i32; 3], Open)> + '_ {
+        let own = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !self.cast.away(**id));
+        let own = own.filter_map(|(&id, brain)| Some((self.who(id), self.live.get(id).ok()?.position, Open::of(brain))));
+        own.chain(self.afar.iter().filter(|afar| afar.reachable).map(|afar| (afar.who, afar.at, afar.open)))
+    }
+
+    /// Where the living bodies stand that he cannot go through, of any unit.
+    pub(super) fn bodies(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        let own = self.monsters.iter().filter(|(id, brain)| stands(brain) && self.reachable(brain) && !brain.defeated() && !self.cast.away(**id));
+        let own = own.filter_map(|(id, _)| Some(self.live.get(*id).ok()?.position));
+        own.chain(self.afar.iter().filter(|afar| afar.solid && afar.reachable && !afar.down).map(|afar| afar.at))
+    }
+
+    /// He does it to that one. One of another unit first comes into his, in this same tick.
+    pub(super) fn takes_hold(&mut self, who: Who, deed: Deed) -> bool {
+        if who.unit == self.unit_number() {
+            return self.does(who.id, deed);
+        }
+        self.fetches = Some((who, deed));
+        true
+    }
+
+    /// The unit, by its number, and the monster of it that he takes hold of.
+    pub fn fetches(&self) -> Option<(i32, LiveId)> {
+        self.fetches.map(|(who, _)| (who.unit, who.id))
+    }
+
+    /// It is in his unit now, as `id`, or cannot come.
+    pub fn fetched(&mut self, id: Option<LiveId>) {
+        if let Some(((_, deed), id)) = self.fetches.take().zip(id) {
+            self.does(id, deed);
+        }
+    }
+
+    /// Whom he let go of on the other side of a doorway belongs to the unit there.
+    pub(super) fn lets_go(&mut self, id: LiveId, feet: [i32; 3]) {
+        let Some((brain, object)) = self.monsters.get(&id).zip(self.live.get(id).ok()) else { return };
+        let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+        let out = Self::walks_out(&self.world.doorways, id, feet, object.position, pelvis);
+        self.passing.extend(out.map(super::passing::Passing::there));
     }
 
     /// Whom the monsters of this unit have called since the last time.

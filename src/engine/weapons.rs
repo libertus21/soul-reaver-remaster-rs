@@ -333,6 +333,12 @@ impl Stab {
         Self { play: Play::new(gait.clips[0], &gait.motion, false, serial), monster, path, means, fails: false, ticks: 0 }
     }
 
+    /// Both are in another unit now, `shift` away, where the monster is `now`.
+    pub fn travels(&mut self, shift: [i32; 3], now: LiveId) {
+        self.monster = now;
+        self.path = self.path.map(|at| [0, 1, 2].map(|axis| at[axis] + shift[axis]));
+    }
+
     /// A try at a monster that is well.
     pub fn failing(self) -> Self {
         Self { fails: true, ..self }

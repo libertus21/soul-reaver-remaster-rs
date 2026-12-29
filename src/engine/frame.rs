@@ -304,7 +304,8 @@ use crate::engine::force::{self, Bolt, Thing};
 use crate::engine::thrown::Missile as Flies;
 use crate::engine::glyphs;
 use crate::engine::reaver::{self, Reaver};
-use crate::engine::weapons::Means;
+use crate::engine::weapons::{Means, Stab};
+use afar::{Deed, Open};
 use crate::engine::whirl::{self, Circle};
 use crate::engine::touch::{Struck, Touch};
 use crate::engine::hint::Hint;
@@ -873,6 +874,10 @@ pub struct FrameState {
     /// The terrain of the units around this one, by the monster that goes from one
     /// to another.
     grounds: BTreeMap<LiveId, passing::Ground>,
+    /// The monster of another unit that he takes hold of.
+    fetches: Option<(afar::Who, Deed)>,
+    /// The monster that crossed a doorway with him: who it was and who it is.
+    brought: Option<(LiveId, LiveId)>,
     /// The ways through this unit and the ones around it, for the monsters that
     /// look for theirs. They go on every other tick.
     planner: Planner,
@@ -1143,6 +1148,8 @@ impl FrameState {
             solids: BTreeMap::new(),
             floor_beyond: CollisionMesh::default(),
             grounds: BTreeMap::new(),
+            fetches: None,
+            brought: None,
             planner: Planner::default(),
             ways_beyond: Vec::new(),
             afar: Vec::new(),
@@ -1505,6 +1512,12 @@ impl FrameState {
         // So does the block that he holds.
         let hold = self.player_hold.filter(|hold| !hold.struck);
         let pushed = hold.and_then(|hold| Some((hold, self.take_block(hold.block, self.number_of(hold.block, self.event_runtime.as_ref()))?)));
+        // And the monster that he goes for with what he holds.
+        let stab = self.player_stab.take().filter(|stab| !self.skewers.values().any(|body| *body == stab.monster));
+        let victim = stab.and_then(|stab| {
+            let number = self.number_of(stab.monster, self.event_runtime.as_ref());
+            Some((self.take_monster(stab.monster, number)?, stab))
+        });
         // What he was doing to somebody here ends here.
         (self.player_stab, self.player_toss, self.player_grip, self.player_devour) = (None, None, None, None);
         self.player_force = None;
@@ -1554,6 +1567,13 @@ impl FrameState {
         std::mem::swap(&mut self.strays, &mut next.strays);
         (self.player_rides, self.sides) = (None, None);
         self.player_hold = pushed.map(|(hold, block)| Hold { block: self.put_block(block, shift), ..hold });
+        self.brought = None;
+        if let Some((monster, mut stab)) = victim {
+            let now = self.put(monster, shift);
+            self.brought = Some((stab.monster, now));
+            stab.travels(shift, now);
+            self.player_stab = Some(stab);
+        }
         // A torch he leaves goes on shining there.
         let carried = self.shining.take_if(|torch| Some(*torch) == was_held).is_some();
         std::mem::swap(&mut self.shining, &mut next.shining);
@@ -3595,6 +3615,7 @@ impl FrameState {
         if let Some(mut grip) = self.player_grip.take() {
             let held = self.monsters.get(&grip.monster).is_some_and(|brain| brain.held());
             if !held {
+                self.lets_go(grip.monster, feet);
                 return false;
             }
             let [right, forward] = self.current_input.stick();
@@ -3607,6 +3628,7 @@ impl FrameState {
             grip.tick(grips);
             if grip.stage == Stage::Hold && pressed {
                 self.throw_monster(grip.monster, facing, [THROW_POWER, crate::engine::grip::THROW_LIFT]);
+                self.lets_go(grip.monster, feet);
                 return true;
             }
             // It hangs from his hand by its bone 3.
@@ -3637,27 +3659,58 @@ impl FrameState {
         if !free || !pressed || self.player_held.is_some() || self.blade().is_some() {
             return false;
         }
-        let Some(id) = self.monster_to_grab(feet) else { return false };
-        if let Some(brain) = self.monsters.get_mut(&id) {
-            brain.grab(facing + 0x400 + 0x800);
+        let Some(who) = self.monster_to_grab(feet) else { return false };
+        self.takes_hold(who, Deed::Grab)
+    }
+
+    /// He takes hold of a monster of his unit.
+    fn does(&mut self, id: LiveId, deed: Deed) -> bool {
+        let moves = Arc::clone(&self.player_moves);
+        let (Some(feet), Ok(at)) = (self.player_position(), self.live.get(id).map(|object| object.position)) else { return false };
+        let toward = (perception::facing_toward(feet, at) - 0x400) & 0xfff;
+        let Some(brain) = self.monsters.get_mut(&id) else { return false };
+        match deed {
+            Deed::Grab => {
+                let Some(grips) = moves.grips.as_ref() else { return false };
+                brain.grab(self.player_facing.unwrap_or(1024) + 0x400 + 0x800);
+                self.player_grip = Some(Grip::start(grips, id, self.climb_plays + 1));
+            }
+            Deed::Finish(means) => {
+                let Some(gait) = moves.finishes(means) else { return false };
+                if means == Means::Reaver {
+                    brain.quail();
+                }
+                let end = self.beside(feet, at, toward, means);
+                self.player_facing = Some(toward);
+                self.player_stab = Some(Stab::start(gait, id, [feet, end], means, self.climb_plays + 1));
+            }
+            Deed::TooSoon(means) => {
+                let Some(gait) = moves.misses(means) else { return false };
+                brain.dodge(perception::facing_toward(at, feet));
+                // Only with the Soul Reaver he goes to it.
+                let mut end = feet;
+                if means == Means::Reaver {
+                    end = self.beside(feet, at, toward, means);
+                    self.player_facing = Some(toward);
+                }
+                self.player_stab = Some(Stab::start(gait, id, [feet, end], means, self.climb_plays + 1).failing());
+            }
         }
         self.player_crouching = false;
         self.climb_plays += 1;
-        self.player_grip = Some(Grip::start(grips, id, self.climb_plays));
         true
     }
 
     /// The stunned monster in front of him that he can take.
-    fn monster_to_grab(&self, feet: [i32; 3]) -> Option<LiveId> {
+    fn monster_to_grab(&self, feet: [i32; 3]) -> Option<afar::Who> {
         use crate::engine::grip::{ARC, HEIGHT, REACH};
         let facing = self.player_facing.unwrap_or(1024);
-        self.monsters.iter().filter(|(_, brain)| brain.grabbable()).find_map(|(id, _)| {
-            let at = self.live.get(*id).ok()?.position;
+        self.in_touch().filter(|(.., open)| open.grab).find_map(|(who, at, _)| {
             let gap = [0, 1].map(|axis| i64::from(at[axis] - feet[axis]));
             let distance = crate::engine::player_health::approx_distance(gap[0], gap[1]);
             let toward = crate::engine::perception::facing_toward(feet, at) - 0x400;
             let off = crate::engine::player_physics::angle_diff(facing, toward).abs();
-            (distance < REACH && i64::from(at[UP] - feet[UP]).abs() < HEIGHT && off < ARC).then_some(*id)
+            (distance < REACH && i64::from(at[UP] - feet[UP]).abs() < HEIGHT && off < ARC).then_some(who)
         })
     }
 
@@ -3683,28 +3736,22 @@ impl FrameState {
 
     /// The vampire that the weapon in his hand could finish, how far it is,
     /// where, and which way.
-    fn monster_to_stab(&self, feet: [i32; 3], means: Means) -> Option<(i64, LiveId, [i32; 3], i64)> {
-        self.monster_ahead(feet, |brain| if means == Means::Reaver { brain.open_to_the_reaver() } else { brain.open_to_a_stab() })
+    fn monster_to_stab(&self, feet: [i32; 3], means: Means) -> Option<afar::Who> {
+        self.monster_ahead(feet, |open| open.to(means)).map(|(who, _)| who)
     }
 
     /// The nearest one in his reach that `fits`: how far, where, and the way to it.
-    fn monster_ahead(&self, feet: [i32; 3], fits: impl Fn(&crate::engine::monster::MonsterBrain) -> bool) -> Option<(i64, LiveId, [i32; 3], i64)> {
+    fn monster_ahead(&self, feet: [i32; 3], fits: impl Fn(Open) -> bool) -> Option<(afar::Who, Open)> {
         use crate::engine::weapons::{STAB_ABOVE, STAB_BELOW, STAB_REACH};
         let facing = self.player_facing.unwrap_or(1024);
-        self
-            .monsters
-            .iter()
-            .filter(|(_, brain)| fits(brain))
-            .filter(|(id, brain)| self.reachable(brain) && !self.cast.away(**id))
-            .filter_map(|(&id, _)| {
-                let at = self.live.get(id).ok()?.position;
-                let distance = crate::engine::player_health::approx_distance(i64::from(at[0] - feet[0]), i64::from(at[1] - feet[1]));
-                let toward = perception::facing_toward(feet, at) - 0x400;
-                let off = crate::engine::player_physics::angle_diff(facing, toward).abs();
-                let level = (STAB_BELOW..STAB_ABOVE).contains(&(at[UP] - feet[UP]));
-                (distance < STAB_REACH && level && off < crate::engine::grip::ARC).then_some((distance, id, at, toward))
-            })
-            .min()
+        let near = self.in_touch().filter(|(.., open)| fits(*open)).filter_map(|(who, at, open)| {
+            let distance = crate::engine::player_health::approx_distance(i64::from(at[0] - feet[0]), i64::from(at[1] - feet[1]));
+            let toward = perception::facing_toward(feet, at) - 0x400;
+            let off = crate::engine::player_physics::angle_diff(facing, toward).abs();
+            let level = (STAB_BELOW..STAB_ABOVE).contains(&(at[UP] - feet[UP]));
+            (distance < STAB_REACH && level && off < crate::engine::grip::ARC).then_some((distance, who, open))
+        });
+        near.min_by_key(|(distance, who, _)| (*distance, *who)).map(|(_, who, open)| (who, open))
     }
 
     /// The nearest door or switch that he can work from `at`.
@@ -3872,7 +3919,7 @@ impl FrameState {
     /// front of him that is stunned or has not noticed him. With the Soul Reaver
     /// the throw button tears one. Returns whether he is doing it.
     fn tick_stab(&mut self) -> bool {
-        use crate::engine::weapons::{Stab, STAB_APART};
+        use crate::engine::weapons::STAB_APART;
         let moves = Arc::clone(&self.player_moves);
         let (Some(feet), Some(player)) = (self.player_position(), self.player) else { return false };
         // The one under way, or the one that what he holds would do.
@@ -3937,24 +3984,16 @@ impl FrameState {
         if self.current_input.is_pressed(InputButton::Throw) && self.try_too_soon(feet, means, spent) {
             return true;
         }
-        let Some((_, id, at, toward)) = self.monster_to_stab(feet, means).filter(|_| !spent) else { return false };
-        let Some(gait) = moves.finishes(means) else { return false };
-        let facing = toward & 0xfff;
-        if means == Means::Reaver && let Some(brain) = self.monsters.get_mut(&id) {
-            brain.quail();
-        }
-        let end = self.beside(feet, at, facing, means);
-        self.player_facing = Some(facing);
-        self.player_crouching = false;
-        self.climb_plays += 1;
-        self.player_stab = Some(Stab::start(gait, id, [feet, end], means, self.climb_plays));
-        true
+        let Some(who) = self.monster_to_stab(feet, means).filter(|_| !spent) else { return false };
+        moves.finishes(means).is_some() && self.takes_hold(who, Deed::Finish(means))
     }
 
     /// Where he ends up to finish a monster that is `at`, looking at it.
     fn beside(&self, feet: [i32; 3], at: [i32; 3], facing: i64, means: Means) -> [i32; 3] {
         let end = step_ahead(at, facing + 0x800, means.apart());
-        monster_step(&self.world.collision, None, feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
+        let mut beyond = self.floor_beyond.clone();
+        beyond.take_walls(&self.walls_beyond, [0; 3], feet, beyond::WALL_REACH, false);
+        monster_step(&self.world.collision, Some(&beyond), feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
     }
 
     /// The throw button at a monster that is well, or with a torch that is out: he
@@ -3962,27 +4001,12 @@ impl FrameState {
     /// he does it. Without the Soul Reaver a human is not worth a try.
     fn try_too_soon(&mut self, feet: [i32; 3], means: Means, spent: bool) -> bool {
         let reaves = means == Means::Reaver;
-        let nearest = self.monster_ahead(feet, |brain| brain.invites_a_try() && (reaves || !brain.is_human()));
-        let Some((_, id, at, toward)) = nearest else { return false };
-        let ready = |brain: &crate::engine::monster::MonsterBrain| if reaves { brain.open_to_the_reaver() } else { brain.open_to_a_stab() };
-        if !spent && self.monsters.get(&id).is_some_and(ready) {
+        let nearest = self.monster_ahead(feet, |open| open.tries && (reaves || !open.human));
+        let Some((who, open)) = nearest else { return false };
+        if !spent && open.to(means) {
             return false;
         }
-        let moves = Arc::clone(&self.player_moves);
-        let Some(gait) = moves.misses(means) else { return false };
-        if let Some(brain) = self.monsters.get_mut(&id) {
-            brain.dodge(perception::facing_toward(at, feet));
-        }
-        // Only with the Soul Reaver he goes to it.
-        let mut end = feet;
-        if reaves {
-            end = self.beside(feet, at, toward & 0xfff, means);
-            self.player_facing = Some(toward & 0xfff);
-        }
-        self.player_crouching = false;
-        self.climb_plays += 1;
-        self.player_stab = Some(crate::engine::weapons::Stab::start(gait, id, [feet, end], means, self.climb_plays).failing());
-        true
+        self.player_moves.misses(means).is_some() && self.takes_hold(who, Deed::TooSoon(means))
     }
 
     fn stab_clip(&self) -> Option<PlayerClip> {
@@ -4627,12 +4651,10 @@ impl FrameState {
 
     /// Whether a step of the player runs into the body of a standing monster.
     fn body_in_the_way(&self, from: [i32; 3], to: [i32; 3]) -> bool {
-        self.monsters.iter().any(|(id, brain)| {
-            let Ok(object) = self.live.get(*id) else { return false };
-            let gap = |point: [i32; 3]| perception::relative(object.position, 0, point).0;
-            let level = (object.position[UP] - from[UP]).abs() < MONSTER_BODY_HEIGHT;
-            let solid = brain.setup.moves.as_ref().is_some_and(|moves| !moves.body.is_empty());
-            level && solid && !self.cast.away(*id) && self.reachable(brain) && !brain.defeated() && gap(to) < MONSTER_BODY_GAP && gap(to) < gap(from)
+        self.bodies().any(|at| {
+            let gap = |point: [i32; 3]| perception::relative(at, 0, point).0;
+            let level = (at[UP] - from[UP]).abs() < MONSTER_BODY_HEIGHT;
+            level && gap(to) < MONSTER_BODY_GAP && gap(to) < gap(from)
         })
     }
 
@@ -4866,13 +4888,12 @@ impl FrameState {
     /// Whether a monster that is not defeated stands within `reach` of Raziel.
     pub fn monster_within(&self, reach: i64) -> bool {
         let Some(player) = self.player_position() else { return false };
-        self.monsters.iter().any(|(id, brain)| {
-            !brain.defeated()
-                && self.live.get(*id).is_ok_and(|live| {
-                    let square: i64 = (0..3).map(|axis| (i64::from(live.position[axis]) - i64::from(player[axis])).pow(2)).sum();
-                    square < reach * reach
-                })
-        })
+        let near = |at: [i32; 3]| {
+            let square: i64 = (0..3).map(|axis| (i64::from(at[axis]) - i64::from(player[axis])).pow(2)).sum();
+            square < reach * reach
+        };
+        self.monsters.iter().any(|(id, brain)| !brain.defeated() && self.live.get(*id).is_ok_and(|live| near(live.position)))
+            || self.afar.iter().any(|afar| !afar.down && near(afar.at))
     }
 
     /// Where a fresh monster is. The creation ground probe takes a floor within
@@ -10248,9 +10269,9 @@ pub(crate) mod tests {
         assert!(frame.held_weapon().is_some_and(crate::engine::weapons::Weapon::liftable), "he can put it down and take it again");
     }
 
-    #[test]
-    fn he_runs_a_stunned_vampire_through_and_wakes_it_by_taking_the_staff_back() {
-        use crate::engine::monster_hurt::{DEAD, STUNNED};
+    /// He stands before a floor with a staff, and a stunned vampire is `at` a place.
+    pub(crate) fn before_a_stunned(at: [i32; 3]) -> (FrameState, LiveId, LiveId) {
+        use crate::engine::monster_hurt::STUNNED;
         use crate::engine::weapons::Weapon;
         let mut world = world_with_floor(0, 0);
         world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
@@ -10258,6 +10279,8 @@ pub(crate) mod tests {
         let mut moves = crate::engine::player_attack::tests::moves();
         let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 206, tail: 206, root: vec![[0; 3]; 31] };
         moves.stab = Some(crate::player_moves::Gait { clips: [59, 59, 0], blend: 3, looping: false, motion: motion.clone() });
+        let gait = |clip| crate::player_moves::Gait { clips: [clip; 3], blend: 0, looping: false, motion: crate::monster_moves::tests::clip() };
+        moves.grips = Some(crate::player_moves::Grips { grab: gait(57), hold: gait(55), release_blend: 0, hands: [Vec::new(), Vec::new()] });
         frame.set_player_moves(moves);
         tick(&mut frame, 0);
         let mut object = frame.live.get(frame.player.expect("player")).expect("live").clone();
@@ -10265,7 +10288,7 @@ pub(crate) mod tests {
         let staff = frame.live.spawn(object.clone());
         frame.weapons.insert(staff, Weapon { kind: 1, damage: 0x2000, alt_damage: 0, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], edges: Vec::new() });
         frame.player_held = Some(staff);
-        (object.name, object.position, object.class) = ("skinner".to_string(), [0, 800, 0], crate::engine::class::RenderClass::Monster);
+        (object.name, object.position, object.class) = ("skinner".to_string(), at, crate::engine::class::RenderClass::Monster);
         let vampire = frame.live.spawn(object);
         let mut brain = crate::engine::monster_hurt::tests::wounded(0x42);
         // Its clip while the staff goes in.
@@ -10275,6 +10298,13 @@ pub(crate) mod tests {
         brain.switch(STUNNED);
         brain.run_pending_entry();
         frame.monsters.insert(vampire, brain);
+        (frame, staff, vampire)
+    }
+
+    #[test]
+    fn he_runs_a_stunned_vampire_through_and_wakes_it_by_taking_the_staff_back() {
+        use crate::engine::monster_hurt::DEAD;
+        let (mut frame, staff, vampire) = before_a_stunned([0, 800, 0]);
         frame.queue_input(InputEvent::press(InputButton::Action));
         frame.queue_input(InputEvent::release(InputButton::Action));
         tick(&mut frame, 1);
@@ -10473,6 +10503,32 @@ pub(crate) mod tests {
             let out = Self::walks_out(&self.world.doorways, id, from, to, 100);
             self.passing.extend(out);
             !self.passing.is_empty()
+        }
+
+        pub(crate) fn add_doorway(&mut self, door: crate::engine::doorway::Doorway) {
+            self.world.doorways.push(door);
+        }
+
+        pub(crate) fn name_it(&mut self, name: &str, number: i16) {
+            (self.world.level.name, self.world.level.unit_id) = (name.into(), Some(number));
+        }
+
+        /// What its monsters do.
+        pub(crate) fn monster_states(&self) -> Vec<i32> {
+            self.monsters.values().map(crate::engine::monster::MonsterBrain::state).collect()
+        }
+
+        pub(crate) fn finishes_one(&self) -> bool {
+            self.player_stab.is_some()
+        }
+
+        /// He presses the action button, without his staff if his hands are `empty`.
+        pub(crate) fn acts(&mut self, empty: bool) {
+            if let Some(staff) = self.player_held.take_if(|_| empty) {
+                self.weapons.remove(&staff);
+            }
+            self.queue_input(InputEvent::press(InputButton::Action));
+            self.queue_input(InputEvent::release(InputButton::Action));
         }
 
         pub(crate) fn clear_monsters(&mut self) {
