@@ -331,6 +331,7 @@ use crate::engine::interaction::{
 };
 use crate::engine::follow_camera::{FollowCamera, Followed};
 use crate::engine::grip::{Flight, Grip};
+use crate::engine::monster_ground::Soil;
 use crate::engine::monster_hurt::Exposure;
 use crate::engine::soul::{Devour, Fate, Soul};
 use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
@@ -882,7 +883,7 @@ pub struct FrameState {
     /// The ways through this unit and the ones around it, for the monsters that
     /// look for theirs. They go on every other tick.
     planner: Planner,
-    ways_beyond: Vec<Near>,
+    ways_beyond: Arc<Vec<Near>>,
     /// The monsters of the other loaded units, and whom those of this one called.
     afar: Vec<afar::Afar>,
     calls: Vec<afar::Call>,
@@ -1154,7 +1155,7 @@ impl FrameState {
             fetches: None,
             brought: None,
             planner: Planner::default(),
-            ways_beyond: Vec::new(),
+            ways_beyond: Arc::default(),
             afar: Vec::new(),
             calls: Vec::new(),
             hits_abroad: Vec::new(),
@@ -1539,7 +1540,7 @@ impl FrameState {
         std::mem::swap(&mut self.shaded, &mut next.shaded);
         std::mem::swap(&mut self.planner, &mut next.planner);
         std::mem::swap(&mut self.planner_beat, &mut next.planner_beat);
-        (self.ways_beyond, next.ways_beyond) = (Vec::new(), Vec::new());
+        (self.ways_beyond, next.ways_beyond) = (Arc::default(), Arc::default());
         // He goes on facing whom he faced, on either side.
         (self.afar, next.afar) = (next.monsters_from_afar(shift), Vec::new());
         std::mem::swap(&mut self.sense_turns, &mut next.sense_turns);
@@ -1775,7 +1776,7 @@ impl FrameState {
         self.cast = Cast::default();
         self.monsters.clear();
         self.shaded.clear();
-        (self.planner, self.ways_beyond, self.afar) = (Planner::default(), Vec::new(), Vec::new());
+        (self.planner, self.ways_beyond, self.afar) = (Planner::default(), Arc::default(), Vec::new());
         self.souls.clear();
         self.flights.clear();
         self.impaled.clear();
@@ -3246,6 +3247,7 @@ impl FrameState {
             let was = if brain.is_rooted() { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
+            brain.knows_ground(Soil { sun, water: self.world.level.water, near: self.ways_beyond.clone(), spectral });
             brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
             brain.sees_realm(&self.realm, self.guest.is_none());
             brain.hears_where(if let Some(foe) = foe { i16::try_from(foe.unit()).ok() } else if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
@@ -3306,6 +3308,11 @@ impl FrameState {
                     && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, pelvis)
                 {
                     self.passing.push(passing);
+                } else if !brain.duty() && let Some(edge) = Self::over_edge(&self.world, beyond, brain, object.position, act.step, body) {
+                    let angle = brain.facing() - 0x400;
+                    let speed = brain.steps_off();
+                    object.position = edge;
+                    self.flights.insert(*id, Flight::hop(angle, speed));
                 } else if led || !ground_exposures(self.world.monster_walls(), sun, to, ON_FEET).any(|what| brain.fears(what) != 0) {
                     object.position = to;
                 }
@@ -3532,6 +3539,20 @@ impl FrameState {
         self.impaled.insert(id, slot);
         self.wound(wound);
         true
+    }
+
+    /// Where its step takes it if the floor ends there and it goes down.
+    fn over_edge(world: &World, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, from: [i32; 3], step: [i32; 2], body: Body) -> Option<[i32; 3]> {
+        if step == [0; 2] || !brain.goes_anywhere() {
+            return None;
+        }
+        let walls = world.monster_walls();
+        let to = [from[0] + step[0], from[1] + step[1], from[UP]];
+        let ends = footed(walls, beyond, from, to).is_none() && walls.sweep(from, [step[0], step[1], 0], body) == to;
+        // Its unit ends with a doorway, which is not an edge.
+        let up = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+        let leaves = |door: &Doorway| door.crossed([from[0], from[1], from[UP] + up], [to[0], to[1], to[UP] + up]);
+        (ends && brain.goes_down_to(walls, to) && !world.doorways.iter().any(leaves)).then_some(to)
     }
 
     /// Thrown monsters fly: a wall stops them and they drop, the floor
@@ -10451,6 +10472,26 @@ pub(crate) mod tests {
         moves.variants[0].spikes = crate::engine::grip::tests::spikes();
         frame.monsters.insert(vampire, brain);
         (frame, vampire)
+    }
+
+    #[test]
+    fn a_blow_takes_it_over_an_edge_and_it_lands_below() {
+        use crate::engine::monster_hurt::{Blow, FALLING};
+        for (low, deepest, falls) in [(-600, 1200, true), (-600, 500, false)] {
+            let (mut frame, vampire) = vampire_on(TerrainGroup::OPEN, [0, -100, 0]);
+            let mut points = vec![[-5000, -200, 0], [5000, -200, 0], [5000, 5000, 0], [-5000, 5000, 0]];
+            points.extend([[-5000, -5000, low], [5000, -5000, low], [5000, -200, low], [-5000, -200, low]]);
+            frame.world.monster_walls = Some(CollisionMesh::from_room_triangles(&points, &[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]));
+            let brain = frame.monsters.get_mut(&vampire).expect("brain");
+            std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).variants[0].deepest = deepest;
+            assert!(brain.take_blow([0, -100, 0], Blow { from: [0, 300, 0], damage: 0, push_distance: 300, push_frames: 10, fire: false }));
+            let states: Vec<_> = (1..120).map(|index| {
+                tick(&mut frame, index);
+                frame.monsters[&vampire].state()
+            }).collect();
+            let at = frame.live.get(vampire).expect("live").position;
+            assert_eq!((states.contains(&FALLING), at[2]), (falls, if falls { low } else { 0 }), "{at:?} {states:?}");
+        }
     }
 
     /// A fire in the level at `at`.

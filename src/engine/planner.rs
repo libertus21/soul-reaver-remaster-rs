@@ -195,7 +195,7 @@ fn cross(a: Place, b: Place, c: Place) -> [i64; 3] {
 }
 
 /// One of the units around, `shift` away.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Near {
     /// Tells its marks from those of other units.
     pub unit: i32,
@@ -203,6 +203,9 @@ pub struct Near {
     pub ways: Arc<Ways>,
     /// Its water's surface, in its own coordinates.
     pub water: Option<i32>,
+    /// Its floors, and whether it lies in the sun.
+    pub floors: Arc<CollisionMesh>,
+    pub sunny: bool,
 }
 
 /// What lies around, for one step.
@@ -773,7 +776,7 @@ mod tests {
         let wall = [[-4000, 0, -400], [2000, 0, -400], [2000, 0, high], [-4000, 0, high]];
         let points: Vec<Place> = across(0).into_iter().chain(wall).collect();
         let faces = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7], [6, 5, 4], [7, 6, 4]];
-        vec![Near { unit: 1, shift: [0; 3], ways: Arc::new(Ways::new(&points, &faces)), water: None }]
+        vec![Near { unit: 1, shift: [0; 3], ways: Arc::new(Ways::new(&points, &faces)), ..Near::default() }]
     }
 
     fn around(units: &[Near]) -> Around<'static> {
@@ -815,7 +818,7 @@ mod tests {
         // A floor 600 under the other one, open to its side.
         let points = [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0], [0, 1000, 0], [1000, 0, -600], [2000, 0, -600], [2000, 1000, -600], [1000, 1000, -600]];
         let ways = Arc::new(Ways::new(&points, &[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]));
-        let units = [Near { unit: 1, shift: [0; 3], ways, water: None }];
+        let units = [Near { unit: 1, shift: [0; 3], ways, ..Near::default() }];
         assert!(!around(&units).ahead([700, 500, 0], [1400, 500, -600], false));
     }
 

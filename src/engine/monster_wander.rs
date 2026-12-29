@@ -4,7 +4,7 @@
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_ambush::{HIDING, WAITS};
-use crate::engine::monster_fight::{ahead, distance, stands, WALK};
+use crate::engine::monster_fight::{ahead, distance, STEP_UP, WALK};
 use crate::engine::monster_ghost::{FLEEING, TIMID};
 use crate::engine::perception::{facing_toward, Prey, Sensed};
 use crate::engine::planner::Lead;
@@ -18,11 +18,6 @@ const PATROLS: u8 = 3;
 const LOOKS_FOR: u64 = 60;
 /// It is there within this distance.
 const THERE: i64 = 100;
-/// On its way it looks this many steps ahead, at least so far, for a floor no
-/// deeper than this.
-const LOOKS_AHEAD: i64 = 8;
-const LOOKS_AT_LEAST: i64 = 100;
-const DEEPEST: i32 = 0x140;
 /// How far from one of its kind it goes.
 const NEAR_KIN: i64 = 800;
 
@@ -119,7 +114,7 @@ impl MonsterBrain {
     }
 
     fn walks_to(&mut self, position: [i32; 3], goal: [i32; 3], walls: &CollisionMesh) {
-        if !self.floor_ahead(position, walls) {
+        if !self.way_goes_on(position, if self.wander.walks { self.speed_of(WALK) } else { 0 }, walls) {
             // Where the floor ends it gives up, but first looks where it was to go.
             let turned = self.facing() == facing_toward(position, goal);
             if self.wander.walks || turned {
@@ -156,13 +151,6 @@ impl MonsterBrain {
         }
     }
 
-    fn floor_ahead(&self, position: [i32; 3], walls: &CollisionMesh) -> bool {
-        let far = if self.wander.walks { self.speed_of(WALK) * LOOKS_AHEAD } else { 0 }.max(LOOKS_AT_LEAST) as i32;
-        let there = ahead(position, self.facing(), far);
-        let floor = walls.ground_height(there[0], there[1], position[2] + far / 2);
-        !walls.has_ground() || floor.is_some_and(|floor| floor >= position[2] - DEEPEST)
-    }
-
     fn next_mark(&mut self) -> Option<[i32; 3]> {
         let mark = *self.wander.route.get(self.wander.next)?;
         self.wander.next = (self.wander.next + 1) % self.wander.route.len();
@@ -178,10 +166,10 @@ impl MonsterBrain {
         let around = if safe(around) { around } else { position };
         let (far, angle) = (self.fight.random() % farthest.max(1), self.fight.random() & 0xfff);
         let mut goal = ahead(around, angle, far as i32);
-        if !stands(walls, goal) {
-            return None;
+        let raised = [goal[0], goal[1], goal[2] + STEP_UP];
+        if walls.has_ground() {
+            goal[2] = self.may_stand(walls, raised, self.drops_to())?;
         }
-        goal[2] = walls.ground_height(goal[0], goal[1], goal[2] + crate::engine::monster_fight::STEP_UP).unwrap_or(goal[2]);
         Some(goal).filter(|&goal| safe(goal))
     }
 }

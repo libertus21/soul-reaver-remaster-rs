@@ -973,6 +973,11 @@ impl CollisionMesh {
         self.walls.extend(near.map(|wall| wall.shifted(shift)));
     }
 
+    /// Its floors and ceilings, without the walls.
+    pub fn only_floors(&self) -> CollisionMesh {
+        CollisionMesh { surfaces: self.surfaces.clone(), ..CollisionMesh::default() }
+    }
+
     pub fn has_walls(&self) -> bool {
         !self.walls.is_empty()
     }

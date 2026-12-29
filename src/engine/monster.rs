@@ -19,6 +19,7 @@ use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_swim::Swim;
 use crate::engine::monster_wander::{Wander, WANDERING};
 use crate::engine::drinking::{self, DRINKING};
+use crate::engine::monster_ground::Soil;
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
 use crate::engine::planner::Path;
 use crate::engine::frame::afar::Who;
@@ -347,6 +348,9 @@ pub struct MonsterBrain {
     pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
     pub(super) wander: Wander,
+    pub(super) soil: Soil,
+    /// Its enemy is where it may not go.
+    pub(super) barred: bool,
     /// How transparent it is by itself.
     pub(super) fading: Fading,
     pub(super) peek: Peek,
@@ -380,6 +384,8 @@ impl MonsterBrain {
             allowed_at: None,
             astray: false,
             stays: false,
+            soil: Soil::default(),
+            barred: false,
             comes_out: false,
             watched: None,
             burrow: Burrow::default(),
@@ -509,6 +515,7 @@ impl MonsterBrain {
         self.burrow.switches(state);
         self.lurk.switches(state);
         self.cling.switches();
+        self.barred = false;
         self.entry_pending = true;
     }
 
@@ -751,7 +758,7 @@ impl MonsterBrain {
             DRINKING => self.drink(position, prey, enemy, &mut act),
             1 => {
                 if !self.tunnels(position, prey, enemy, &mut act.place) {
-                    self.chase(position, prey, enemy);
+                    self.chase(position, prey, enemy, walls);
                 }
             }
             FLEEING => self.flee(position, prey, enemy, allowed, walls),

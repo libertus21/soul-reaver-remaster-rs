@@ -196,6 +196,8 @@ pub struct VariantMoves {
     pub run_turn: i16,
     /// `+0x22`: running away.
     pub flee_turn: i16,
+    /// `+0x16`: how far down it goes over an edge.
+    pub deepest: i16,
     pub enums: Vec<i8>,
     pub combat: Option<MonsterCombat>,
     pub vulns: Vulns,
@@ -475,6 +477,7 @@ impl MonsterMoves {
                     walk_turn: i16_at(data, at + 0x1E)?,
                     run_turn: i16_at(data, at + 0x20)?,
                     flee_turn: i16_at(data, at + 0x22)?,
+                    deepest: i16_at(data, at + 0x16)?,
                     enums: data.get(map..end)?.iter().map(|&byte| byte as i8).collect(),
                     combat,
                     vulns: match data.get(at + VULNS..at + VULNS + 5)? {
