@@ -1,6 +1,7 @@
 //! He faces an enemy: his stance, the steps around it, the dodges and the lunge
 //! (`docs/notes/facing-an-enemy.md`).
 
+use super::afar::Who;
 use super::*;
 use crate::player_moves::{LUNGE, STANCE};
 
@@ -26,9 +27,9 @@ const IN_FRONT: i64 = 0x2AB;
 /// The enemy that he faces.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Foe {
-    target: Option<LiveId>,
+    pub(super) target: Option<Who>,
     /// The one he faced before: another press of the button takes another one.
-    last: Option<LiveId>,
+    last: Option<Who>,
     /// Ticks since the button was let go.
     free: u8,
     /// Ticks left in which a blow on the run takes him to the enemy.
@@ -79,22 +80,19 @@ impl FrameState {
         let near = self.near_foes();
         let pressed = held && before.free > 0;
         let stays = self.foe.target.filter(|target| !pressed && near.iter().any(|(_, id)| id == target));
-        let other = |(_, id): &&(i64, LiveId)| Some(*id) != self.foe.last || !pressed;
+        let other = |(_, id): &&(i64, Who)| Some(*id) != self.foe.last || !pressed;
         self.foe.target = stays.or_else(|| near.iter().find(other).map(|(_, id)| *id));
     }
 
     /// The enemies that are near enough, the nearest one first.
-    fn near_foes(&self) -> Vec<(i64, LiveId)> {
+    fn near_foes(&self) -> Vec<(i64, Who)> {
         let Some(at) = self.player_position() else { return Vec::new() };
         let mut near: Vec<_> = self
-            .monsters
-            .iter()
-            .filter(|(id, brain)| self.reachable(brain) && !brain.defeated() && !self.cast.away(**id))
-            .filter_map(|(id, _)| {
-                let there = self.live.get(*id).ok()?.position;
+            .foes()
+            .filter_map(|(who, there, _)| {
                 let [x, y, z] = [0, 1, 2].map(|axis| i64::from(there[axis]) - i64::from(at[axis]));
                 let along = crate::engine::player_health::approx_distance(x, y);
-                (along < NEAR && z.abs() < i64::from(LEVEL)).then_some((x * x + y * y + z * z, *id))
+                (along < NEAR && z.abs() < i64::from(LEVEL)).then_some((x * x + y * y + z * z, who))
             })
             .collect();
         near.sort_unstable();
@@ -106,8 +104,9 @@ impl FrameState {
         self.toward(self.foe.target?)
     }
 
-    fn toward(&self, id: LiveId) -> Option<i64> {
-        let there = self.live.get(id).ok()?.position;
+    fn toward(&self, who: Who) -> Option<i64> {
+        let there = self.afar.iter().find(|afar| afar.who == who).map(|afar| afar.at);
+        let there = there.or_else(|| Some(self.live.get(who.id).ok()?.position).filter(|_| who == self.who(who.id)))?;
         Some((perception::facing_toward(self.player_position()?, there) - 0x400) & 0xfff)
     }
 
@@ -255,7 +254,7 @@ impl FrameState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::{tick, world_with_floor};
     use super::*;
     use crate::engine::player_attack::tests::moves;
@@ -263,7 +262,7 @@ mod tests {
     use crate::player_moves::{Gait, Stances};
 
     /// He holds the button, with a monster 1000 ahead of him along `+Y`.
-    fn facing() -> (FrameState, LiveId) {
+    pub fn facing() -> (FrameState, LiveId) {
         let mut frame = FrameState::new(world_with_floor(0, 0));
         let gait = |clip: usize, looping: bool, [x, y]: [i32; 2]| Gait {
             clips: [clip; 3],
@@ -371,12 +370,12 @@ mod tests {
         let second = frame.live.spawn(object);
         frame.monsters.insert(second, crate::engine::monster_hurt::tests::wounded(0x42));
         tick(&mut frame, 2);
-        assert_eq!(frame.foe.target, Some(first), "it keeps the one it has");
+        assert_eq!(frame.foe.target, Some(frame.who(first)), "it keeps the one it has");
         frame.queue_input(InputEvent::release(InputButton::Sneak));
         tick(&mut frame, 3);
         frame.queue_input(InputEvent::press(InputButton::Sneak));
         tick(&mut frame, 4);
-        assert_eq!(frame.foe.target, Some(second));
+        assert_eq!(frame.foe.target, Some(frame.who(second)));
         frame.queue_input(InputEvent::press(InputButton::Action));
         tick(&mut frame, 5);
         assert!(frame.player_swing.is_some() && frame.player_stance.is_none());

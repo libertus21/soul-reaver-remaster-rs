@@ -205,7 +205,7 @@ one for each class (index class − 1; index 6 is a held monster's):
 | `+0x18` i16 | speed per frame | 344 | 344 |
 | `+0x1A` i16 | its fall per frame | 0 | 0 |
 
-**The target.** The nearest monster farther than 640, at most `0x2AA` to each
+**The target.** The nearest monster of any loaded unit farther than 640, at most `0x2AA` to each
 side and up or down. The weapon flies straight at its bone 1. Without a target
 it flies level, the way he faces. While he [looks around by hand](look.md) it
 flies where he looks instead. After 150 frames it is gone.

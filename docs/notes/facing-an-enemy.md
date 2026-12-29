@@ -9,6 +9,7 @@ The button is the one for sneaking. With an enemy near he faces it instead.
 
 - It counts when it is nearer than `0x780` along the floor and less than `0x200`
   over or under him. One that lies dead does not.
+- Its unit does not matter: everybody is in one list.
 - The nearest one is taken. While the button is held it stays the same one, until
   it does not count any more.
 - When the button is let go he keeps facing it for 6 frames. A press in that time
@@ -77,4 +78,5 @@ stance. A blow that follows in the same combo does not.
   front. `player_facing` stays where he goes. `chest_turn` is what the window adds
   to his chest.
 - `FrameState::homing` turns him in a blow on the run.
-- **Not done:** he only faces enemies of his own unit.
+- `frame::afar` tells every loaded unit of the monsters of the others. He goes on facing the same one
+  when he crosses a doorway.

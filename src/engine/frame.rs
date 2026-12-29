@@ -149,6 +149,7 @@ mod near;
 pub mod look;
 pub mod passing;
 mod powers;
+pub mod afar;
 pub mod beyond;
 pub mod strays;
 mod remember;
@@ -876,6 +877,11 @@ pub struct FrameState {
     /// look for theirs. They go on every other tick.
     planner: Planner,
     ways_beyond: Vec<Near>,
+    /// The monsters of the other loaded units, and whom those of this one called.
+    afar: Vec<afar::Afar>,
+    calls: Vec<u32>,
+    /// How the bodies of this unit push who is in another one.
+    guest_push: [i32; 2],
     planner_beat: bool,
     switches_beyond: Vec<beyond::FoundSwitch>,
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
@@ -1139,6 +1145,9 @@ impl FrameState {
             roamer_ground: CollisionMesh::default(),
             planner: Planner::default(),
             ways_beyond: Vec::new(),
+            afar: Vec::new(),
+            calls: Vec::new(),
+            guest_push: [0; 2],
             planner_beat: false,
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
@@ -1497,8 +1506,6 @@ impl FrameState {
         let hold = self.player_hold.filter(|hold| !hold.struck);
         let pushed = hold.and_then(|hold| Some((hold, self.take_block(hold.block, self.number_of(hold.block, self.event_runtime.as_ref()))?)));
         // What he was doing to somebody here ends here.
-        self.player_facing = self.body_facing();
-        (self.player_stance, self.foe) = (None, stance::Foe::default());
         (self.player_stab, self.player_toss, self.player_grip, self.player_devour) = (None, None, None, None);
         self.player_force = None;
         (self.ring, self.player_rite, self.wave) = (None, None, None);
@@ -1516,6 +1523,8 @@ impl FrameState {
         std::mem::swap(&mut self.planner, &mut next.planner);
         std::mem::swap(&mut self.planner_beat, &mut next.planner_beat);
         (self.ways_beyond, next.ways_beyond) = (Vec::new(), Vec::new());
+        // He goes on facing whom he faced, on either side.
+        (self.afar, next.afar) = (next.monsters_from_afar(shift), Vec::new());
         std::mem::swap(&mut self.sense_turns, &mut next.sense_turns);
         std::mem::swap(&mut self.sense_turn, &mut next.sense_turn);
         std::mem::swap(&mut self.interaction, &mut next.interaction);
@@ -1669,16 +1678,8 @@ impl FrameState {
         if let Some((damage, from)) = self.guest_blow.take() {
             main.strike_player(damage, std::array::from_fn(|axis| from[axis] - shift[axis]));
         }
-        let hands: Vec<_> = main.open_hands().into_iter().map(|(at, radius)| (moved(at), radius)).collect();
-        self.strike_things(&hands);
-        if let Some((id, at, hand)) = self.touched(&hands) {
-            // What strikes is in his unit, and so is the blood.
-            let strikers = main.strikers(hand);
-            if let Some(blow) = main.land() {
-                main.player_hits += u64::from(self.struck(id, at, Blow { from: moved(blow.from), ..blow }));
-                main.draw_blood(strikers, self.blood(id), None, false);
-            }
-        }
+        main.push_him(std::mem::take(&mut self.guest_push));
+        main.strike_beside(self, shift);
         Ok(())
     }
 
@@ -1749,7 +1750,7 @@ impl FrameState {
         self.cast = Cast::default();
         self.monsters.clear();
         self.shaded.clear();
-        (self.planner, self.ways_beyond) = (Planner::default(), Vec::new());
+        (self.planner, self.ways_beyond, self.afar) = (Planner::default(), Vec::new(), Vec::new());
         self.souls.clear();
         self.flights.clear();
         self.impaled.clear();
@@ -4046,15 +4047,12 @@ impl FrameState {
     fn throw_target(&self) -> Option<[i32; 3]> {
         use crate::engine::weapons::{AIM_ARC, AIM_FROM};
         let (feet, facing) = (self.player_position()?, self.player_facing.unwrap_or(1024));
-        let seen = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !brain.defeated() && !self.cast.away(**id));
-        seen.filter_map(|(&id, brain)| {
-            let at = self.live.get(id).ok()?.position;
+        self.foes().filter_map(|(_, at, pelvis)| {
             let gap = [0, 1, 2].map(|axis| i64::from(at[axis] - feet[axis]));
             let squared: i64 = gap.iter().map(|part| part * part).sum();
             let off = crate::engine::player_physics::angle_diff(facing, perception::facing_toward(feet, at) - 0x400).abs();
             let level = crate::engine::player_health::approx_distance(gap[0], gap[1]);
             let tilt = ((gap[2].abs() as f64).atan2(level as f64) / std::f64::consts::TAU * 4096.0) as i64;
-            let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
             (squared > AIM_FROM * AIM_FROM && off < AIM_ARC && tilt < AIM_ARC).then_some((squared, [at[0], at[1], at[2] + pelvis]))
         })
         .min()
@@ -4631,24 +4629,41 @@ impl FrameState {
         let Some((id, at, hand)) = self.touched(&hands) else { return };
         let strikers = self.strikers(hand);
         let spectral = self.monsters.get(&id).is_some_and(|brain| brain.setup.spectral);
-        let blade = self.blade();
-        if let Some(mut blow) = self.land() {
-            // Only a weapon breaks one that is stone.
-            let armed = blade.is_some() || self.player_held.is_some();
-            if let Some(brain) = self.monsters.get_mut(&id).filter(|brain| brain.petrified()) {
-                if armed && brain.smash() {
-                    self.player_hits += 1;
-                    self.cue([Cue::hit(at)]);
-                }
-                return;
+        let Some((blow, armed)) = self.blow_on(spectral) else { return };
+        let burns = self.blow_burns(&blow);
+        match self.takes_blow(id, at, blow, armed) {
+            Ok(hit) => {
+                self.player_hits += u64::from(hit);
+                self.draw_blood(strikers, self.blood(id), Some(id), burns);
             }
-            if let Some(kind) = blade {
-                (blow.damage, blow.fire) = (reaver::damage(kind, spectral), kind == reaver::FIRE);
-            }
-            self.player_hits += u64::from(self.struck(id, at, blow));
-            let burns = blow.fire || blade.is_none() && self.held_weapon().is_some_and(|weapon| weapon.sets_fire());
-            self.draw_blood(strikers, self.blood(id), Some(id), burns);
+            Err(broken) => self.player_hits += u64::from(broken),
         }
+    }
+
+    /// Spend the blow of the attack in progress on a monster, of the spectral realm
+    /// or not. Returns it and whether a weapon gives it.
+    fn blow_on(&mut self, spectral: bool) -> Option<(Blow, bool)> {
+        let (blade, mut blow) = (self.blade(), self.land()?);
+        if let Some(kind) = blade {
+            (blow.damage, blow.fire) = (reaver::damage(kind, spectral), kind == reaver::FIRE);
+        }
+        Some((blow, blade.is_some() || self.player_held.is_some()))
+    }
+
+    /// Whether the wounds of a blow burn.
+    fn blow_burns(&self, blow: &Blow) -> bool {
+        blow.fire || self.blade().is_none() && self.held_weapon().is_some_and(|weapon| weapon.sets_fire())
+    }
+
+    /// Whether the blow counted. One that is stone only breaks, by a weapon: then
+    /// it is an error, with whether it did.
+    fn takes_blow(&mut self, id: LiveId, at: [i32; 3], blow: Blow, armed: bool) -> Result<bool, bool> {
+        let Some(brain) = self.monsters.get_mut(&id).filter(|brain| brain.petrified()) else { return Ok(self.struck(id, at, blow)) };
+        let broken = armed && brain.smash();
+        if broken {
+            self.cue([Cue::hit(at)]);
+        }
+        Err(broken)
     }
 
     /// Note the objects that his hands or the weapon in them touch, for the scripts.
