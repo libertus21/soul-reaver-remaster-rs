@@ -1,4 +1,5 @@
-//! Kain at the Pillars, with the Soul Reaver in his hand (`docs/notes/kain.md`):
+//! Kain at the Pillars, with the Soul Reaver in his hand, and in the Chronoplast
+//! without it (`docs/notes/kain.md`):
 //! what the function table of his kind does instead of the common states of
 //! [`MonsterBrain`].
 
@@ -33,16 +34,27 @@ const RUNS: i64 = 10;
 /// The light burns him within this of a point of his body.
 const BURNS: i64 = 300;
 
-/// Places in [`Traits::clips`], and of the clips of the blows that count.
+/// How long a blow that does not count stops him, in frames.
+const SHRUGS: i16 = 40;
+
+/// Places in [`Traits::clips`]: the last two are the first clips of the blows that
+/// count, in his first fight and in the last one.
+const SHRUG: usize = 0;
 const IDLE: usize = 1;
+const COMES: usize = 2;
+const GOES: usize = 3;
 const HURT: usize = 4;
+const HURT_LAST: usize = 7;
 const CLIPS: usize = 10;
 
-/// His attacks: the three lights from near, the one from afar and the one that a
-/// scene asks for.
+/// His attacks: the three lights from near, the one from afar, the same two in his
+/// last fight, and the one that a scene asks for.
 const NEAR: usize = 0;
-pub const FAR: usize = 1;
+const FAR: usize = 1;
+const LAST: usize = 2;
 const ASKED: usize = 4;
+/// Those from afar.
+pub const FROM_AFAR: [usize; 2] = [FAR, LAST + FAR];
 const CHARGES: usize = 6;
 
 /// What his model says about the fight. Times are in frames.
@@ -66,9 +78,10 @@ pub struct Traits {
     /// How long he charges after each blow, here and in his last fight.
     pub charges: [i16; CHARGES],
     pub clips: [i8; CLIPS],
-    /// The bone of the hand with the weapon, and where it is as he fires afar.
+    /// The bone of the hand with the weapon, and where it is as he fires afar in
+    /// each fight.
     pub drawn: usize,
-    pub hand: [i32; 3],
+    pub hands: [[i32; 3]; 2],
 }
 
 impl Traits {
@@ -98,7 +111,7 @@ impl Traits {
             charges,
             clips: list.map(|clip| clip as i8),
             drawn: usize::from(*data.get(record + DRAWN)?),
-            hand: [0; 3],
+            hands: [[0; 3]; 2],
         })
     }
 }
@@ -110,6 +123,8 @@ enum Leap {
     Leaves,
     FadesOut,
     Gone,
+    /// Gone until a scene calls him back.
+    Waits,
     FadesIn,
     There,
 }
@@ -139,19 +154,45 @@ pub fn halo(at: [i32; 3], left: i64) -> Shape {
     Shape::Halo { at: at.map(|side| side as f32), radii: [128.0 * left, 64.0 + 960.0 * left], colour: [0x1F, 0x1F, 0xBF] }
 }
 
+/// What he does that is heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    Goes,
+    Comes,
+    Shrugs,
+}
+
 /// What he remembers of the fight.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kain {
     traits: Traits,
-    /// The marks of the level of the fight, while his victim is in it.
+    /// He has his weapon: his first fight.
+    armed: bool,
+    /// The marks of the level of the fight, while his victim is in it, and those of
+    /// his own level.
     marks: Vec<([i32; 3], u16)>,
+    home: Vec<([i32; 3], u16)>,
     /// The blows that counted.
     hurt: usize,
     beaten: bool,
+    /// The Soul Reaver gave the last blow, and that blow counts.
+    reaver: bool,
+    counts: bool,
+    /// The scripts have not yet answered a blow that counted.
+    waits: bool,
+    /// Which four marks he goes to.
+    round: u16,
+    /// He leaves until a scene calls him, is doing so, and has been called.
+    goes: bool,
+    out: bool,
+    called: bool,
+    /// What a scene has him fire at.
+    target: Option<[i32; 3]>,
+    /// What he does that is heard.
+    heard: Option<Heard>,
     leap: Leap,
     /// The time of what he is doing is over.
     until: u64,
-    goal: [i32; 3],
     shot: Shot,
     /// His victim cannot miss the light: three from near, or on the run.
     near: bool,
@@ -199,15 +240,25 @@ fn nearest(from: [i32; 3], to: [i32; 3], point: [i32; 3]) -> [i32; 3] {
 }
 
 impl Kain {
-    pub fn new(traits: &Traits) -> Self {
+    pub fn new(traits: &Traits, armed: bool, marks: &[([i32; 3], u16)]) -> Self {
         Self {
             traits: traits.clone(),
+            armed,
             marks: Vec::new(),
+            home: marks.to_vec(),
             hurt: 0,
             beaten: false,
+            reaver: false,
+            counts: false,
+            waits: false,
+            round: 0,
+            goes: false,
+            out: false,
+            called: false,
+            target: None,
+            heard: None,
             leap: Leap::There,
             until: 0,
-            goal: [0; 3],
             shot: Shot::Aims,
             near: false,
             running: false,
@@ -221,19 +272,27 @@ impl Kain {
         }
     }
 
+    /// How long he charges now.
+    fn charges(&self) -> i16 {
+        let last = if self.armed { 0 } else { self.traits.blows };
+        self.traits.charges.get(self.hurt + last).copied().unwrap_or(0)
+    }
+
     /// The place he goes to: the first mark when his victim is far from it, or
-    /// else the one of the first four that is farthest from his victim.
+    /// else the one of the first four that is farthest from his victim. In his last
+    /// fight, the farthest of the four of this round.
     fn place_far_from(&self, prey: [i32; 3]) -> Option<[i32; 3]> {
         let of = |number: u16| self.marks.iter().find(|(_, mark)| *mark == number).map(|(at, _)| *at);
-        if let Some(middle) = of(1).filter(|middle| flat(*middle, prey) >= self.traits.far) {
+        if let Some(middle) = of(1).filter(|middle| self.armed && flat(*middle, prey) >= self.traits.far) {
             return Some(middle);
         }
-        let four = self.marks.iter().filter(|(_, mark)| (1..=4).contains(mark)).map(|(at, _)| *at);
+        let four = 4 * self.round + 1..=4 * self.round + 4;
+        let four = self.marks.iter().filter(|(_, mark)| four.contains(mark)).map(|(at, _)| *at);
         four.fold(None, |best: Option<[i32; 3]>, at| if best.is_none_or(|best| flat(at, prey) > flat(best, prey)) { Some(at) } else { best })
     }
 
     fn hand(&self, position: [i32; 3], facing: i64) -> [i32; 3] {
-        perception::body_point(position, self.traits.hand, facing)
+        perception::body_point(position, self.traits.hands[usize::from(!self.armed)], facing)
     }
 
     /// The bone his weapon hangs from.
@@ -252,9 +311,9 @@ impl Kain {
     fn shines(&mut self, clock: u64, position: [i32; 3], facing: i64, bone: usize, prey: &Prey) -> bool {
         let hand = self.hand(position, facing);
         let (left, whole) = self.to_go(clock);
-        let effect = u8::from(!self.near);
+        let effect = u8::from(!self.near) + if self.armed { 0 } else { 2 };
         if self.near || self.running {
-            let body = |part: i32| [0, 1, 2].map(|axis| prey.position[axis] + (prey.sight_point[axis] - prey.position[axis]) * part / 3);
+            let body = |part: i32| if let Some(target) = self.target { target } else { [0, 1, 2].map(|axis| prey.position[axis] + (prey.sight_point[axis] - prey.position[axis]) * part / 3) };
             let parts = if self.near { 1..=3 } else { 3..=3 };
             let ends = parts.map(|part| between(body(part), hand, left, whole)).collect();
             self.rays = Some(Rays { bone, ends, effect });
@@ -275,10 +334,11 @@ impl Kain {
 }
 
 impl MonsterBrain {
-    /// Kain when his weapon is there: his last fight has other rules.
-    pub(super) fn becomes_kain(&mut self, armed: bool) {
-        let traits = self.setup.moves.as_ref().and_then(|moves| moves.kain.as_ref()).filter(|_| armed);
-        self.kain = traits.map(|traits| Box::new(Kain::new(traits)));
+    /// Kain, whose last fight, without his weapon, has other rules. `marks` are those
+    /// of his level.
+    pub(super) fn becomes_kain(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
+        let traits = self.setup.moves.as_ref().and_then(|moves| moves.kain.as_ref());
+        self.kain = traits.map(|traits| Box::new(Kain::new(traits, armed, marks)));
         if self.kain.is_some() {
             self.stand();
             self.switch(STANDING);
@@ -292,18 +352,52 @@ impl MonsterBrain {
 
     /// The marks of the level where the fight is, while his victim is there.
     pub fn sees_marks(&mut self, marks: impl FnOnce() -> Vec<([i32; 3], u16)>) {
-        if let Some(boss) = &mut self.kain {
+        if let Some(boss) = self.kain.as_mut().filter(|boss| boss.armed) {
             boss.marks = marks();
         }
     }
 
-    /// What scripts see of him: 1 once he is beaten.
-    pub(super) fn kain_tells(&self) -> Option<i32> {
-        self.kain.as_ref().map(|boss| i32::from(boss.beaten))
+    /// Whether his victim is in his own level, where his last fight is.
+    pub fn is_home(&mut self, home: bool) {
+        if let Some(boss) = self.kain.as_mut().filter(|boss| !boss.armed && boss.marks.is_empty() == home) {
+            boss.marks = if home { boss.home.clone() } else { Vec::new() };
+        }
     }
 
-    /// `0x1000017`: what scripts tell him. 0 he goes for good, 2 he draws his
-    /// weapon, 3 he fires at Raziel until 4.
+    /// The Soul Reaver touches him: only that counts in his last fight.
+    pub fn feels_the_reaver(&mut self) {
+        if let Some(boss) = &mut self.kain {
+            boss.reaver = true;
+        }
+    }
+
+    /// Whether the last blow drew nothing from him.
+    pub(super) fn shrugged(&self) -> bool {
+        self.kain.as_ref().is_some_and(|boss| !boss.counts)
+    }
+
+    /// What is heard of him since the last call.
+    pub fn takes_heard(&mut self) -> Option<Heard> {
+        self.kain.as_mut()?.heard.take()
+    }
+
+    /// What scripts see of him: 1 once he is beaten, and in his last fight 2 while a
+    /// blow that counted waits for them.
+    pub(super) fn kain_tells(&self) -> Option<i32> {
+        self.kain.as_ref().map(|boss| i32::from(boss.beaten) | if boss.waits { 2 } else { 0 })
+    }
+
+    /// A scene has him fire at this place until it says so.
+    pub fn told_to_fire_at(&mut self, target: [i32; 3]) {
+        if let Some(boss) = &mut self.kain {
+            (boss.asked, boss.target) = (true, Some(target));
+            self.switch(FIRING);
+        }
+    }
+
+    /// `0x1000017`: what scripts tell him. 0 he goes for good, 1 the fight goes on at
+    /// the next four marks, 2 he draws his weapon, 3 he fires at Raziel until 4, 5 he
+    /// comes back, 6 he leaves until then, 7 it begins again.
     pub(super) fn kain_told(&mut self, what: i32) {
         let Some(boss) = &mut self.kain else { return };
         match what {
@@ -311,27 +405,37 @@ impl MonsterBrain {
                 boss.leaves = true;
                 self.switch(STANDING);
             }
+            1 => {
+                boss.round += u16::from(boss.waits);
+                boss.waits = false;
+            }
             2 => boss.drawn = true,
             3 => {
-                boss.asked = true;
+                (boss.asked, boss.target) = (true, None);
                 self.switch(FIRING);
             }
             4 if boss.asked => {
-                (boss.asked, boss.rays) = (false, None);
+                (boss.asked, boss.target, boss.rays) = (false, None, None);
                 self.switch(STANDING);
             }
+            5 => boss.called = true,
+            6 => {
+                boss.goes = true;
+                self.switch(STANDING);
+            }
+            7 => (boss.round, boss.hurt, boss.beaten) = (0, 0, false),
             _ => {}
         }
     }
 
-    /// He does what a scene asked, though it holds him.
+    /// He does what a scene asked, though it holds him, and it does not stop a blow.
     pub fn obeys(&self) -> bool {
-        self.kain.as_ref().is_some_and(|boss| boss.asked || boss.leaves)
+        self.kain.as_ref().is_some_and(|boss| boss.asked || boss.leaves || boss.goes || boss.out) || self.kain.is_some() && self.state() == STRUCK
     }
 
     /// He cannot be seen: he is between two places.
     pub fn vanished(&self) -> bool {
-        self.kain.as_ref().is_some_and(|boss| boss.left || boss.leap == Leap::Gone)
+        self.kain.as_ref().is_some_and(|boss| boss.left || matches!(boss.leap, Leap::Gone | Leap::Waits))
     }
 
     /// He has gone for good.
@@ -348,20 +452,24 @@ impl MonsterBrain {
     /// much of the time is left, 4096 for all.
     pub fn charge(&self) -> Option<(usize, i64)> {
         let boss = self.kain.as_ref().filter(|_| self.state() == CHARGING && !self.entry_pending())?;
-        let bone = usize::from(self.setup.moves.as_ref()?.attacks.get(NEAR)?.bone);
-        let whole = frames(*boss.traits.charges.get(boss.hurt)?).max(1);
+        let bone = usize::from(self.setup.moves.as_ref()?.attacks.get(if boss.armed { NEAR } else { LAST })?.bone);
+        let whole = frames(boss.charges()).max(1);
         Some((bone, (boss.until.saturating_sub(self.clock()) * 0x1000 / whole) as i64))
     }
 
     /// A blow. `None` when it is not him. It only counts while he charges or
-    /// fires: he flinches, and the third one beats him.
+    /// fires, and in his last fight if it is of the Soul Reaver: he flinches, and the
+    /// third one beats him.
     pub(super) fn kain_struck(&mut self) -> Option<bool> {
-        self.kain.as_ref()?;
         let open = matches!(self.state(), CHARGING | FIRING) && !self.obeys();
+        let boss = self.kain.as_mut()?;
+        boss.counts = open && (boss.armed || boss.reaver);
+        boss.reaver = false;
+        let counts = boss.counts;
         if open {
             self.switch(STRUCK);
         }
-        Some(open)
+        Some(counts)
     }
 
     /// His tick. `false` for others.
@@ -396,7 +504,7 @@ impl MonsterBrain {
     }
 
     fn kain_attack(&self) -> usize {
-        self.kain.as_ref().map_or(FAR, |boss| if boss.asked { ASKED } else if boss.near { NEAR } else { FAR })
+        self.kain.as_ref().map_or(FAR, |boss| if boss.asked { ASKED } else { (if boss.near { NEAR } else { FAR }) + if boss.armed { 0 } else { LAST } })
     }
 
     fn kain_enters(&mut self, position: [i32; 3], prey: &Prey) {
@@ -412,12 +520,16 @@ impl MonsterBrain {
                 self.kain_plays(IDLE, true);
             }
             STANDING => {
-                boss.leap = if boss.leaves { Leap::Leaves } else { Leap::There };
+                let goes = std::mem::take(&mut boss.goes);
+                boss.out |= goes;
+                if goes || boss.leaves {
+                    boss.leap = Leap::Leaves;
+                }
                 self.kain_plays(IDLE, true);
             }
-            CHARGING => boss.until = clock + frames(boss.traits.charges.get(boss.hurt).copied().unwrap_or(0)),
+            CHARGING => boss.until = clock + frames(boss.charges()),
             FIRING => {
-                boss.shot = Shot::Aims;
+                (boss.leap, boss.shot) = (Leap::There, Shot::Aims);
                 boss.near = boss.asked || flat(position, prey.position) < boss.traits.near;
                 boss.running = !boss.near && flat(prey.position, boss.was[1]) > RUNS;
                 let attack = self.setup.moves.as_ref().and_then(|moves| moves.attacks.get(self.kain_attack()).cloned());
@@ -429,9 +541,18 @@ impl MonsterBrain {
                     self.stand();
                 }
             }
+            STRUCK if !boss.counts => {
+                (boss.until, boss.heard) = (clock + frames(SHRUGS), Some(Heard::Shrugs));
+                self.kain_plays(SHRUG, true);
+            }
             STRUCK => {
+                let first = if boss.armed { HURT } else { HURT_LAST };
+                let clip = first + boss.hurt.min(boss.traits.blows);
                 boss.hurt += 1;
-                let clip = HURT + (boss.hurt - 1).min(boss.traits.blows);
+                if !boss.armed {
+                    boss.beaten = boss.hurt >= boss.traits.blows;
+                    boss.waits = !boss.beaten;
+                }
                 self.kain_plays(clip, false);
             }
             _ => {}
@@ -440,25 +561,37 @@ impl MonsterBrain {
 
     /// State 1: he fades away and comes back far from his victim.
     fn leaps(&mut self, position: [i32; 3], prey: &Prey, act: &mut MonsterAct) {
-        let clock = self.clock();
+        let (clock, stands) = (self.clock(), self.state() == STANDING);
         let Some(boss) = &mut self.kain else { return };
         match boss.leap {
             Leap::Leaves => {
-                (boss.leap, boss.until) = (Leap::FadesOut, clock + frames(boss.traits.fades_out + 1));
+                (boss.leap, boss.until, boss.heard) = (Leap::FadesOut, clock + frames(boss.traits.fades_out + 1), Some(Heard::Goes));
                 self.fading.to(ALL, boss.traits.fades_out.into());
+                if !boss.armed {
+                    self.kain_plays(GOES, false);
+                }
             }
+            Leap::Waits if !boss.called => {}
             _ if clock < boss.until => {}
             Leap::FadesOut if boss.leaves => (boss.left, boss.leap) = (true, Leap::Gone),
+            Leap::FadesOut if boss.out => boss.leap = Leap::Waits,
             Leap::FadesOut => (boss.leap, boss.until) = (Leap::Gone, clock + frames(boss.traits.gone)),
-            Leap::Gone => {
-                boss.goal = boss.place_far_from(prey.position).unwrap_or(position);
-                (boss.leap, boss.until) = (Leap::FadesIn, clock + frames(boss.traits.fades_in + 1));
+            Leap::Gone | Leap::Waits => {
+                // Called back, he is where the scene has put him.
+                let goal = (boss.leap == Leap::Gone).then(|| boss.place_far_from(prey.position).unwrap_or(position));
+                (boss.leap, boss.until, boss.heard) = (Leap::FadesIn, clock + frames(boss.traits.fades_in + 1), Some(Heard::Comes));
+                let armed = boss.armed;
                 self.fading.to(0, boss.traits.fades_in.into());
-                let goal = boss.goal;
-                act.place = Some(goal);
-                self.face(perception::facing_toward(goal, prey.position));
+                if let Some(goal) = goal {
+                    act.place = Some(goal);
+                    self.face(perception::facing_toward(goal, prey.position));
+                }
+                if !armed {
+                    self.kain_plays(COMES, true);
+                }
             }
             Leap::FadesIn => boss.leap = Leap::There,
+            Leap::There if stands => (boss.out, boss.called) = (false, false),
             Leap::There => {
                 let here = !boss.marks.is_empty();
                 self.switch(if here { CHARGING } else { STANDING });
@@ -466,12 +599,13 @@ impl MonsterBrain {
         }
     }
 
-    /// State 2: nothing, unless his victim is in the level and he is not beaten.
+    /// State 2: nothing, unless his victim is in the level, he is not beaten and no
+    /// scene has him.
     fn stands_by(&mut self, position: [i32; 3], prey: &Prey, act: &mut MonsterAct) {
         let Some(boss) = &self.kain else { return };
-        if boss.leaves {
+        if boss.leaves || boss.out {
             self.leaps(position, prey, act);
-        } else if !boss.beaten && !boss.marks.is_empty() {
+        } else if !boss.beaten && !boss.waits && !boss.marks.is_empty() {
             self.switch(VANISHING);
         }
     }
@@ -490,7 +624,8 @@ impl MonsterBrain {
     /// State 6: the light leaves his weapon after the first clip has begun. It
     /// holds his victim until it ends, and then he vanishes.
     fn fires(&mut self, position: [i32; 3], prey: &Prey, act: &mut MonsterAct) {
-        self.face(perception::facing_toward(position, prey.position));
+        let target = self.kain.as_ref().and_then(|boss| boss.target).unwrap_or(prey.position);
+        self.face(perception::facing_toward(position, target));
         let (clock, facing, number) = (self.clock(), self.facing(), self.kain_attack());
         let Some(moves) = self.setup.moves.clone() else { return };
         let Some(attack) = moves.attacks.get(number) else { return self.switch(VANISHING) };
@@ -534,13 +669,16 @@ impl MonsterBrain {
 
     /// State 8: the clip of the blow, and then he vanishes or is beaten.
     fn recovers(&mut self) {
-        if self.fight.play.is_some_and(|play| !play.ended) {
+        let clock = self.clock();
+        let Some(boss) = &mut self.kain else { return };
+        if if boss.counts { self.fight.play.is_some_and(|play| !play.ended) } else { clock < boss.until } {
             return;
         }
-        let Some(boss) = &mut self.kain else { return };
+        // In his last fight each blow that counts makes him wait for a scene.
+        boss.goes |= boss.counts && !boss.armed;
         boss.beaten |= boss.hurt >= boss.traits.blows;
-        let beaten = boss.beaten;
-        self.switch(if beaten { STANDING } else { VANISHING });
+        let stands = boss.beaten || boss.goes;
+        self.switch(if stands { STANDING } else { VANISHING });
     }
 }
 
@@ -556,12 +694,19 @@ mod tests {
 
     const MARKS: [([i32; 3], u16); 5] = [([0, 0, 0], 1), ([-4000, 0, 0], 2), ([4000, 0, 0], 3), ([0, -6000, 0], 4), ([0, 9000, 0], 6)];
 
+    /// Three rounds of four.
+    const MARKS_LAST: [([i32; 3], u16); 6] = [([0, -900, 0], 1), ([0, 1000, 0], 4), ([0, -900, 100], 5), ([0, 2000, 100], 8), ([0, 3000, 200], 9), ([0, 0, 200], 12)];
+
     fn traits() -> Traits {
         let clips = [0; CLIPS];
-        Traits { blows: 3, fades_out: 2, gone: 3, fades_in: 2, fires: 60, flies: 30, near: 1280, far: 6400, length: 12000, charges: [12, 9, 6, 4, 12, 18], clips, drawn: 26, hand: [0, 0, 400] }
+        Traits { blows: 3, fades_out: 2, gone: 3, fades_in: 2, fires: 60, flies: 30, near: 1280, far: 6400, length: 12000, charges: [12, 9, 6, 4, 12, 18], clips, drawn: 26, hands: [[0, 0, 400]; 2] }
     }
 
     fn kain() -> MonsterBrain {
+        fighter(true)
+    }
+
+    fn fighter(armed: bool) -> MonsterBrain {
         let bytes = synthetic_monster(0, &[(640, 240, 2, 2, false)]);
         let attributes = MonsterAttributes::parse(&bytes).expect("monster");
         let mut moves = MonsterMoves::parse(&bytes, None).expect("moves");
@@ -573,7 +718,7 @@ mod tests {
         let setup = MonsterSetup { moves: Some(Arc::new(moves)), ..MonsterSetup::new(&attributes, &[]).expect("setup") };
         let mut brain = MonsterBrain::new(setup);
         brain.create(Footing::Nothing);
-        brain.lair(&[], true);
+        brain.lair(if armed { &[] } else { &MARKS_LAST }, armed);
         brain
     }
 
@@ -623,7 +768,7 @@ mod tests {
         assert_eq!(brain.faint(), 0);
         assert_eq!(brain.charge(), Some((usize::from(brain.setup.moves.as_ref().unwrap().attacks[0].bone), 0x1000)));
         // From the way in, the middle is far enough.
-        let mut far = Kain::new(&traits());
+        let mut far = Kain::new(&traits(), true, &[]);
         far.marks = MARKS.to_vec();
         assert_eq!(far.place_far_from([0, -7000, 0]), Some([0; 3]));
     }
@@ -696,9 +841,67 @@ mod tests {
     }
 
     #[test]
-    fn without_his_sword_he_is_a_monster_like_others() {
-        let mut brain = kain();
-        brain.lair(&MARKS, false);
-        assert!(brain.kain().is_none() && brain.tells([0; 3]).is_none());
+    fn without_his_sword_only_the_soul_reaver_counts() {
+        let (mut brain, mut at) = (fighter(false), [0; 3]);
+        let victim = prey([0, -1000, 0]);
+        for _ in 0..50 {
+            brain.think(at, &victim, None, &CollisionMesh::default());
+        }
+        assert_eq!(brain.state(), STANDING, "nobody is in his level");
+        brain.is_home(true);
+        until(&mut brain, &mut at, &victim, state(CHARGING));
+        assert_eq!(at, [0, 1000, 0], "the farthest of the first four");
+        assert!(!brain.take_blow(at, blow()));
+        let (_, _, ticks) = until(&mut brain, &mut at, &victim, state(VANISHING));
+        assert!((80..=84).contains(&ticks), "{ticks}");
+        assert_eq!((brain.tells(at), brain.shrugged()), (Some([0; 2]), true));
+        until(&mut brain, &mut at, &victim, state(CHARGING));
+        brain.feels_the_reaver();
+        assert!(brain.take_blow(at, blow()));
+        assert!(!brain.shrugged());
+    }
+
+    #[test]
+    fn after_each_blow_he_waits_for_a_scene_and_goes_on_at_the_next_marks() {
+        let (mut brain, mut at) = (fighter(false), [0; 3]);
+        let victim = prey([0, -1000, 0]);
+        brain.is_home(true);
+        let mut charges = Vec::new();
+        for (round, farthest) in [[0, 1000, 0], [0, 2000, 100], [0, 3000, 200]].into_iter().enumerate() {
+            until(&mut brain, &mut at, &victim, state(CHARGING));
+            assert_eq!(at, farthest);
+            let ends = |brain: &MonsterBrain| brain.state() == FIRING;
+            charges.push(until(&mut brain, &mut at, &victim, ends).2);
+            brain.feels_the_reaver();
+            assert!(brain.take_blow(at, blow()));
+            until(&mut brain, &mut at, &victim, MonsterBrain::vanished);
+            assert_eq!(brain.tells(at), Some([if round == 2 { 1 } else { 2 }; 2]));
+            for _ in 0..200 {
+                brain.think(at, &victim, None, &CollisionMesh::default());
+            }
+            assert!(brain.vanished() && brain.obeys(), "he waits");
+            at = [7, 7, 7];
+            brain.told(5, at);
+            until(&mut brain, &mut at, &victim, |brain| !brain.obeys());
+            assert_eq!((at, brain.state(), brain.vanished()), ([7, 7, 7], STANDING, false));
+            brain.told_to_fire_at([500, 0, 0]);
+            until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some_and(|rays| rays.ends == vec![[500, 0, 0]; 3]));
+            assert_eq!((brain.rays().map(|rays| rays.effect), brain.facing()), (Some(2), perception::facing_toward(at, [500, 0, 0]) & 0xfff));
+            brain.told(4, at);
+            brain.told(6, at);
+            until(&mut brain, &mut at, &victim, MonsterBrain::vanished);
+            brain.told(5, at);
+            until(&mut brain, &mut at, &victim, |brain| !brain.obeys());
+            brain.told(1, at);
+        }
+        assert!(charges[0] < charges[1] && charges[1] < charges[2], "{charges:?}");
+        for _ in 0..200 {
+            brain.think(at, &victim, None, &CollisionMesh::default());
+        }
+        assert_eq!(brain.state(), STANDING, "he is beaten");
+        brain.told(7, at);
+        assert_eq!(brain.tells(at), Some([0; 2]));
+        until(&mut brain, &mut at, &victim, state(CHARGING));
+        assert_eq!(at, [0, 1000, 0], "it begins again");
     }
 }

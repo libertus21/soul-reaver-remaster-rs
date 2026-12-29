@@ -27,14 +27,14 @@ Soul Reaver 1:
 | [Animation](docs/state.md#animation) | `█████████░` | 90% | 80% | 4 · 1 · 0 |
 | [Combat and weapons](docs/state.md#combat-and-weapons) | `████████░░` | 86% | 73% | 11 · 4 · 0 |
 | [Monsters](docs/state.md#monsters) | `███████░░░` | 78% | 60% | 15 · 9 · 1 |
-| [Bosses](docs/state.md#bosses) | `████░░░░░░` | 41% | 0% | 0 · 5 · 1 |
+| [Bosses](docs/state.md#bosses) | `████░░░░░░` | 42% | 0% | 0 · 6 · 1 |
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 129 lines** | | **75%** | **59%** | 77 · 42 · 10 |
+| **All 130 lines** | | **75%** | **59%** | 77 · 43 · 10 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
@@ -61,7 +61,7 @@ has gone through the whole game in one go.
   drown vampires, throw them into the sun, and drink their souls.
 - **Meet monsters that see, hear, chase, dodge and shoot**, and humans who leave you alone
   until you strike them.
-- **Beat** Melchiah, Kain at the Pillars, Zephon, Rahab and Dumah, and win their powers.
+- **Beat** Melchiah, Kain, Zephon, Rahab and Dumah, and win their powers.
 - **Use the glyphs** and the force bolt.
 - **Open doors and work machines** as the scripts of each level ask.
 - **See the 156 scenes** with their voices, cameras and subtitles.
@@ -74,7 +74,7 @@ has gone through the whole game in one go.
 The most important things, from the most to the least urgent:
 
 1. Checking the puzzles one by one, and playing the whole game from start to end.
-2. The last fight, with Kain in `chrono1`, and the ending.
+2. The ending, after the last fight with Kain in `chrono1`.
 3. Blocks that lock in their place, and some orders of the scripts.
 4. The patrol of monsters that have not seen Raziel (ours is invented), and vampires that
    swim after him.

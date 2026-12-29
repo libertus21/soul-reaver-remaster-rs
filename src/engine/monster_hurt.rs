@@ -243,6 +243,9 @@ impl MonsterBrain {
     /// The Soul Reaver finishes it: a human always, a vampire while it cannot heal
     /// after a stun, which is longer than it lies stunned.
     pub fn open_to_the_reaver(&self) -> bool {
+        if self.kain().is_some() {
+            return !self.vanished();
+        }
         let busy = self.defeated() || self.falls() || matches!(self.state(), GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING);
         let weak = self.setup.model_flags & VAMPIRE != 0 && self.clock() < self.hurt.weak_until;
         !self.setup.boss && !busy && self.hurt.cause.is_none() && (self.mortal() || weak)
@@ -264,7 +267,7 @@ impl MonsterBrain {
 
     /// `0x1000023`: he begins to finish it, and it stands stunned.
     pub fn quail(&mut self) {
-        if self.petrified() {
+        if self.petrified() || self.kain().is_some() {
             return;
         }
         (self.hurt.blow, self.hurt.push) = (None, (0, 0, 0));
@@ -273,6 +276,10 @@ impl MonsterBrain {
 
     /// The same message with its blow: it is torn. Returns whether it counted.
     pub fn tear(&mut self) -> bool {
+        self.feels_the_reaver();
+        if let Some(counts) = self.kain_struck() {
+            return counts;
+        }
         if self.defeated() || self.hurt.cause.is_some() {
             return false;
         }
@@ -598,7 +605,7 @@ impl MonsterBrain {
 
     /// What a blow draws from it.
     pub fn blood(&self) -> Blood {
-        Blood::of(self.setup.model_flags)
+        if self.shrugged() { Blood::Nothing } else { Blood::of(self.setup.model_flags) }
     }
 
     /// A wound that no other body made, as monster `id`.
