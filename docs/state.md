@@ -101,6 +101,8 @@ python -B tools/py/progress.py --write
 - [x] Weapons in the hands of humans, which fall when they die
 - [~] The special attacks of some kinds
 - [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
+- [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
+- [ ] Skinners that hide under the floor, and monsters hidden in objects
 - [ ] Vampires that swim or climb after him
 
 ## Bosses

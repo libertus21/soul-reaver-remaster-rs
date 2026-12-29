@@ -10,6 +10,7 @@ use crate::engine::rahab::Rahab;
 use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
+use crate::engine::monster_ambush::{HIDING, SPRINGING};
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_wander::{Wander, WANDERING};
@@ -61,6 +62,12 @@ pub struct MonsterSetup {
     /// when it is a wraith that gets into it.
     pub soul_id: u32,
     pub possessed: Option<(usize, MonsterVariant)>,
+    /// Command 12: the mark that it watches from its hiding place, `0` for none.
+    pub watches: u8,
+    /// Command 20: its behaviour once it has sprung.
+    pub after_spring: Option<u8>,
+    /// Command 25: how it comes out, `0` with an attack.
+    pub comes_out: u8,
     /// Command 17: it calls nobody.
     pub quiet: bool,
     /// Command 16: how a monster placed dead died; `0` is run through.
@@ -104,6 +111,7 @@ impl MonsterSetup {
         let mut soul = None;
         let mut route = Vec::new();
         let (mut soul_id, mut death) = (0, 0);
+        let (mut watches, mut after_spring, mut comes_out) = (0, None, 0);
         let (mut toggle_realm, mut quiet) = (false, false);
         let (mut initial, mut triggered) = (None, None);
         let (mut distance_a, mut distance_b, mut sense) = (0, 0, 0);
@@ -117,6 +125,9 @@ impl MonsterSetup {
                 6 => selector = first(param) as u8,
                 9 => soul = Some(if param.args.is_empty() { 0 } else { first(param) as i16 }),
                 10 => route = param.args.iter().map(|&arg| arg as i16).take_while(|&mark| mark != 0).collect(),
+                12 => watches = first(param) as u8,
+                20 => after_spring = Some(first(param) as u8).filter(|&behaviour| behaviour != 0xff),
+                25 => comes_out = first(param) as u8,
                 15 => soul_id = first(param) as u32,
                 16 => death = first(param) as u8,
                 17 => quiet = true,
@@ -154,6 +165,9 @@ impl MonsterSetup {
             lost: 0,
             freed: false,
             death,
+            watches,
+            after_spring,
+            comes_out,
             quiet,
             spectral: variant.spectral,
             boss: attributes.flags & 0x10000 != 0,
@@ -190,6 +204,11 @@ impl MonsterSetup {
             setup.initial_behaviour = 4;
         }
         Some(setup)
+    }
+
+    /// Whether it has no cone of its own to spring in.
+    pub fn watches_all_round(&self) -> bool {
+        self.cone == [DEFAULT_CONE_HORIZONTAL, DEFAULT_CONE_VERTICAL]
     }
 
     /// One report line.
@@ -274,6 +293,9 @@ pub struct MonsterBrain {
     /// It does nothing where it was placed: a crawler on its wall, or a
     /// monster with nothing to fall on.
     pub(super) stays: bool,
+    /// It comes out of its hiding place, and the mark that it watches there.
+    pub(super) comes_out: bool,
+    pub(super) watched: Option<[i32; 3]>,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
     /// What it remembers of the player.
@@ -334,6 +356,8 @@ impl MonsterBrain {
             previous: NO_STATE,
             entry_pending: false,
             stays: false,
+            comes_out: false,
+            watched: None,
             facing,
             sensed: None,
             clock: 0,
@@ -381,6 +405,8 @@ impl MonsterBrain {
             path.travels(shift);
         }
         self.wander.travels(shift);
+        // It is a mark of the unit it was in.
+        self.watched = None;
         if let Some(boss) = &mut self.dumah {
             boss.travels(shift, position, marks);
         }
@@ -401,6 +427,9 @@ impl MonsterBrain {
         let mut state = initial_state(self.setup.behaviour, footing == Footing::Ground);
         if state == FALLING && footing == Footing::Water && self.setup.model_flags == SWIMMER {
             state = SWIMMING;
+        }
+        if state == HIDING && footing == Footing::Air {
+            state = FALLING;
         }
         self.switch(state);
         if footing == Footing::Wall && self.setup.initial_behaviour != 16 {
@@ -457,6 +486,8 @@ impl MonsterBrain {
         match self.state {
             crate::engine::melchiah::PROWLING if self.melchiah.is_some() => {}
             6 => self.start_attack(),
+            HIDING => self.start_hiding(),
+            SPRINGING => self.start_spring(),
             FIRING => self.enter_firing(),
             DRINKING => self.starts_to_drink(),
             25 => self.play_alert(),
@@ -653,8 +684,9 @@ impl MonsterBrain {
             1 => self.chase(position, prey, enemy, allowed),
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wanders(position, prey, enemy, walls),
-            6 | 13 if enemy.is_none() => self.switch(2),
-            6 => act.damage = self.attack(position, prey),
+            HIDING => self.hides(position, prey, enemy),
+            6 | SPRINGING | 13 if enemy.is_none() => self.switch(2),
+            6 | SPRINGING => act.damage = self.attack(position, prey),
             FIRING if self.throws_flames() => act.scorches = self.fire(position, prey, enemy),
             FIRING => act.shot = self.throws(position, prey, enemy.is_some()),
             13 if !allowed => self.switch(1),

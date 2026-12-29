@@ -2269,7 +2269,7 @@ impl FrameState {
     /// What may draw blood with its next blow, so the way it moves matters.
     pub fn strikers_in_sight(&self) -> Vec<LiveId> {
         let player = self.player_swing.as_ref().and(self.player_held.or(self.player));
-        let monsters = self.monsters.iter().filter(|(_, brain)| brain.state() == 6 || brain.run_through()).map(|(id, _)| *id);
+        let monsters = self.monsters.iter().filter(|(_, brain)| matches!(brain.state(), 6 | crate::engine::monster_ambush::SPRINGING) || brain.run_through()).map(|(id, _)| *id);
         player.into_iter().chain(monsters).chain(self.missiles.keys().copied()).collect()
     }
 

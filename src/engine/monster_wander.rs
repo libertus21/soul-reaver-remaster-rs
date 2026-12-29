@@ -3,6 +3,7 @@
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster::MonsterBrain;
+use crate::engine::monster_ambush::{HIDING, WAITS};
 use crate::engine::monster_fight::{ahead, distance, stands, WALK};
 use crate::engine::monster_ghost::{FLEEING, TIMID};
 use crate::engine::perception::{facing_toward, Prey, Sensed};
@@ -10,11 +11,9 @@ use crate::engine::planner::Lead;
 
 pub const WANDERING: i32 = 5;
 const RESTING: i32 = 2;
-const HIDING: i32 = 20;
 /// Behaviours: it walks to places near its own, or by the marks of its route.
 const ROAMS: u8 = 2;
 const PATROLS: u8 = 3;
-const HIDES: u8 = 4;
 /// It looks for a place to go to for 1000 ms.
 const LOOKS_FOR: u64 = 60;
 /// It is there within this distance.
@@ -53,23 +52,35 @@ impl MonsterBrain {
     /// Draw a clip to rest with, by weight. The one it plays goes on if it is the
     /// same.
     pub(super) fn rest(&mut self) {
-        let mut roll = self.fight.random() % 100;
-        let variant = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index));
-        let list = variant.and_then(|variant| variant.idles.get(usize::from(self.setup.behaviour)).or(variant.idles.first()));
-        let drawn = list.and_then(|list| {
-            let falls = list.iter().find(|&&(_, weight)| {
-                let here = roll < i64::from(weight);
-                roll -= i64::from(weight);
-                here
-            });
-            falls.or(list.last()).map(|&(anim, _)| anim)
-        });
+        let drawn = self.draws_rest();
         if drawn.is_some() && self.fight.play.is_some_and(|play| play.looping && Some(play.anim()) == drawn) {
             return;
         }
         if !self.play(drawn, true) {
             self.stand();
         }
+    }
+
+    /// The same, played once. If it draws the one it played it stays as that ended.
+    pub(super) fn rest_once(&mut self) {
+        let drawn = self.draws_rest();
+        if drawn.is_some() && self.fight.play.map(|play| play.anim()) != drawn {
+            self.play(drawn, false);
+        }
+    }
+
+    fn draws_rest(&mut self) -> Option<usize> {
+        let mut roll = self.fight.random() % 100;
+        let variant = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index));
+        let list = variant.and_then(|variant| variant.idles.get(usize::from(self.setup.behaviour)).or(variant.idles.first()));
+        list.and_then(|list| {
+            let falls = list.iter().find(|&&(_, weight)| {
+                let here = roll < i64::from(weight);
+                roll -= i64::from(weight);
+                here
+            });
+            falls.or(list.last()).map(|&(anim, _)| anim)
+        })
     }
 
     /// State 2 without an enemy: another clip each time one ends, or a walk.
@@ -120,7 +131,7 @@ impl MonsterBrain {
         }
         if distance(position, goal) < THERE {
             // One time in four it goes on to another place at once.
-            let on = if self.setup.behaviour == HIDES { HIDING } else if self.fight.random() & 3 == 0 { WANDERING } else { RESTING };
+            let on = if self.setup.behaviour == WAITS { HIDING } else if self.fight.random() & 3 == 0 { WANDERING } else { RESTING };
             return self.switch(on);
         }
         let place = match self.path.as_ref().map_or(Lead::Goes(goal), |path| path.lead) {
