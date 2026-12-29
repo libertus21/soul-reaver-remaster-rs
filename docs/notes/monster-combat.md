@@ -449,7 +449,7 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
   its place and gives up after 4000 ms.
 - The bodies that Raziel, his weapons and his bolts hit are where the clip of the
   monster has them, without the blend from the clip before. One that stands idle has them as
-  its first idle clip begins. Walls, impaling markers and throws still take the resting model.
+  its first idle clip begins. The walls that stop its body still take the resting model.
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
 - The flames and what monsters throw hurt only Raziel, and nobody standing in between keeps them
   from throwing.

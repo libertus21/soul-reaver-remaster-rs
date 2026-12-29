@@ -762,9 +762,25 @@ impl MonsterBrain {
             return own;
         }
         let Some(moves) = self.setup.moves.as_ref() else { return Vec::new() };
-        let (anim, time) = self.fight.play.map_or((moves.stands, 0), |play| (Some(play.anim), play.time()));
-        let body = anim.and_then(|anim| moves.body_at(anim, time)).unwrap_or_else(|| moves.body.clone());
+        let body = self.posed(|anim, time| moves.body_at(anim, time)).unwrap_or_else(|| moves.body.clone());
         body.into_iter().map(|(centre, radius)| (perception::body_point(position, centre, self.facing()), radius)).collect()
+    }
+
+    /// The widest of them, the first if two are.
+    pub fn widest_sphere(&self, position: [i32; 3]) -> Option<([i32; 3], i32)> {
+        self.body(position).into_iter().reduce(|widest, sphere| if sphere.1 > widest.1 { sphere } else { widest })
+    }
+
+    /// Where its bone 3 is: the point that a marker or a staff holds.
+    pub fn spine(&self, position: [i32; 3]) -> [i32; 3] {
+        let bone = self.setup.moves.as_ref().map_or([0; 3], |moves| self.posed(|anim, time| moves.spine_at(anim, time)).unwrap_or(moves.impaled_at));
+        perception::body_point(position, bone, self.facing())
+    }
+
+    /// What `at` finds in the clip it plays, or in how it stands.
+    fn posed<T>(&self, at: impl Fn(usize, i64) -> Option<T>) -> Option<T> {
+        let (anim, time) = self.fight.play.map_or((self.setup.moves.as_ref()?.stands, 0), |play| (Some(play.anim), play.time()));
+        at(anim?, time)
     }
 
     /// The bone its attack strikes with.
@@ -1021,15 +1037,20 @@ pub(crate) mod tests {
         let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
         moves.body = vec![([0, 0, 400], 90)];
         moves.postures = vec![vec![vec![[0, 0, 300]], vec![[0, -200, 100]]]; 2];
+        (moves.spines, moves.impaled_at) = (vec![vec![[0, 0, 350], [0, -100, 150]]; 2], [0, 0, 500]);
         let step = moves.clip(0).expect("a clip").key_time;
         assert_eq!(moves.body_at(0, 0), Some(vec![([0, 0, 300], 90)]));
         assert_eq!(moves.body_at(0, step / 2), Some(vec![([0, -100, 200], 90)]), "between two keys");
         assert_eq!(moves.body_at(0, step * 9), Some(vec![([0, -200, 100], 90)]), "it stays at the last one");
-        assert_eq!(moves.body_at(9, 0), None);
+        assert_eq!((moves.body_at(9, 0), moves.spine_at(0, step / 2)), (None, Some([0, -50, 250])));
         brain.stand();
         assert_eq!(brain.body([10, 20, 30])[0].0[2], 430, "at rest, when it is not known how it stands");
         Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).stands = Some(0);
-        assert_eq!(brain.body([10, 20, 30])[0], ([10, 20, 330], 90));
+        assert_eq!((brain.body([10, 20, 30])[0], brain.spine([10, 20, 30])), (([10, 20, 330], 90), [10, 20, 380]));
+        let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+        moves.body = vec![([0; 3], 80), ([1, 0, 0], 95), ([2, 0, 0], 95)];
+        moves.postures.clear();
+        assert_eq!(brain.widest_sphere([0; 3]), brain.body([0; 3]).get(1).copied(), "the first of two alike");
     }
 
     #[test]
