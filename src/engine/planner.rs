@@ -226,11 +226,11 @@ impl Around<'_> {
     }
 
     /// Whether a body walks straight from one place to another, as far as it looks.
-    fn ahead(&self, from: Place, to: Place) -> bool {
+    fn ahead(&self, from: Place, to: Place, swims: bool) -> bool {
         let length = far(from, to);
         let part = |axis: usize| from[axis] + (i64::from(to[axis] - from[axis]) * LOOKS_AHEAD / length) as i32;
         let to = if length > LOOKS_AHEAD { [part(0), part(1), part(2)] } else { to };
-        LINE_HEIGHTS.iter().all(|&height| self.passes(from, to, height))
+        if swims { self.passes(from, to, 0) } else { LINE_HEIGHTS.iter().all(|&height| self.passes(from, to, height)) }
     }
 
     /// What is near `at` in some unit.
@@ -521,21 +521,21 @@ impl Planner {
         let (Some(one), Some(two)) = (self.nodes.get(from), self.nodes.get(to)) else { return };
         let free = match (one.surface.min(two.surface), one.surface.max(two.surface)) {
             (Surface::Floor, Surface::Floor) | (Surface::Ceiling, Surface::Ceiling) => LINE_HEIGHTS.iter().all(|&height| around.passes(one.at, two.at, height)),
-            // Over the edge of the water: nothing here swims after anybody yet.
+            // Over the edge of the water: nothing here leaps out of it or in yet.
             (Surface::Floor, Surface::Water) => false,
             _ => around.passes(one.at, two.at, 0),
         };
         self.note(from, to, free);
     }
 
-    /// The shortest path over the floor from the place put at `start` to the goal.
-    fn search(&self, start: Place) -> Option<Vec<(Place, Surface)>> {
+    /// The shortest path over the floor, or through the water, from the place put at `start` to the goal.
+    fn search(&self, start: Place, swims: bool) -> Option<Vec<(Place, Surface)>> {
         let start = self.nodes.iter().rposition(|node| flat(start, node.at) < 0xB)?;
         let goal = self.first(Kind::Goal)?;
         if self.nodes[goal].joined & !(1 << goal) == 0 {
             return None;
         }
-        let walks = |index: usize| self.nodes[index].surface == Surface::Floor;
+        let walks = |index: usize| self.nodes[index].surface == Surface::Floor || swims && self.nodes[index].surface == Surface::Water;
         let joined = |from: usize, to: usize| self.nodes[from].tried & self.nodes[from].joined & 1 << to != 0;
         let place = |index: usize| (self.nodes[index].at, self.nodes[index].surface);
         if joined(start, goal) && walks(start) && walks(goal) {
@@ -631,6 +631,7 @@ pub struct Path {
     places: Vec<(Place, Surface, Mark)>,
     current: usize,
     tries: u32,
+    pub swims: bool,
     pub lead: Lead,
     /// The clip that the monster played and where it was, to tell when it begins
     /// again.
@@ -639,7 +640,7 @@ pub struct Path {
 
 impl Default for Path {
     fn default() -> Self {
-        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, lead: Lead::Looks, played: (0, 0) }
+        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, swims: false, lead: Lead::Looks, played: (0, 0) }
     }
 }
 
@@ -676,7 +677,7 @@ impl Path {
             }
             Step::Looks => {
                 self.tries += 1;
-                if let Some(path) = planner.search(self.start) {
+                if let Some(path) = planner.search(self.start, self.swims) {
                     self.places = path.into_iter().take(MOST_STEPS).map(|(at, surface)| (at, surface, Mark::New)).collect();
                     (self.step, self.current) = (Step::Follows, 1);
                 } else if self.tries > GIVES_UP {
@@ -689,7 +690,7 @@ impl Path {
             }
             Step::Straight => {
                 let good = far(at, target) <= STILL_GOOD || self.place().is_some_and(|end| far(end, target) <= STILL_GOOD);
-                if !good || !around.ahead(at, target) {
+                if !good || !around.ahead(at, target, self.swims) {
                     self.starts_again(planner);
                 }
             }
@@ -708,7 +709,7 @@ impl Path {
         self.current = self.current.min(self.places.len() - 1);
         let mut to = self.places[self.current].0;
         if self.places[self.current].2 == Mark::Tried {
-            if !around.ahead(at, to) {
+            if !around.ahead(at, to, self.swims) {
                 if self.current > 0 && self.places[self.current - 1].2 == Mark::Skipped {
                     self.goes_back();
                 } else {
@@ -804,18 +805,18 @@ mod tests {
         assert!(units[0].ways.hit([0, 1000, -100], [0, 1000, 100]).is_none());
         let around = around(&units);
         assert_eq!(around.rests([0, 1000, 50]).map(|(at, surface, unit)| (at, surface, unit)), Some(([0, 1000, 10], Surface::Floor, 1)));
-        assert!(!around.ahead([0, 500, 0], [0, -500, 0]) && around.ahead([3000, 500, 0], [3000, -500, 0]));
-        assert!(around.ahead([0, 3000, 0], [0, -500, 0]), "it does not look that far");
+        assert!(!around.ahead([0, 500, 0], [0, -500, 0], false) && around.ahead([3000, 500, 0], [3000, -500, 0], false));
+        assert!(around.ahead([0, 3000, 0], [0, -500, 0], false), "it does not look that far");
     }
 
     #[test]
     fn a_wall_and_a_step_down_are_in_the_way() {
-        assert!(!around(&room(300)).ahead([0, 500, 0], [0, -500, 0]));
+        assert!(!around(&room(300)).ahead([0, 500, 0], [0, -500, 0], false));
         // A floor 600 under the other one, open to its side.
         let points = [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0], [0, 1000, 0], [1000, 0, -600], [2000, 0, -600], [2000, 1000, -600], [1000, 1000, -600]];
         let ways = Arc::new(Ways::new(&points, &[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]));
         let units = [Near { unit: 1, shift: [0; 3], ways, water: None }];
-        assert!(!around(&units).ahead([700, 500, 0], [1400, 500, -600]));
+        assert!(!around(&units).ahead([700, 500, 0], [1400, 500, -600], false));
     }
 
     #[test]

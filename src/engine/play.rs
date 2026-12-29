@@ -3904,6 +3904,11 @@ fn turn_monsters(poses: &mut Vec<ActorPose>, unit: &FrameState) {
             let yaw_binary = brain.facing() as f32;
             poses.push(ActorPose { actor: id, yaw_binary, animation: None, events: Vec::new(), position: None, rotation: None });
         }
+        // One that swims lies in the water.
+        let floats = unit.live().get(id).ok().and_then(|object| brain.floats_at(object.position));
+        if let Some((pose, (position, rotation))) = poses.iter_mut().find(|pose| pose.actor == id).zip(floats) {
+            (pose.yaw_binary, pose.position, pose.rotation) = (0.0, Some(position), Some(rotation));
+        }
     }
 }
 

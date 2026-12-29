@@ -27,6 +27,10 @@ impl MonsterBrain {
         self.thirsty = self.setup.variant_index == POSSESSED && self.setup.model_flags & VAMPIRE != 0;
     }
 
+    pub(super) fn is_thirsty(&self) -> bool {
+        self.thirsty
+    }
+
     /// State 27's entry.
     pub(super) fn starts_to_drink(&mut self) {
         let lasts = self.combat().map_or(0, |combat| combat.drink.lasts_ms);

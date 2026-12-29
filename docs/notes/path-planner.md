@@ -76,8 +76,8 @@ Each kind of monster names the surfaces it may use. Those that walk use floors.
 - **Dumah** (`dumah.md`). The same, with his own turn rates.
 - **Wandering** (`monster-wander.md`). While it looks, the monster turns to its place; without a way it
   rests again.
-- Melchiah, whose lines pass bars, and the monsters that swim or climb use it
-  too in the original.
+- **The vampires that swim** (`monster-swim.md`). Their lines may cross water.
+- Melchiah, whose lines pass bars, and the monsters that climb use it too in the original.
 
 ## 5. What this means in play
 
@@ -94,5 +94,5 @@ a line between two places meets.
 - Each unit has its own net around Raziel, instead of one for the game.
 - The objects of the other units do not stop a line.
 - Each net has its own random sequence.
-- Melchiah does not use it yet. Those that swim or climb find only ways over floors:
-  the lines into water are not joined.
+- Melchiah does not use it yet. Those that climb find only ways over floors,
+  and lines from a floor into water are not joined.

@@ -84,6 +84,11 @@ impl Daytime {
         }
     }
 
+    /// How much of the sun there is, 0 to 1.
+    pub fn sun(&self) -> f64 {
+        f64::from(self.look(None).sun) / f64::from(ONE)
+    }
+
     pub fn look(&self, hours: Option<&Hours>) -> Look {
         let (minute, phase) = (self.minute() as i32 % 60, self.phase());
         let sun = match phase {

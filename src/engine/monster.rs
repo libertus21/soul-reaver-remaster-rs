@@ -16,6 +16,7 @@ use crate::engine::monster_lurk::{Lurk, LURKING};
 use crate::engine::monster_cling::Cling;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
+use crate::engine::monster_swim::Swim;
 use crate::engine::monster_wander::{Wander, WANDERING};
 use crate::engine::drinking::{self, DRINKING};
 use crate::engine::monster_hurt::{DODGING, FALLING, Hurt, SWIMMING};
@@ -255,7 +256,7 @@ pub fn initial_state(behaviour: u8, on_ground: bool) -> i32 {
 /// Hunters and villagers.
 pub const HUMANS: u32 = 0xC000;
 /// The swimmers' and the wall crawlers' kinds.
-const SWIMMER: u32 = 0x82;
+pub const SWIMMER: u32 = 0x82;
 pub const CRAWLER: u32 = 0x102;
 /// A crawler with a floor this near under it does not look for a wall.
 pub const CRAWLER_FLOOR: i32 = 320;
@@ -302,6 +303,7 @@ pub struct MonsterBrain {
     pub burrow: Burrow,
     pub lurk: Lurk,
     pub cling: Cling,
+    pub(super) swim: Option<Swim>,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
     /// What it remembers of the player.
@@ -367,6 +369,7 @@ impl MonsterBrain {
             burrow: Burrow::default(),
             lurk: Lurk::default(),
             cling: Cling::default(),
+            swim: None,
             facing,
             sensed: None,
             clock: 0,
@@ -632,12 +635,13 @@ impl MonsterBrain {
             act.step = [0; 2];
             return act;
         }
-        if self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
+        if self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {
             if std::mem::take(&mut self.entry_pending) {
                 self.enter_hurt(position);
+                self.hurts_in_water();
             }
             let push = self.pushed();
             act.step = [0, 1].map(|axis| act.step[axis] + push[axis]);

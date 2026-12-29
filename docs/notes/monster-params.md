@@ -288,7 +288,7 @@ because shipped `sluagh` sit up to about 50 units under their floor.
 - stage 18 creates a `MonsterBrain`, by its `Footing` (`FrameState::footing`);
 - one in the air falls when its plane is up and no scene holds it (`FrameState::tick_flights`);
 - ours: one with no floor under it stays where it is;
-- a swimmer in state 18 does not act yet;
+- a swimmer in state 18 plunges (`monster-swim.md`);
 - `--input-script` runs print `monsters count=N states=state:count,...`.
 
 **Measured:**
