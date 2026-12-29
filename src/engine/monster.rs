@@ -294,6 +294,12 @@ pub struct MonsterBrain {
     state: i32,
     previous: i32,
     entry_pending: bool,
+    /// The id of the unit that Raziel is in.
+    foe_unit: Option<i16>,
+    /// The last place that it had in a unit where it may be, and whether it is in
+    /// another one.
+    allowed_at: Option<[i32; 3]>,
+    pub(super) astray: bool,
     /// It does nothing where it was placed: a crawler on its wall, or a
     /// monster with nothing to fall on.
     pub(super) stays: bool,
@@ -363,6 +369,9 @@ impl MonsterBrain {
             state: NO_STATE,
             previous: NO_STATE,
             entry_pending: false,
+            foe_unit: None,
+            allowed_at: None,
+            astray: false,
             stays: false,
             comes_out: false,
             watched: None,
@@ -410,6 +419,7 @@ impl MonsterBrain {
     pub fn travels(&mut self, shift: [i32; 3], position: [i32; 3], marks: &[([i32; 3], u16)]) {
         let moved = |at: [i32; 3]| [0, 1, 2].map(|axis| at[axis] + shift[axis]);
         (self.home, self.stays) = (moved(self.home), false);
+        self.allowed_at = self.allowed_at.map(moved);
         if let Some(Duty::Walk(at)) = &mut self.duty {
             *at = moved(*at);
         }
@@ -605,10 +615,29 @@ impl MonsterBrain {
         }
     }
 
+    /// Command 14: whether it may go into the unit with this id.
+    fn may_be_in(&self, unit: Option<i16>) -> bool {
+        self.setup.zones.is_empty() || unit.is_none_or(|unit| self.setup.zones.contains(&unit))
+    }
+
+    pub(super) fn follows_him(&self) -> bool {
+        self.may_be_in(self.foe_unit)
+    }
+
+    /// Where it goes back to from a unit that it may not be in.
+    pub(super) fn way_back(&self) -> Option<[i32; 3]> {
+        self.allowed_at.filter(|_| self.astray)
+    }
+
+    /// Raziel is in the unit with this id.
+    pub fn hears_where(&mut self, unit: Option<i16>) {
+        self.foe_unit = unit;
+    }
+
     /// One tick of the modelled part of the monster process
     /// (`docs/notes/monster-perception.md` §4): report a newly noticed enemy,
     /// run the state, then the entry of a state it switched to.
-    /// `zone` is the id of the unit both the monster and the player are in.
+    /// `zone` is the id of the unit that the monster is in.
     /// Returns the step its clip takes and the damage it deals.
     pub fn think(&mut self, position: [i32; 3], prey: &Prey, zone: Option<i16>, walls: &CollisionMesh) -> MonsterAct {
         self.clock += 1;
@@ -670,8 +699,11 @@ impl MonsterBrain {
         if let Some(record) = self.sensed.as_mut() {
             record.fresh = false;
         }
-        let allowed = self.setup.zones.is_empty()
-            || zone.is_none_or(|zone| self.setup.zones.contains(&zone));
+        let allowed = self.may_be_in(zone);
+        self.astray = !allowed;
+        if allowed {
+            self.allowed_at = Some(position);
+        }
         let calm = matches!(self.state, 2 | WANDERING);
         match self.state {
             2 => {
@@ -681,7 +713,7 @@ impl MonsterBrain {
                     let reach = i64::from(self.setup.distance_b);
                     if self.scared(record.distance) {
                         self.switch(FLEEING);
-                    } else if self.setup.behaviour != 7 || record.distance <= reach {
+                    } else if (self.setup.behaviour != 7 || record.distance <= reach) && self.may_be_in(self.foe_unit) {
                         self.switch(13);
                     } else {
                         self.turn_toward(position, target);
@@ -705,7 +737,7 @@ impl MonsterBrain {
             DRINKING => self.drink(position, prey, enemy, &mut act),
             1 => {
                 if !self.tunnels(position, prey, enemy, &mut act.place) {
-                    self.chase(position, prey, enemy, allowed);
+                    self.chase(position, prey, enemy);
                 }
             }
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
@@ -938,6 +970,37 @@ mod tests {
         villager.setup.variant.enemies = 2;
         step(&mut villager, prey(0, -1000, false));
         assert_eq!(villager.state(), 2);
+    }
+
+    #[test]
+    fn it_does_not_follow_him_into_a_unit_that_it_may_not_be_in() {
+        let mut brain = watcher();
+        brain.setup.zones = vec![385];
+        brain.hears_where(Some(7));
+        step(&mut brain, prey(0, -3000, true));
+        brain.switch(2);
+        for _ in 0..300 {
+            step(&mut brain, prey(0, -3000, true));
+        }
+        assert_eq!(brain.state(), 2, "it only watches");
+        brain.hears_where(Some(385));
+        step(&mut brain, prey(0, -3000, true));
+        step(&mut brain, prey(0, -3000, true));
+        assert_ne!(brain.state(), 2);
+    }
+
+    #[test]
+    fn out_of_its_units_it_goes_back_to_where_it_was() {
+        let mut brain = watcher();
+        brain.setup.zones = vec![385];
+        let him = prey(0, -3000, true);
+        step(&mut brain, him);
+        brain.travels([500, 0, 0], [500, 0, 0], &[]);
+        brain.switch(1);
+        brain.think([900, 0, 0], &him, Some(7), &CollisionMesh::default());
+        assert_eq!((brain.state(), brain.seeks([900, 0, 0], &him)), (1, Some([500, 0, 0])));
+        brain.think([500, 0, 0], &him, Some(385), &CollisionMesh::default());
+        assert_ne!(brain.seeks([500, 0, 0], &him), Some([500, 0, 0]), "it is back");
     }
 
     #[test]

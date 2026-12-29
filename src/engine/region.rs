@@ -245,12 +245,12 @@ impl Region {
         let seen: Vec<_> = seen.filter_map(|place| Some((self.units.get(&place.name)?.world().camera_walls(), place.shift))).collect();
         main.tell_sight_beyond(&seen);
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
-        self.tell_roamers(main);
         self.tell_ways(main);
         self.tell_monsters(main);
         self.pass_blocks(main);
         self.pass_throws(main);
         self.pass_sent(main);
+        self.tell_doorsteps(main);
         if let Some(room) = main.gate_target() {
             if let Some(unit) = self.units.get_mut(room) {
                 unit.seen_through_gate();
@@ -268,30 +268,52 @@ impl Region {
         Ok(())
     }
 
-    /// The monster that goes from unit to unit is told the terrain behind the
-    /// doorways of the one it is in: the original tries that of every unit.
-    fn tell_roamers(&mut self, main: &mut FrameState) {
+    /// Each monster near a doorway is told the terrain behind it: the original tries that
+    /// of every unit.
+    fn tell_doorsteps(&mut self, main: &mut FrameState) {
         let home = key(&main.world().level.name);
-        let mut names = self.units.keys().cloned().chain([home.clone()]);
-        let found = names.find_map(|name| {
-            let unit = if name == home { &*main } else { self.units.get(&name)? };
-            Some((unit.roamer_at()?, name, unit))
-        });
-        let Some((at, name, unit)) = found else { return };
-        let shift = |name: &String| if *name == home { Some([0; 3]) } else { self.places.iter().find(|place| place.name == *name).map(|place| place.shift) };
-        let Some(here) = shift(&name) else { return };
-        let mut ground = CollisionMesh::default();
-        for door in unit.world().doorways.iter().filter(|door| !door.warp) {
-            let target = key(&door.target);
-            let next = if target == home { Some(&*main) } else { self.units.get(&target) };
-            let Some((next, there)) = next.zip(shift(&target)) else { continue };
-            let shift = std::array::from_fn(|axis| there[axis] - here[axis]);
-            ground.take_surfaces(next.world().monster_walls(), shift, at, FLOOR_REACH);
-            ground.take_walls(next.world().monster_walls(), shift, at, WALL_REACH, true);
-            ground.take_sight(next.world().monster_walls(), shift, at, WALL_REACH);
+        let near: BTreeSet<&str> = self.places.iter().map(|place| place.name.as_str()).chain([home.as_str()]).collect();
+        let mut told = Vec::new();
+        for &name in &near {
+            let unit = |name: &str| if name == home { Some(&*main) } else { self.units.get(name) };
+            let Some(own) = unit(name) else { continue };
+            let roamers = own.roamers();
+            if roamers.is_empty() {
+                continue;
+            }
+            let mut open = Vec::new();
+            let mut beside: BTreeSet<(String, [i32; 3])> = BTreeSet::new();
+            for door in own.world().doorways.iter().filter(|door| !door.warp) {
+                let target = key(&door.target);
+                let there = unit(&target).filter(|_| near.contains(target.as_str()));
+                let Some(corner) = there.and_then(|unit| twin(&unit.world().doorways, door)).map(|twin| twin.corner) else { continue };
+                open.push(door.number);
+                beside.insert((target, std::array::from_fn(|axis| door.corner[axis] - corner[axis])));
+            }
+            for (id, at) in roamers {
+                let mut ground = CollisionMesh::default();
+                for (target, shift) in &beside {
+                    let next = unit(target).expect("it is loaded");
+                    let walls = next.world().monster_walls();
+                    ground.take_surfaces(walls, *shift, at, FLOOR_REACH);
+                    ground.take_walls(walls, *shift, at, WALL_REACH, true);
+                    ground.take_sight(walls, *shift, at, WALL_REACH);
+                    for door in next.closed_doors() {
+                        ground.take_walls(door, *shift, at, WALL_REACH, false);
+                        ground.take_sight(door, *shift, at, WALL_REACH);
+                    }
+                }
+                for door in own.closed_doors() {
+                    ground.take_walls(door, [0; 3], at, WALL_REACH, false);
+                    ground.take_sight(door, [0; 3], at, WALL_REACH);
+                }
+                told.push((name.to_owned(), id, at, ground, open.clone()));
+            }
         }
-        let unit = if name == home { main } else { self.units.get_mut(&name).expect("it was there") };
-        unit.set_roamer_ground(ground);
+        for (name, id, at, ground, open) in told {
+            let unit = if name == home { &mut *main } else { self.units.get_mut(&name).expect("it was there") };
+            unit.set_ground(id, at, ground, open);
+        }
     }
 
     /// Every unit with monsters is told the ways through the ones around it: the
@@ -411,6 +433,10 @@ impl Region {
             let there = if target == home { Some(&mut *main) } else { self.units.get_mut(&target) };
             let now = thrown.zip(there).and_then(|(thrown, unit)| unit.put_thrown(thrown, shift));
             if let Some((id, now)) = passing.monster().zip(now) {
+                let number = |name: &String| if *name == home { Some(main.unit_number()) } else { self.units.get(name).map(FrameState::unit_number) };
+                if let Some((was, is)) = number(&from).zip(number(&target)) {
+                    main.foe_goes((was, id), (is, now));
+                }
                 self.changes.push(Change { from: (from, id), to: (target, now) });
             }
         }
@@ -667,6 +693,36 @@ mod tests {
         let end = saved(&region, &main);
         assert!(end.gone.contains(&9) && !end.things.contains_key(&9));
         assert!(region.remember(&main).units["a"].gone.is_empty());
+    }
+
+    /// He throws one from `a` along `+Y` through a doorway into `b`, whose zero is
+    /// 1000 along `+X`.
+    #[test]
+    fn a_vampire_flies_through_a_doorway_and_lands_in_the_next_unit() {
+        use crate::engine::{frame::tests::flung, clock::ObjectTick};
+        let wall = [[-5000, 1000, -5000], [15000, 1000, -5000], [-5000, 1000, 15000]];
+        let run = |loaded: bool| {
+            let mut main = flung(Doorway { target: "b".into(), target_number: 7, number: 1, corner: [1000, 1000, 0], faces: vec![wall], ..Doorway::default() });
+            let mut region = Region::default();
+            if loaded {
+                let mut next = flung(Doorway { target: "a".into(), target_number: 1, number: 7, corner: [0, 1000, 0], ..Doorway::default() });
+                next.clear_monsters();
+                region.units.insert("b".into(), next);
+            }
+            region.join(&main);
+            for tick in 40..200 {
+                region.tick(&mut main).expect("a tick");
+                main.run_tick(ObjectTick::step(tick)).expect("a tick");
+            }
+            let there = region.units.get("b").map_or(Vec::new(), |unit| unit.monster_places());
+            (main.monster_places(), there, region.take_changes().len())
+        };
+        let (here, there, changes) = run(true);
+        let [at] = there[..] else { panic!("one there: {here:?} {there:?}") };
+        assert!(here.is_empty() && at[0] == -1000 && at[1] > 1000 && at[2] == 0, "{at:?}");
+        assert_eq!(changes, 1);
+        let (here, ..) = run(false);
+        assert!(here.len() == 1 && here[0][1] < 1000, "nothing is behind it: {here:?}");
     }
 
     #[test]

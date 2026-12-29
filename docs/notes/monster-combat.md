@@ -439,8 +439,6 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 - A blow only hurts Raziel, never another monster.
 - Without the clips on disk, a blow lands when he is within the attack's distance
   + 150, 45° of its front and 250 of its height.
-- A monster at the edge of the room next to his does not always cross into it, and
-  its lunge falls short.
 - The room around it is measured when it is needed. The original refreshes one
   of eight directions per frame.
 - Each monster has its own random sequence. The original shares one.
@@ -457,7 +455,7 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 - A wall between the monster and the bone that throws does not stop what it throws. The original looks.
 - A knife begins to turn from upright, not from how the hand held it.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
-- The way back into an allowed unit is not modelled: it waits.
+- A monster placed in a unit that it may not be in waits there: it has no last allowed place.
 - Behind a warp gate nobody hears a call or counts as an ally.
 - A monster that stands in the next unit cannot be grabbed or stabbed from this one.
 - A monster knows of its allies at every tick, not at its turn, and takes no account

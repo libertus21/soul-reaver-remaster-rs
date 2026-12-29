@@ -47,6 +47,12 @@ impl FrameState {
         self.world.level.unit_id.map_or(-1, i32::from)
     }
 
+    /// The one he fights has gone into another unit.
+    pub fn foe_goes(&mut self, was: (i32, LiveId), is: (i32, LiveId)) {
+        let [was, is] = [was, is].map(|(unit, id)| Who { unit, id });
+        self.foe.goes(was, is);
+    }
+
     /// Those of this unit in the plane of Raziel, for the other units.
     pub fn monsters_from_afar(&self, shift: [i32; 3]) -> Vec<Afar> {
         let here = self.monsters.iter().filter(|(id, brain)| self.awake(brain) && !self.cast.away(**id));

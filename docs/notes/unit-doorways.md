@@ -46,7 +46,9 @@ when the step goes from its front, or from the face itself, to behind it, and
 through the triangle. The front of all 1800 unit-changing faces is inside the
 unit, so only leaving fires them.
 
-For the player, signal 18 asks for the change, which happens one tick later.
+For the player, signal 18 asks for the change, which happens one tick later. Any other
+object that nothing holds is of the unit behind the face at once, if that is loaded. If it is
+not, the object is hidden and stops (CONFIRMED).
 
 ## 3. Arriving
 
@@ -99,7 +101,22 @@ unit and into it, or between two around it.
 - It has no number in the new unit, as a weapon that he carries there, so the
   scripts of its own unit do not see it any more.
 - If that unit is not loaded, it flies on in its own and is lost there, as before.
-- How the original hands them over was not read.
+- The original changes the unit of any object that crosses a face (§2).
+
+### Monsters that go through a doorway
+
+A monster walks, swims or flies into the next unit, whichever unit Raziel is in. Near a
+doorway it is stopped and held by the terrain and the closed doors of the units behind it
+(`Region::tell_doorsteps`, `src/engine/frame/passing.rs`).
+
+- It keeps its record in its own unit, so scripts and saved games still know it.
+- Raziel goes on facing it.
+- Only its own steps and flights take it through. Bodies that push each other do not.
+- Command 14 says which units it may be in (`monster-combat.md` §5).
+
+Differences from the original: bosses stay in their rooms, except Dumah once he is free, and a
+monster stays on this side of a doorway whose unit is not loaded. It is told that terrain again
+every 16 ticks or 64 units, so for that long a door that has just moved still counts as it was.
 
 ### Shafts
 

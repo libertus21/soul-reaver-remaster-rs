@@ -872,7 +872,7 @@ pub struct FrameState {
     floor_beyond: CollisionMesh,
     /// The terrain of the units around this one, by the monster that goes from one
     /// to another.
-    roamer_ground: CollisionMesh,
+    grounds: BTreeMap<LiveId, passing::Ground>,
     /// The ways through this unit and the ones around it, for the monsters that
     /// look for theirs. They go on every other tick.
     planner: Planner,
@@ -1142,7 +1142,7 @@ impl FrameState {
             movers: BTreeMap::new(),
             solids: BTreeMap::new(),
             floor_beyond: CollisionMesh::default(),
-            roamer_ground: CollisionMesh::default(),
+            grounds: BTreeMap::new(),
             planner: Planner::default(),
             ways_beyond: Vec::new(),
             afar: Vec::new(),
@@ -1542,6 +1542,7 @@ impl FrameState {
         std::mem::swap(&mut self.spare_knife, &mut next.spare_knife);
         std::mem::swap(&mut self.missiles, &mut next.missiles);
         (self.passing, next.passing) = (Vec::new(), Vec::new());
+        std::mem::swap(&mut self.grounds, &mut next.grounds);
         std::mem::swap(&mut self.bolts, &mut next.bolts);
         std::mem::swap(&mut self.souls, &mut next.souls);
         std::mem::swap(&mut self.flights, &mut next.flights);
@@ -3211,6 +3212,7 @@ impl FrameState {
             brain.sees_water(self.world.level.water);
             brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
             brain.sees_realm(&self.realm, self.guest.is_none());
+            brain.hears_where(if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
             if brain.digs() {
                 Self::feels_ground(&self.world, brain, object.position, &prey);
             }
@@ -3229,7 +3231,7 @@ impl FrameState {
                 }
             }
             if let Some(to) = act.swims {
-                if brain.is_free()
+                if brain.goes_anywhere()
                     && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis))
                 {
                     self.passing.push(passing);
@@ -3251,7 +3253,7 @@ impl FrameState {
             } else if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
-                let beyond = brain.is_free().then_some(&self.roamer_ground);
+                let beyond = self.grounds.get(id).map(|ground| &ground.mesh);
                 let mut to = if posed {
                     body_step(walls, beyond, brain, &was, object.position, act.step)
                 } else {
@@ -3264,7 +3266,7 @@ impl FrameState {
                 // makes it.
                 let led = brain.duty() || brain.state() == crate::engine::monster_hurt::REELING;
                 let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
-                if brain.is_free()
+                if brain.goes_anywhere()
                     && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, pelvis)
                 {
                     self.passing.push(passing);
@@ -3472,7 +3474,7 @@ impl FrameState {
                 self.flights.insert(id, Flight::leap(speed));
             }
         }
-        let hangs = |id: LiveId, brain: &MonsterBrain| self.live.get(id).is_ok_and(|body| self.footing(body.position, &brain.setup) == Footing::Air);
+        let hangs = |id: LiveId, brain: &MonsterBrain| self.live.get(id).is_ok_and(|body| self.footing(body.position, &brain.setup) == Footing::Air && !self.lies_beyond(id, body.position));
         let limp = self.monsters.iter().filter(|(id, brain)| brain.limp() && !waits(**id, brain) && !self.flights.contains_key(id));
         let limp: Vec<LiveId> = limp.filter(|(id, brain)| hangs(**id, brain)).map(|(id, _)| *id).collect();
         self.flights.extend(limp.into_iter().map(|id| (id, Flight::dropped())));
@@ -3493,14 +3495,26 @@ impl FrameState {
             let across = [travel[0], travel[1], 0];
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
             let walls = self.world.monster_walls();
+            let around = self.grounds.get(&id);
             let wanted = [0, 1, 2].map(|axis| from[axis] + travel[axis]);
             let posed = brain.body(from);
-            let bump = walls.bumped(&posed, &brain.body(wanted)).filter(|bump| bump.by[..2] != [0; 2]);
+            let hits = |walls: &CollisionMesh| walls.bumped(&posed, &brain.body(wanted)).filter(|bump| bump.by[..2] != [0; 2]);
+            let bump = hits(walls).or_else(|| hits(&around?.mesh));
             let mut to = match bump {
                 Some(bump) => [wanted[0] + bump.by[0], wanted[1] + bump.by[1], from[2]],
                 None if posed.is_empty() => walls.sweep(from, across, body),
                 None => [wanted[0], wanted[1], from[2]],
             };
+            // Through a doorway it goes on in the unit behind it, unless that is not there.
+            let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+            let through = [to[0], to[1], from[UP] + travel[UP]];
+            let out = if brain.goes_anywhere() { Self::walks_out(&self.world.doorways, id, from, through, pelvis) } else { None };
+            if out.as_ref().is_some_and(|out| !around.is_some_and(|around| around.open.contains(&out.door.number))) {
+                to = from;
+            } else if let Some(out) = out {
+                self.passing.push(out);
+                continue;
+            }
             let blocked = (to[0] - wanted[0]).abs() + (to[1] - wanted[1]).abs() > 1;
             let mut wound = None;
             if blocked {
@@ -3535,7 +3549,8 @@ impl FrameState {
             }
             to[UP] = from[UP] + travel[UP];
             let ground = if walls.has_ground() {
-                walls.ground_height(to[0], to[1], from[UP].max(to[UP]) + MONSTER_STEP_HEIGHT)
+                let under = |mesh: &CollisionMesh| mesh.ground_height(to[0], to[1], from[UP].max(to[UP]) + MONSTER_STEP_HEIGHT);
+                under(walls).or_else(|| under(&around?.mesh))
             } else {
                 None
             };
@@ -3560,6 +3575,12 @@ impl FrameState {
                 self.impale_on_marker(id);
             }
         }
+    }
+
+    /// The floor of another unit is right under it.
+    fn lies_beyond(&self, id: LiveId, at: [i32; 3]) -> bool {
+        let floor = self.grounds.get(&id).and_then(|ground| ground.mesh.ground_height(at[0], at[1], at[UP] + GROUND_PROBE_DEPTH));
+        floor.is_some_and(|floor| (at[UP] - floor).abs() <= GROUND_PROBE_DEPTH)
     }
 
     /// The grab state: the attack button by a stunned monster in front of
@@ -10454,10 +10475,33 @@ pub(crate) mod tests {
             !self.passing.is_empty()
         }
 
+        pub(crate) fn clear_monsters(&mut self) {
+            self.monsters.keys().copied().collect::<Vec<_>>().into_iter().for_each(|id| drop(self.live.despawn(id)));
+            (self.monsters, self.flights) = Default::default();
+        }
+
+        pub(crate) fn monster_places(&self) -> Vec<[i32; 3]> {
+            self.monsters.keys().filter_map(|id| Some(self.live.get(*id).ok()?.position)).collect()
+        }
+
         pub(crate) fn end_of(&mut self, id: LiveId) {
             self.cast.lose_one(id);
             self.live.despawn(id).expect("live");
         }
+    }
+
+    /// A floor, a `door` and a vampire over it that flies to it along `+Y`.
+    pub(crate) fn flung(door: crate::engine::doorway::Doorway) -> FrameState {
+        let mut world = world_with_floor(0, 0);
+        world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 5000)]);
+        world.doorways = vec![door];
+        let mut frame = FrameState::new(world);
+        tick(&mut frame, 0);
+        let object = frame.live.get(frame.player.expect("player")).expect("live").clone();
+        let id = frame.live.spawn(crate::engine::live::LiveObject { name: "skinner".into(), position: [0, 700, 0], class: crate::engine::class::RenderClass::Monster, slot: None, ..object });
+        frame.monsters.insert(id, crate::engine::monster_hurt::tests::wounded(0x42));
+        frame.throw_monster(id, 0x400, [crate::engine::grip::THROW_POWER, crate::engine::grip::THROW_LIFT]);
+        frame
     }
 
     pub(crate) fn throw_at(quads: &[(i32, i32, i32, i32, i32)], set: impl FnOnce(&mut crate::engine::monster::MonsterBrain)) -> (FrameState, LiveId, LiveId) {

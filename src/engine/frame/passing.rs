@@ -35,6 +35,22 @@ impl Passing {
     }
 }
 
+/// A monster this near a doorway is told the terrain behind it.
+const NEAR: i32 = 1024;
+/// That is told again after it has gone so far, or so many ticks.
+const STALE: i32 = 64;
+const LASTS: u64 = 16;
+
+/// The terrain of the units around, near a monster, in the coordinates of its unit.
+#[derive(Debug, Clone, Default)]
+pub struct Ground {
+    at: [i32; 3],
+    until: u64,
+    pub(super) mesh: CollisionMesh,
+    /// The doorways that lead somewhere.
+    pub(super) open: Vec<i32>,
+}
+
 /// It, out of its unit.
 pub enum Thrown {
     Weapon { object: Box<LiveObject>, weapon: Box<Weapon>, missile: Missile, shining: bool },
@@ -50,21 +66,48 @@ impl FrameState {
     }
 
     /// A monster would go `from`..`to`, with its bone 1 `up` from there. If that
-    /// is through a doorway the unit behind it takes it.
+    /// is through a doorway the unit behind it takes it. Without that unit it stays
+    /// on this side.
     pub(super) fn walks_out(doorways: &[Doorway], id: LiveId, from: [i32; 3], to: [i32; 3], up: i32) -> Option<Passing> {
         let high = |at: [i32; 3]| [at[0], at[1], at[2] + up];
         let door = doorways.iter().find(|door| !door.warp && door.crossed(high(from), high(to)))?;
         Some(Passing { what: What::Monster(id), from, step: [0, 1, 2].map(|axis| to[axis] - from[axis]), door: door.clone() })
     }
 
-    /// Where the monster is that goes from unit to unit.
+    #[cfg(test)]
     pub fn roamer_at(&self) -> Option<[i32; 3]> {
         let (id, _) = self.monsters.iter().find(|(_, brain)| brain.is_free())?;
         self.live.get(*id).ok().map(|object| object.position)
     }
 
-    pub fn set_roamer_ground(&mut self, ground: CollisionMesh) {
-        self.roamer_ground = ground;
+    /// The monsters that may soon stand on the terrain of another unit: those near a
+    /// doorway or of another unit, whose last [`Ground`] is no longer right.
+    pub fn roamers(&self) -> Vec<(LiveId, [i32; 3])> {
+        let doorways: Vec<_> = self.world.doorways.iter().filter(|door| !door.warp).collect();
+        if doorways.is_empty() {
+            return Vec::new();
+        }
+        let near = |at: [i32; 3]| {
+            doorways.iter().flat_map(|door| &door.faces).any(|face| {
+                (0..3).all(|axis| face.iter().any(|corner| corner[axis] <= at[axis] + NEAR) && face.iter().any(|corner| corner[axis] >= at[axis] - NEAR))
+            })
+        };
+        let known = |id: &LiveId, at: [i32; 3]| self.grounds.get(id).is_some_and(|ground| ground.until > self.tick_index && (0..3).all(|axis| (ground.at[axis] - at[axis]).abs() < STALE));
+        let roams = self.monsters.iter().filter(|(id, brain)| brain.goes_anywhere() && !self.cast.away(**id));
+        let places = roams.filter_map(|(id, brain)| Some((*id, brain.is_free(), self.live.get(*id).ok()?.position)));
+        places.filter(|(id, free, at)| !known(id, *at) && (*free || self.strays.contains_key(id) || near(*at))).map(|(id, _, at)| (id, at)).collect()
+    }
+
+    /// The terrain around a monster of the units behind the doorways numbered
+    /// `open`, those that are loaded.
+    pub fn set_ground(&mut self, id: LiveId, at: [i32; 3], mesh: CollisionMesh, open: Vec<i32>) {
+        self.grounds.retain(|id, _| self.live.get(*id).is_ok());
+        self.grounds.insert(id, Ground { at, until: self.tick_index + LASTS, mesh, open });
+    }
+
+    /// The closed doors of this unit, for the monsters of others.
+    pub fn closed_doors(&self) -> impl Iterator<Item = &CollisionMesh> {
+        self.interaction.closed()
     }
 
     /// What has gone through a doorway since the last call.

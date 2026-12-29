@@ -450,6 +450,9 @@ impl MonsterBrain {
         if self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some() {
             return None;
         }
+        if self.astray {
+            return self.way_back();
+        }
         let homeward = self.setup.behaviour == 7 && flat_distance(position, self.home()) > i64::from(self.setup.distance_b);
         if homeward { Some(self.home()) } else { self.sensed().map(|_| self.joins().map_or(prey.position, |ally| ally.at)) }
     }
@@ -488,21 +491,25 @@ impl MonsterBrain {
     }
 
     /// State 1: run at the player, or home when too far from it.
-    pub(super) fn chase(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, allowed: bool) {
+    pub(super) fn chase(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
         let leash = i64::from(self.setup.distance_b);
         let leashed = self.setup.behaviour == 7;
         let homeward = leashed && flat_distance(position, self.home()) > leash;
-        if !allowed {
-            // Its way back into an allowed unit is not modelled.
+        let back = self.way_back();
+        if self.astray && back.is_none() {
+            // It was placed there.
             self.stand();
             return;
         }
+        let homeward = homeward || back.is_some();
         let (target, limit) = match enemy {
+            _ if back.is_some() => (back.unwrap_or(position), 0),
             _ if homeward => (self.home(), 0),
             None => return self.switch(2),
             Some(_) if self.thirsty => return self.switch(DRINKING),
             Some(enemy) if self.fires_at(&enemy) => return self.switch(FIRING),
             Some(_) if leashed && flat_distance(prey.position, self.home()) > leash => return self.switch(2),
+            Some(_) if !self.follows_him() => return self.switch(2),
             Some(_) => self.joins().map_or((prey.position, self.reach() - 200), |ally| (ally.at, 0)),
         };
         let distance = flat_distance(position, target);
