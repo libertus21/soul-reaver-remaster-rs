@@ -110,6 +110,9 @@ impl FrameState {
                     let gap = [0, 1, 2].map(|axis| i64::from(live.position[axis] - at[axis]));
                     player_health::approx_distance(gap[0], gap[1]) < MONSTER_REACH && gap[2].abs() < MONSTER_HEIGHT
                 })
+        }) || self.afar.iter().any(|afar| {
+            let gap = [0, 1, 2].map(|axis| i64::from(afar.at[axis] - at[axis]));
+            afar.reachable && !afar.down && player_health::approx_distance(gap[0], gap[1]) < MONSTER_REACH && gap[2].abs() < MONSTER_HEIGHT
         })
     }
 

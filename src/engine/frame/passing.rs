@@ -29,6 +29,11 @@ pub struct Passing {
 }
 
 impl Passing {
+    /// It is already on the other side.
+    pub(super) fn there(self) -> Self {
+        Self { step: [0; 3], ..self }
+    }
+
     /// The monster that goes through.
     pub fn monster(&self) -> Option<LiveId> {
         if let What::Monster(id) = self.what { Some(id) } else { None }
@@ -108,6 +113,11 @@ impl FrameState {
     /// The closed doors of this unit, for the monsters of others.
     pub fn closed_doors(&self) -> impl Iterator<Item = &CollisionMesh> {
         self.interaction.closed()
+    }
+
+    /// Whom he brought through the doorway: who it was in the unit he left, and who it is.
+    pub fn take_brought(&mut self) -> Option<(LiveId, LiveId)> {
+        self.brought.take()
     }
 
     /// What has gone through a doorway since the last call.

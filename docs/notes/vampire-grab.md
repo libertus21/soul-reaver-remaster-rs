@@ -135,6 +135,13 @@ as near as it moves across in a frame. It is put on the floor.
   - left alone, they struggle, drop from the hand and land.
 - Headless `fill1`: a blow landed on him while he held a stunned `morlock`, and it fell at power 10 (the drop).
 
+## Through a doorway
+
+He takes hold of a monster whatever unit it stands in, to throw it or to run it through
+(`FrameState::takes_hold`). Here one of another unit first comes into his (`Region::fetch`),
+in the tick when he presses the button. One that he lets go of beyond the doorway belongs to
+the unit there from then on, and one that he is running through crosses the doorway with him.
+
 ## Limits
 
 - A monster without the bones or clips to hang by is held 200 in front of him (ours).

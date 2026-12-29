@@ -214,6 +214,7 @@ impl Region {
 
     /// One tick of every unit around `main`.
     pub fn tick(&mut self, main: &mut FrameState) -> Result<(), FrameError> {
+        self.fetch(main);
         let names: BTreeSet<String> = self.places.iter().map(|place| place.name.clone()).collect();
         main.wake_scripts(names.iter().filter_map(|name| self.units.get(name)));
         if let Some((name, target, way)) = main.take_worked()
@@ -383,6 +384,22 @@ impl Region {
         }
     }
 
+    /// The monster of the next unit that he grabs or stabs comes into his.
+    fn fetch(&mut self, main: &mut FrameState) {
+        let Some((number, id)) = main.fetches() else { return };
+        let of = |place: &&Place| self.units.get(&place.name).is_some_and(|unit| unit.unit_number() == number);
+        let place = self.places.iter().find(of).map(|place| (place.name.clone(), place.shift));
+        let now = place.and_then(|(name, shift)| {
+            let unit = self.units.get_mut(&name)?;
+            let scripts = unit.number_of(id, main.scripts_of(unit));
+            let now = main.put(unit.take_monster(id, scripts)?, shift);
+            main.foe_goes((number, id), (main.unit_number(), now));
+            self.changes.push(Change { from: (name, id), to: (key(&main.world().level.name), now) });
+            Some(now)
+        });
+        main.fetched(now);
+    }
+
     /// The monsters that a script put in another unit go there, and their own
     /// units hear of those that are no more.
     fn pass_sent(&mut self, main: &mut FrameState) {
@@ -486,6 +503,9 @@ impl Region {
         };
         let left = key(&main.world().level.name);
         main.cross_with_scripts(&mut unit, std::array::from_fn(|axis| corner[axis] - door.corner[axis]));
+        if let Some((was, now)) = main.take_brought() {
+            self.changes.push(Change { from: (left.clone(), was), to: (target, now) });
+        }
         if door.home {
             main.wake();
         }
@@ -723,6 +743,82 @@ mod tests {
         assert_eq!(changes, 1);
         let (here, ..) = run(false);
         assert!(here.len() == 1 && here[0][1] < 1000, "nothing is behind it: {here:?}");
+    }
+
+    /// `a`, where he stands with a staff, and the stunned vampire of `b` 700 ahead of
+    /// him, beyond the doorway at `y`. The zero of `b` is 1000 along `+X`.
+    fn over_a_doorway(y: i32) -> (FrameState, Region) {
+        use crate::engine::frame::tests::{before_a_stunned, flung};
+        let (mut main, _, vampire) = before_a_stunned([0, 700, 0]);
+        let wall = vec![[[-5000, y, -5000], [15000, y, -5000], [-5000, y, 15000]]];
+        main.add_doorway(Doorway { target: "b".into(), target_number: 7, number: 1, corner: [1000, y, 0], faces: wall, ..Doorway::default() });
+        let mut next = flung(Doorway { target: "a".into(), target_number: 1, number: 7, corner: [0, y, 0], ..Doorway::default() });
+        next.clear_monsters();
+        next.name_it("b", 2);
+        main.name_it("a", 1);
+        let moved = main.take_monster(vampire, None).expect("the vampire");
+        next.put(moved, [-1000, 0, 0]);
+        let mut region = Region::default();
+        region.units.insert("b".into(), next);
+        region.join(&main);
+        (main, region)
+    }
+
+    fn ticks(main: &mut FrameState, region: &mut Region, ticks: std::ops::Range<u64>) {
+        for tick in ticks {
+            main.run_tick(crate::engine::clock::ObjectTick::step(tick)).expect("a tick");
+            region.tick(main).expect("a tick");
+        }
+    }
+
+    #[test]
+    fn he_grabs_a_stunned_vampire_of_the_next_unit_and_throws_it_back_there() {
+        use crate::engine::monster_hurt::{GRABBED, STUNNED};
+        let (mut main, mut region) = over_a_doorway(300);
+        ticks(&mut main, &mut region, 1..4);
+        assert_eq!((main.monster_states(), region.units["b"].monster_states()), (vec![], vec![STUNNED]));
+        main.acts(true);
+        ticks(&mut main, &mut region, 4..6);
+        assert_eq!((main.monster_states(), region.units["b"].monster_states()), (vec![GRABBED], vec![]));
+        ticks(&mut main, &mut region, 6..60);
+        assert_eq!(main.monster_states(), [GRABBED]);
+        main.acts(true);
+        ticks(&mut main, &mut region, 60..63);
+        assert!(main.monster_states().is_empty(), "he let go of it beyond the doorway");
+        ticks(&mut main, &mut region, 63..200);
+        let [at] = region.units["b"].monster_places()[..] else { panic!("one there") };
+        assert!((-1100..-900).contains(&at[0]) && at[1] > 700 && at[2] == 0, "{at:?}");
+        assert_eq!(region.take_changes().len(), 2);
+    }
+
+    #[test]
+    fn he_runs_a_vampire_of_the_next_unit_through() {
+        use crate::engine::monster_hurt::DEAD;
+        let (mut main, mut region) = over_a_doorway(300);
+        ticks(&mut main, &mut region, 1..4);
+        main.acts(false);
+        ticks(&mut main, &mut region, 4..400);
+        assert_eq!((main.monster_states(), region.units["b"].monster_states()), (vec![DEAD], vec![]));
+        assert_eq!(main.hanging_weapons().len(), 1, "the staff is in it");
+    }
+
+    #[test]
+    fn it_comes_along_when_he_crosses_the_doorway_to_run_it_through() {
+        use crate::engine::monster_hurt::DEAD;
+        let (mut main, mut region) = over_a_doorway(100);
+        ticks(&mut main, &mut region, 1..4);
+        main.acts(false);
+        ticks(&mut main, &mut region, 4..6);
+        assert!(main.finishes_one() && main.monster_states().len() == 1);
+        let mut next = region.units.remove("b").expect("b");
+        main.walk_into_unit(&mut next, [-1000, 0, 0]);
+        assert!(main.finishes_one() && next.monster_states().is_empty() && main.take_brought().is_some());
+        for tick in 6..400 {
+            main.run_tick(crate::engine::clock::ObjectTick::step(tick)).expect("a tick");
+        }
+        assert_eq!(main.monster_states(), [DEAD]);
+        let [at] = main.monster_places()[..] else { panic!("one") };
+        assert!((-1010..-990).contains(&at[0]), "{at:?}");
     }
 
     #[test]

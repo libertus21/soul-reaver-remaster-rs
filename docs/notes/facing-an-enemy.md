@@ -78,5 +78,6 @@ stance. A blow that follows in the same combo does not.
   front. `player_facing` stays where he goes. `chest_turn` is what the window adds
   to his chest.
 - `FrameState::homing` turns him in a blow on the run.
-- `frame::afar` tells every loaded unit of the monsters of the others. He goes on facing the same one
+- `frame::afar` tells every loaded unit of the monsters of the others, also for the fight music, the
+  tutorial marks, the bodies in his way, and what he can grab or run through. He goes on facing the same one
   when he crosses a doorway.

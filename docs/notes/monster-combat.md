@@ -457,7 +457,6 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - A monster placed in a unit that it may not be in waits there: it has no last allowed place.
 - Behind a warp gate nobody hears a call or counts as an ally.
-- A monster that stands in the next unit cannot be grabbed or stabbed from this one.
 - A monster knows of its allies at every tick, not at its turn, and takes no account
   of those without health.
 - The soul lists no clip for its actions, so its state 25 still does not end.
