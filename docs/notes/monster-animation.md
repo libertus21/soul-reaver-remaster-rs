@@ -142,8 +142,8 @@ mostly upper-body motion.
 - `ActorAnimation::poses` applies §3: the 3000 units/s clock, the record
   speed and start frame, key-frame blending, and the slerp from the shown pose
   over `interpFrames * 100` units when the state's clip changes.
-- In the idle state `ActorAnimation` plays behaviour 0's weighted rotation
-  (§3b): it draws on entering the state and again whenever the drawn idle's
+- A monster draws its rests in its own mind, by its behaviour (`monster-wander.md`). For what has no
+  such mind `ActorAnimation` plays behaviour 0's weighted rotation (§3b): it draws on entering the state and again whenever the drawn idle's
   time (interpolation plus keys) runs out. Each idle plays once. The roll uses
   the C runtime `rand()` step (`seed*214013+2531011`, bits 16..30), seeded per
   actor from its live index, so playback stays deterministic.
@@ -152,17 +152,11 @@ mostly upper-body motion.
 ## 5. Not reproduced / UNKNOWN
 
 - The states that came later (chase, attacks, hits, deaths) and what is still
-  missing in them are in `monster-combat.md` §9. Idle monsters still move with
-  the synthetic patrol (`synthetic-locomotion.md`).
-- Which behaviour record applies: the engine always uses record 0. The
-  per-sub-attribute behaviour map and the behaviour-state values are not
-  decoded.
+  missing in them are in `monster-combat.md` §9.
 - The game's RNG state is shared and global; the per-actor seed reproduces the
   distribution, not the exact draw sequence of a live session.
 - Speed and interpolation are applied to monster idle/walk records and to
   Raziel's confirmed switches (`raziel-animation.md`).
-- The wander state's non-alert branch plays behaviour-selected idle-list
-  records; the engine always uses the looping enum `2` branch.
 - (`vlgr*` decode through their references to `human`/`vlgr`,
   `sra-anim-list.md`. `soul` has no skeletal animation at all: see
   `sra-anim-list.md` §6c.)

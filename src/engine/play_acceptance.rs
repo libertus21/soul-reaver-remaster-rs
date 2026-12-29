@@ -119,15 +119,7 @@ fn run_report(path: &Path, ticks: u32) -> HeadlessReport {
     headless_run(&mut frame, path, ticks).expect("the synthetic world must tick")
 }
 
-fn run_report_with_motion(path: &Path, ticks: u32, motion: bool) -> HeadlessReport {
-    let world = World::load(path, "under1").expect("the synthetic world must load");
-    let mut frame = FrameState::new(world);
-    frame.set_npc_motion(motion);
-    headless_run(&mut frame, path, ticks).expect("the synthetic world must tick")
-}
-
 /// One room with a placed `monster_` model that carries the bit-19 class flag.
-/// The actor spawns safely inside the room fence so its patrol can move.
 fn monster_fixture() -> (tempfile::TempDir, PathBuf) {
     let trios = [
         [13, 31, 31],
@@ -368,52 +360,15 @@ fn the_same_run_twice_yields_the_same_digest_and_golden() {
     );
 }
 
-// The digest before synthetic locomotion existed, for the capsule fixture. The
-// fixture has no `monster_` live object, so it must not move at all.
-const GOLDEN_CAPSULE_DIGEST_BEFORE_SYNTHETIC_MOTION: u64 = 0x56d6_79ea_3c48_6e14;
-
-#[test]
-fn the_capsule_fixture_is_unchanged_by_the_motion_stage() {
-    let (_dir, path) = fixture(
-        &[
-            ("raziel", [0, 0, 0]),
-            ("capsule0", [10, 0, 0]),
-            ("capsule1", [5000, 0, 0]),
-            ("ghost1", [4, 0, 0]),
-        ],
-        &["capsule0", "capsule1"],
-    );
-    let with_motion = run_report_with_motion(&path, 60, true);
-    let without_motion = run_report_with_motion(&path, 60, false);
-    assert_eq!(
-        with_motion.digest, without_motion.digest,
-        "no eligible non-player monster exists, so the stage must change nothing"
-    );
-    assert_eq!(
-        without_motion.digest, GOLDEN_CAPSULE_DIGEST_BEFORE_SYNTHETIC_MOTION,
-        "the pre-locomotion capsule digest must replay exactly"
-    );
-}
-
-// Static digest of the monster fixture, pinned while the locomotion stage is
-// off. Re-pin only with a deliberate acceptance-contract change. The last one:
+// Static digest of the monster fixture, pinned. Re-pin only with a deliberate acceptance-contract change. The last one:
 // the monster is of the material realm and the unit is spectral, so it is hidden.
 const GOLDEN_STATIC_MONSTER_DIGEST: u64 = 0x073d_c8c0_cde1_7ed4;
 
 #[test]
-fn disabling_synthetic_motion_restores_the_static_monster_digest() {
+fn a_monster_without_a_mind_stays_where_it_was_placed() {
     let (_dir, path) = monster_fixture();
-    let with_motion = run_report_with_motion(&path, 60, true);
-    let without_motion = run_report_with_motion(&path, 60, false);
-    assert_ne!(
-        with_motion.digest, without_motion.digest,
-        "the monster fixture must observe actor movement"
-    );
-    assert_eq!(
-        without_motion.digest, GOLDEN_STATIC_MONSTER_DIGEST,
-        "the stage-off digest must match the pinned pre-locomotion bytes (observed {:#018x})",
-        without_motion.digest
-    );
+    let report = run_report(&path, 60);
+    assert_eq!(report.digest, GOLDEN_STATIC_MONSTER_DIGEST, "the digest moved (observed {:#018x})", report.digest);
 }
 
 #[test]

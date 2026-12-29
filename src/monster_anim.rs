@@ -194,6 +194,12 @@ impl MonsterAnimTable {
             .collect()
     }
 
+    /// The animations of one list of rests and the weight of each.
+    pub fn idles_of(&self, list: usize) -> Vec<(usize, u8)> {
+        let rests = self.behaviours.get(list).into_iter().flatten().filter_map(|&index| self.idles.get(index));
+        rests.filter_map(|idle| Some((usize::try_from(idle.anim).ok()?, idle.weight))).collect()
+    }
+
     pub fn idle_record(&self) -> Option<MonsterAnim> {
         self.anims.get(self.idle_anim()?).copied()
     }

@@ -439,13 +439,6 @@ pub struct PlayOptions {
     pub abilities: u32,
     /// A scene of the level to start with (`--scene`).
     pub scene: Option<i16>,
-    /// Synthetic non-player locomotion switch (`--no-npc-motion`).
-    ///
-    /// On by default. Turning it off leaves every actor at its authored
-    /// position, which reproduces the pre-locomotion digests. The player is
-    /// never affected either way. See
-    /// [`crate::engine::synthetic_locomotion`].
-    pub npc_motion: bool,
     /// Print the read-only per-object visibility line (`--cull-report`).
     ///
     /// Headless only: it reports the cull view and how many live objects the
@@ -670,7 +663,6 @@ impl PlayOptions {
             input_script: None,
             player_pos: None,
             abilities: 0,
-            npc_motion: true,
             scene: None,
             cull_report: false,
             cam_distance: None,
@@ -884,13 +876,6 @@ impl PlayOptions {
                 }
                 "--headless" => {
                     options.headless = true;
-                    index += 1;
-                    continue;
-                }
-                "--no-npc-motion" => {
-                    // Disables only the synthetic locomotion stage. The player
-                    // path and every other stage keep running.
-                    options.npc_motion = false;
                     index += 1;
                     continue;
                 }
@@ -2282,7 +2267,7 @@ fn start_scene(frame: &mut FrameState, scene: Option<i16>) -> Result<(), RunErro
 ///   per-name object-mesh cache so no geometry from the old unit survives;
 /// - moves the [`FrameState`] into the new world with [`FrameState::enter_unit`],
 ///   which keeps the bound player's [`crate::engine::live::LiveId`] and the
-///   global tick count but releases the old live actors, tracker slots, patrols,
+///   global tick count but releases the old live actors, tracker slots,
 ///   events, input and CPU scene;
 /// - re-seeds the target unit's live actors through the same [`boot_world`] pass
 ///   a fresh run uses (they materialize at the next stage 18), and re-attaches
@@ -2604,13 +2589,13 @@ fn headless_run_with_actors(
     Ok(report)
 }
 
-/// Snapshot the eligible synthetic-patrol actors before movement begins.
+/// Where the monsters are before the first tick.
 fn npc_positions(frame: &FrameState) -> Vec<(LiveId, String, [i32; 3])> {
     frame
         .live()
         .iter()
         .filter(|(id, object)| {
-            crate::engine::synthetic_locomotion::is_moving_actor(object, *id, frame.player())
+            Some(*id) != frame.player() && object.class == crate::engine::class::RenderClass::Monster
         })
         .map(|(id, object)| (id, object.name.clone(), object.position))
         .collect()
@@ -2634,11 +2619,9 @@ fn npc_motion_lines(
         if !seen.insert(name.as_str()) {
             continue;
         }
-        lines.push(crate::engine::synthetic_locomotion::motion_line(
-            name,
-            *start,
-            object.position,
-        ));
+        let end = object.position;
+        let [dx, dy, dz] = [0, 1, 2].map(|axis| end[axis] - start[axis]);
+        lines.push(format!("npc-motion name={name} start={},{},{} end={},{},{} dx={dx} dy={dy} dz={dz}", start[0], start[1], start[2], end[0], end[1], end[2]));
     }
     lines
 }
@@ -3068,7 +3051,6 @@ fn boot_saved(frame: &mut FrameState, bigfile: &Path, memory: &Option<Memory>) -
 fn new_frame(world: World, options: &PlayOptions, assets: &mut SceneAssets) -> FrameState {
     let mut frame = FrameState::new(world);
     *frame.day_mut() = options.time.unwrap_or_default();
-    frame.set_npc_motion(options.npc_motion);
     let (distance, tilt) = boom(options);
     frame.follow_player(distance, tilt);
     frame.set_interactions_enabled(options.interactions);

@@ -115,7 +115,6 @@ impl FrameState {
     /// Take a monster out of this unit.
     pub fn take_monster(&mut self, id: LiveId, number: Option<u32>) -> Option<Moved> {
         let brain = Box::new(self.monsters.remove(&id)?);
-        self.patrols.remove(&id);
         self.anchors.remove(&id);
         self.touches.remove(&id);
         self.sense_turn.take_if(|turn| *turn == id);
@@ -158,7 +157,7 @@ impl FrameState {
             }
             What::Monster(mut brain) => {
                 object.position = moved(object.position, shift);
-                brain.travels(shift, object.position, &self.world.marks);
+                brain.travels(shift, object.position, self.world.ways.marks());
                 part.visits = None;
                 let id = self.live.spawn(object);
                 self.monsters.insert(id, *brain);

@@ -183,9 +183,6 @@ Limits, stated plainly:
   in either state; their meshes are not even built for collision. The
   per-registration kind check in `InteractionLayer::register_live` enforces this
   even if a passive mesh were installed by mistake.
-- NPC synthetic locomotion still uses the room mesh (`world.collision`), so
-  closed doors block the player, not the NPC patrol. That is a deliberate scope
-  limit of this layer.
 
 Mechanism proof:
 

@@ -80,6 +80,7 @@ pub mod monster_allies;
 pub mod monster_fight;
 pub mod monster_ghost;
 pub mod monster_hurt;
+pub mod monster_wander;
 pub mod player_attack;
 /// How monsters notice the player: senses, turns and line of sight.
 pub mod perception;
@@ -162,7 +163,6 @@ pub mod spawn;
 #[allow(dead_code)]
 pub mod state;
 #[allow(dead_code)]
-pub mod synthetic_locomotion;
 #[allow(dead_code)]
 pub mod tracker;
 #[allow(dead_code)]

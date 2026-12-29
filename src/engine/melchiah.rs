@@ -341,13 +341,14 @@ fn first_mark(marks: &[[i32; 3]], from: [i32; 3], target: [i32; 3], walks: impl 
 }
 
 impl MonsterBrain {
-    /// Give Melchiah the marks of his lair, and tell Kain whether his weapon is
-    /// there. Other monsters have no use for them.
+    /// Give Melchiah the marks of his lair and other monsters those they walk by,
+    /// and tell Kain whether his weapon is there.
     pub fn lair(&mut self, marks: &[([i32; 3], u16)], armed: bool) {
         self.becomes_kain(armed);
         self.becomes_zephon();
         self.becomes_rahab(marks);
         self.becomes_dumah(marks);
+        self.wander.route = self.setup.route.iter().filter_map(|&number| marks.iter().find(|(_, mark)| *mark as i16 == number).map(|(at, _)| *at)).collect();
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());
         self.melchiah = traits.and_then(|traits| Melchiah::new(traits, marks)).map(Box::new);
     }

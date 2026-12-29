@@ -33,6 +33,9 @@ const VARIANT_LIST: usize = 0x30;
 const SPLINTERS: usize = 0x4C;
 /// In a variant: its sun, fire, water and impaling bytes.
 const VULNS: usize = 0x38;
+const IDLE_MAP: usize = 0x10;
+/// The behaviours that a monster can have.
+const BEHAVIOURS: usize = 17;
 /// In a variant: its spike aim (six `i16`).
 const SPIKES: usize = 0x42;
 const MARK: usize = 0x3F;
@@ -195,6 +198,8 @@ pub struct VariantMoves {
     pub spikes: Spikes,
     /// The colour that a blow takes its skin to.
     pub mark: [u8; 3],
+    /// `+0x10`: by behaviour, the animations it rests with and the weight of each.
+    pub idles: Vec<Vec<(usize, u8)>>,
 }
 
 /// One animation record with the timing and root travel of its first clip.
@@ -414,6 +419,18 @@ impl Ranged {
     }
 }
 
+/// The rests of every behaviour. The map at `map`, if there is one, names the
+/// list of each; without one, or where it names none, it is the first. Behaviour
+/// 0 keeps to the first of its list.
+fn idles(data: &[u8], map: usize, table: &crate::monster_anim::MonsterAnimTable) -> Vec<Vec<(usize, u8)>> {
+    let list = |behaviour: usize| match data.get(map + behaviour) {
+        Some(&list) if map != 0 => usize::try_from(list as i8).unwrap_or(0),
+        _ => 0,
+    };
+    let all = |behaviour: usize| table.idles_of(list(behaviour));
+    (0..BEHAVIOURS).map(|behaviour| all(behaviour).into_iter().take(if behaviour == 0 { 1 } else { usize::MAX }).collect()).collect()
+}
+
 impl MonsterMoves {
     /// The body of a variant of this size, 4096 for that of the model. Its blows
     /// ([`Strike`]) and its steps stay as they are in the model.
@@ -438,6 +455,7 @@ impl MonsterMoves {
             return None;
         }
         let array = u32_at(data, record + VARIANT_LIST)?;
+        let table = crate::monster_anim::MonsterAnimTable::parse(bytes);
         let variants = (0..usize::from(*data.get(record + 0x28)?))
             .map(|index| {
                 let at = u32_at(data, array + 4 * index)?;
@@ -455,6 +473,7 @@ impl MonsterMoves {
                         _ => return None,
                     },
                     mark: data.get(at + MARK..at + MARK + 3)?.try_into().ok()?,
+                    idles: table.as_ref().map_or_else(Vec::new, |table| idles(data, u32_at(data, at + IDLE_MAP).unwrap_or(0), table)),
                     spikes: Spikes {
                         min_range: i16_at(data, at + SPIKES)?,
                         max_range: i16_at(data, at + SPIKES + 2)?,
@@ -523,7 +542,7 @@ impl MonsterMoves {
             keys.iter().map(|bones| Some(bones.get(3)?.translation.map(|axis| axis.round() as i32))).collect::<Option<Vec<_>>>()
         };
         let spines = numbers.iter().map(|clip| spine(clip).unwrap_or_default()).collect();
-        let stands = crate::monster_anim::MonsterAnimTable::parse(bytes).and_then(|table| table.idle_anim());
+        let stands = table.and_then(|table| table.idle_anim());
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
         for throw in &mut ranged {
             let bone_then = || {
