@@ -7,7 +7,7 @@ use crate::engine::monster_allies::way_out;
 use crate::engine::perception::Prey;
 
 /// The state of a monster in its attack.
-const ATTACKING: i32 = 6;
+pub(super) const ATTACKING: i32 = 6;
 /// Bodies farther apart than this do not touch.
 const BODIES_WITHIN: i32 = 1000;
 
@@ -20,7 +20,8 @@ impl FrameState {
             let Some(brain) = self.monsters.get_mut(&id).filter(|brain| brain.setup.variant.allies != 0) else { continue };
             let allies = brain.setup.variant.allies;
             let kin = here.iter().filter(|(other, _, kind, _, down)| *other != id && kind & allies != 0 && !down);
-            brain.sees_allies(at, kin.map(|&(_, place, _, attacks, _)| (place, attacks)));
+            let afar = self.afar.iter().filter(|afar| afar.kind & allies != 0 && !afar.down).map(|afar| (afar.at, afar.attacks));
+            brain.sees_allies(at, kin.map(|&(_, place, _, attacks, _)| (place, attacks)).chain(afar));
         }
     }
 
@@ -84,18 +85,15 @@ impl FrameState {
                 self.shove_monster(id, at, way.map(|part| -part));
             }
         }
-        if away == [0; 2] || self.guest.is_some() || self.is_bound() {
-            return;
-        }
-        let Some((player, before)) = self.player.zip(self.player_position()) else { return };
-        let after = self.swept(before, [away[0], away[1], 0]);
-        if let Ok(object) = self.live.get_mut(player) {
-            object.position = after;
+        if self.guest.is_some() {
+            self.guest_push = away;
+        } else {
+            self.push_him(away);
         }
     }
 
     /// What he does keeps him where he is: bodies do not push him.
-    fn is_bound(&self) -> bool {
+    pub(super) fn is_bound(&self) -> bool {
         self.puppet.is_some()
             || self.player_use.is_some()
             || self.player_rite.is_some()
@@ -109,6 +107,7 @@ impl FrameState {
 
     /// The `calls` of this tick reach the monsters of the kinds that they name.
     pub(super) fn carry_calls(&mut self, calls: &[(LiveId, u32)], awake: &[LiveId], prey: &Prey) {
+        self.calls = calls.iter().map(|(_, kinds)| *kinds).collect();
         for (caller, kinds) in calls {
             for id in awake.iter().filter(|id| *id != caller) {
                 let Some((brain, object)) = self.monsters.get_mut(id).zip(self.live.get(*id).ok()) else { continue };

@@ -247,6 +247,7 @@ impl Region {
         next.iter().for_each(|(place, unit)| main.take_solids_beyond(unit, place.shift));
         self.tell_roamers(main);
         self.tell_ways(main);
+        self.tell_monsters(main);
         self.pass_blocks(main);
         self.pass_throws(main);
         self.pass_sent(main);
@@ -307,6 +308,38 @@ impl Region {
         for (name, near) in &all[1..] {
             if let Some(unit) = self.units.get_mut(name) {
                 unit.set_ways_beyond(around(name, near.shift));
+            }
+        }
+    }
+
+    /// The monsters of all the loaded units that are not behind a warp gate know of
+    /// each other and hear each other's calls, and he knows of them all.
+    fn tell_monsters(&mut self, main: &mut FrameState) {
+        let mut beside: Vec<(&String, [i32; 3])> = Vec::new();
+        for place in self.places.iter().filter(|place| !place.doors.iter().any(|door| door.warp)) {
+            if beside.iter().all(|(name, _)| **name != place.name) {
+                beside.push((&place.name, place.shift));
+            }
+        }
+        let mut all = main.monsters_from_afar([0; 3]);
+        let mut calls = vec![main.take_calls()];
+        for (name, shift) in &beside {
+            let unit = self.units.get_mut(*name);
+            calls.push(unit.map_or(Vec::new(), |unit| {
+                all.extend(unit.monsters_from_afar(*shift));
+                unit.take_calls()
+            }));
+        }
+        let tell = |index: usize, unit: &mut FrameState, shift: [i32; 3]| {
+            let own = unit.unit_number();
+            unit.set_monsters_afar(all.iter().filter(|afar| afar.unit() != own).map(|afar| afar.seen_from(shift)).collect());
+            let others = calls.iter().enumerate().filter(|(other, _)| *other != index);
+            unit.hears_calls(&others.flat_map(|(_, kinds)| kinds.iter().copied()).collect::<Vec<_>>());
+        };
+        tell(0, main, [0; 3]);
+        for (index, (name, shift)) in beside.iter().enumerate() {
+            if let Some(unit) = self.units.get_mut(*name) {
+                tell(index + 1, unit, *shift);
             }
         }
     }

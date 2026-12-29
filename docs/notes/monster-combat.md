@@ -377,7 +377,7 @@ The second type mask of a variant says who its allies are.
 | `ronin`, `vwraith`, `soul`, `kain`, most bosses | none |
 
 **The call.** State 25, which begins when it notices an enemy beyond the notice range (1920),
-calls its allies. It plays action `0x2A` for it, and `0x1D` if it has none. Command 17 of a
+calls its allies, in all the loaded units. It plays action `0x2A` for it, and `0x1D` if it has none. Command 17 of a
 placed monster makes it call nobody.
 
 **Who hears it.** Every ally closer than senses `+0x0E` (7680) to the **enemy**, not to the one
@@ -458,7 +458,8 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 - A knife begins to turn from upright, not from how the hand held it.
   Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - The way back into an allowed unit is not modelled: it waits.
-- Only the monsters that run in this unit hear a call.
+- Behind a warp gate nobody hears a call or counts as an ally.
+- A monster that stands in the next unit cannot be grabbed or stabbed from this one.
 - A monster knows of its allies at every tick, not at its turn, and takes no account
   of those without health.
 - The soul lists no clip for its actions, so its state 25 still does not end.
