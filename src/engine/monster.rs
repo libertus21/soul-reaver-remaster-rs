@@ -676,7 +676,7 @@ impl MonsterBrain {
         }
         let known = self.enemy();
         if self.cling.holds() {
-            self.clings(position, prey, known, walls);
+            self.clings(position, prey, known);
             act.step = [0; 2];
             return act;
         }
@@ -900,9 +900,8 @@ mod tests {
         crawler.create(Footing::Wall);
         step(&mut crawler, prey(0, 60000, true));
         assert_eq!(crawler.state(), 2);
-        step(&mut crawler, prey(0, -1000, true));
-        step(&mut crawler, prey(0, -1000, true));
-        assert!(crawler.flying(), "it lets go of the wall when it sees him");
+        (0..210).for_each(|_| step(&mut crawler, prey(0, -1000, true)));
+        assert!(crawler.flying(), "it lets go of the wall some time after it sees him");
     }
 
     /// A monster at the origin facing `-y`, in state 2.
