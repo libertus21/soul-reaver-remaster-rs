@@ -260,6 +260,30 @@ Synthetic only; no game file is read by the suite.
 - zero input never moves the player upward (the no-input regression);
 - the same frame-level jump input script replays the same positions and digest.
 
+## The bodies of monsters (CONFIRMED rule, simplified use)
+
+The original tests every body sphere (id 8) of an object against the terrain, once a frame
+and after everything has moved. A sphere goes from where the clip had it to where it has it now:
+
+- A face counts when the sphere comes nearer to its front, or stays as near, ends less than its
+  radius before it and did not begin more than its radius behind it.
+- If the sphere went through, it is put back where it crossed. It ends its radius away from the
+  face, or from the nearest edge if it passes beside the face.
+- The whole body goes along, so the next sphere already starts from there. A sphere that did not
+  move is not tested.
+- A monster is pushed up to 4 more units along the ground, the way the face looks.
+- A thrown one turns its back to the wall that it hits (`vampire-deaths.md`).
+
+`CollisionMesh::bumped` is that rule and `body_step` in `frame.rs` uses it for the steps of
+monsters, for bodies that part and, by itself, when only the clip moves them. `tick_flights` uses it
+for the thrown. What differs:
+
+- A face that bodies stand on does not push, and a monster on the ground is not lifted:
+  the ground probe gives its height. In the original a thrown body whose spheres touch the
+  floor hits it like a wall; here it lands.
+- Bosses, and monsters without spheres, keep the upright cylinder.
+- A body in Raziel's grip or dead is not tested.
+
 ## UNKNOWN / limits
 
 - The original solver order and its player height are UNKNOWN. The gravity, the

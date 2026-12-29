@@ -1,6 +1,6 @@
 //! Which monsters know of one another (`docs/notes/monster-combat.md` §8e).
 
-use super::{FrameState, monster_step};
+use super::{FrameState, body_step, monster_step};
 use crate::engine::collision::Body;
 use crate::engine::live::LiveId;
 use crate::engine::monster_allies::way_out;
@@ -53,9 +53,14 @@ impl FrameState {
         if brain.duty() {
             return;
         }
-        let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
-        let beyond = brain.is_free().then_some(&self.roamer_ground);
-        let to = monster_step(self.world.monster_walls(), beyond, at, way, body);
+        let (beyond, walls) = (brain.is_free().then_some(&self.roamer_ground), self.world.monster_walls());
+        let was = brain.body(at);
+        let to = if brain.setup.boss || was.is_empty() {
+            let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
+            monster_step(walls, beyond, at, way, body)
+        } else {
+            body_step(walls, beyond, brain, &was, at, way)
+        };
         if let Ok(object) = self.live.get_mut(id) {
             object.position = to;
         }

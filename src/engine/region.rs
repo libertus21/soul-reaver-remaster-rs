@@ -287,6 +287,7 @@ impl Region {
             let shift = std::array::from_fn(|axis| there[axis] - here[axis]);
             ground.take_surfaces(next.world().monster_walls(), shift, at, FLOOR_REACH);
             ground.take_walls(next.world().monster_walls(), shift, at, WALL_REACH, true);
+            ground.take_sight(next.world().monster_walls(), shift, at, WALL_REACH);
         }
         let unit = if name == home { main } else { self.units.get_mut(&name).expect("it was there") };
         unit.set_roamer_ground(ground);

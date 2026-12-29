@@ -161,6 +161,17 @@ pub struct Body {
     pub to: i32,
 }
 
+/// What the faces that a body ran into did to it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bump {
+    pub by: [i32; 3],
+    /// Where the last of them faces, 1 long.
+    pub normal: [f64; 3],
+}
+
+/// How much farther than its radius a wall keeps a sphere.
+const BUMP_SLACK: f64 = 4.0;
+
 /// The stand-in of a body without collision spheres.
 impl Default for Body {
     fn default() -> Self {
@@ -864,6 +875,37 @@ impl CollisionMesh {
         faces.min_by(|one, other| one.1.total_cmp(&other.1)).map(|(number, _)| number)
     }
 
+    /// What its faces do to a body whose spheres go from `was` to `now`: each that comes
+    /// nearer to the front of a face is put its radius away from it, and takes the
+    /// spheres after it along. What bodies stand on does not count
+    /// (`docs/notes/engine-collision.md`).
+    pub fn bumped(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)]) -> Option<Bump> {
+        let (mut by, mut facing) = ([0.0; 3], None);
+        for (&(before, _), &(centre, radius)) in was.iter().zip(now) {
+            let before = before.map(f64::from);
+            let mut at: [f64; 3] = std::array::from_fn(|axis| f64::from(centre[axis]) + by[axis]);
+            if at == before {
+                continue;
+            }
+            let (from, to, wide) = (before, at, f64::from(radius));
+            let near = |face: &&[[i32; 3]; 3]| {
+                (0..3).all(|axis| {
+                    let ends = face.map(|corner| f64::from(corner[axis]));
+                    ends.iter().any(|end| *end <= from[axis].max(to[axis]) + wide) && ends.iter().any(|end| *end >= from[axis].min(to[axis]) - wide)
+                })
+            };
+            for face in self.sight.iter().filter(near).filter(|[a, b, c]| classify_face(*a, *b, *c) != FaceClass::Floor) {
+                let Some((pushed, normal)) = pushed_off(face, before, at, wide) else { continue };
+                // A wall keeps it a bit farther off.
+                let more = [HORIZONTAL_A, HORIZONTAL_B].map(|axis| (axis, normal[axis] * BUMP_SLACK));
+                (0..3).for_each(|axis| by[axis] += pushed[axis] - at[axis]);
+                more.into_iter().for_each(|(axis, part)| by[axis] += part);
+                (at, facing) = (pushed, Some(normal));
+            }
+        }
+        facing.map(|normal| Bump { by: by.map(|part| part.round() as i32), normal })
+    }
+
     /// How far the nearest face is that a sphere touches while it goes along `way`.
     pub fn sphere_meets(&self, sphere: ([i32; 3], i32), way: [i32; 3]) -> Option<f64> {
         self.sight.iter().filter_map(|triangle| met(triangle, sphere, way)).min_by(f64::total_cmp)
@@ -1493,6 +1535,49 @@ fn met(triangle: &[[i32; 3]; 3], (at, radius): ([i32; 3], i32), way: [i32; 3]) -
     (far <= f64::from(radius) && dot(near, way.map(f64::from)) > 0.0).then_some(far)
 }
 
+/// Where a sphere is put that goes from `before` to `at` against the front of a face,
+/// and where the face looks.
+fn pushed_off(face: &[[i32; 3]; 3], before: [f64; 3], at: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> {
+    let less = |a: [f64; 3], b: [f64; 3]| -> [f64; 3] { std::array::from_fn(|axis| a[axis] - b[axis]) };
+    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let along = |from: [f64; 3], way: [f64; 3], far: f64| -> [f64; 3] { std::array::from_fn(|axis| from[axis] + way[axis] * far) };
+    let normal = face_normal(face[0], face[1], face[2]).map(|part| part as f64);
+    let length = dot(normal, normal).sqrt();
+    if length == 0.0 {
+        return None;
+    }
+    let (normal, corners) = (normal.map(|part| part / length), face.map(|corner| corner.map(f64::from)));
+    let [then, now] = [before, at].map(|point| dot(normal, less(point, corners[0])));
+    if now > then || now >= radius || then < -radius {
+        return None;
+    }
+    let point = if now >= 0.0 {
+        along(at, normal, -now)
+    } else if then >= 0.0 {
+        along(before, less(at, before), then / (then - now))
+    } else {
+        return None;
+    };
+    let edges = [0, 1, 2].map(|index| (corners[index], less(corners[(index + 1) % 3], corners[index])));
+    let inside = edges.iter().all(|&(start, edge)| {
+        let to = less(point, start);
+        let across = [edge[1] * to[2] - edge[2] * to[1], edge[2] * to[0] - edge[0] * to[2], edge[0] * to[1] - edge[1] * to[0]];
+        dot(across, normal) >= 0.0
+    });
+    if inside {
+        return Some((along(point, normal, radius), normal));
+    }
+    let nearest = edges.map(|(start, edge)| along(start, edge, (dot(less(at, start), edge) / dot(edge, edge)).clamp(0.0, 1.0)));
+    let far = |point: [f64; 3]| dot(less(at, point), less(at, point)).sqrt();
+    let nearest = nearest.into_iter().min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    let gap = far(nearest);
+    if gap >= radius {
+        return None;
+    }
+    let away = if gap == 0.0 { normal } else { less(at, nearest).map(|part| part / gap) };
+    Some((along(nearest, away, radius), normal))
+}
+
 fn face_normal(a: [i32; 3], b: [i32; 3], c: [i32; 3]) -> [i64; 3] {
     let ab = [
         i64::from(b[0]) - i64::from(a[0]),
@@ -1752,6 +1837,30 @@ mod tests {
     #[test]
     fn cell_size_is_a_positive_documented_constant() {
         assert!(CELL_UNITS > 0);
+    }
+
+    #[test]
+    fn a_wall_pushes_the_spheres_that_come_to_its_front() {
+        // It looks along -x, from the floor to 400 up.
+        let vertices = [[1000, -500, 0], [1000, 500, 0], [1000, 500, 400], [1000, -500, 400]];
+        let mut faces = [[0, 2, 1], [0, 3, 2]];
+        if super::face_normal(vertices[0], vertices[2], vertices[1])[0] > 0 {
+            faces.iter_mut().for_each(|face| face.swap(1, 2));
+        }
+        let wall = CollisionMesh::from_room_triangles(&vertices, &faces);
+        let goes = |from: [i32; 3], to: [i32; 3]| wall.bumped(&[(from, 100)], &[(to, 100)]);
+        assert_eq!(goes([800, 0, 200], [890, 0, 200]), None);
+        let bump = goes([800, 0, 200], [950, 30, 200]).expect("a bump");
+        assert_eq!((bump.by, bump.normal), ([-54, 0, 0], [-1.0, 0.0, 0.0]), "its radius away and a bit more");
+        assert_eq!(goes([800, 0, 200], [1300, 0, 200]).map(|bump| bump.by[0]), Some(-404), "it does not jump over it");
+        assert_eq!(goes([950, 0, 200], [940, 0, 200]), None, "it may leave");
+        assert_eq!(goes([1200, 0, 200], [1050, 0, 200]), None, "there is nothing behind");
+        assert_eq!(goes([800, 0, 520], [1000, 0, 520]), None, "over it");
+        let low = goes([900, 0, 460], [990, 0, 460]).expect("its upper edge");
+        assert!(low.by[2] > 0 && low.by[0] < 0, "{low:?}");
+        // The second sphere goes with the first.
+        let both = wall.bumped(&[([800, 0, 200], 100), ([700, 0, 300], 100)], &[([950, 0, 200], 100), ([940, 0, 300], 100)]);
+        assert_eq!(both.map(|bump| bump.by[0]), Some(-54));
     }
 
     fn wall_mesh() -> CollisionMesh {
