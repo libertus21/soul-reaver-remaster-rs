@@ -59,7 +59,7 @@ spectral colours.
 - **The music** gets a modifier for the day and another for the night in the 47 units.
   Neither sets a variable (`music.md` §8), so nothing is heard of it.
 - **The swimming vampires** (`aluka`) dive deeper by day than at night in the 47 units,
-  and come closer to the surface or the shore when it is not day.
+  and come closer to the surface or the shore when it is not day (`monster-swim.md`).
 - There is code for **rays of sun** that fade at night, but nothing calls its setup, and
   every object of the game that was read has 0 where it looks for its number. No
   object is one.
@@ -72,6 +72,5 @@ HH:MM` begins a game at another hour.
 
 ## Limits
 
-- The swimming of the `aluka` is missing, and with it what the hour does to them.
 - In the spectral realm the original keeps the light of objects of the moment of the
   shift. Here it goes on with the clock.

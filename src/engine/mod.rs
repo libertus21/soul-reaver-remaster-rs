@@ -84,6 +84,7 @@ pub mod monster_ambush;
 pub mod monster_burrow;
 pub mod monster_cling;
 pub mod monster_lurk;
+pub mod monster_swim;
 pub mod monster_wander;
 pub mod player_attack;
 /// How monsters notice the player: senses, turns and line of sight.

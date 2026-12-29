@@ -71,6 +71,8 @@ pub struct MonsterAct {
     pub holds: Option<u64>,
     /// Where it is at once.
     pub place: Option<[i32; 3]>,
+    /// Where it swims to.
+    pub swims: Option<[i32; 3]>,
     /// A bolt, an arrow or a knife that it throws.
     pub shot: Option<Shot>,
     /// It takes another knife.
@@ -182,7 +184,7 @@ pub struct Fight {
     pub roll: i64,
     /// The chosen attack and the clip of its chain.
     pub attack: Option<usize>,
-    chain_step: usize,
+    pub(super) chain_step: usize,
     /// The attack can still hit.
     hitting: bool,
     /// What has a weapon strikes only with the one in the hand of its attack: the
@@ -261,7 +263,7 @@ impl Fight {
 }
 
 /// How far the player's facing is from the monster.
-fn angle_off(position: [i32; 3], prey: &Prey) -> i64 {
+pub(super) fn angle_off(position: [i32; 3], prey: &Prey) -> i64 {
     let off = (perception::facing_toward(prey.position, position) - prey.facing) & 0xfff;
     off.min(0x1000 - off)
 }
@@ -458,7 +460,10 @@ impl MonsterBrain {
 
     /// 1/30 s of its path to `target`.
     pub fn plan(&mut self, planner: &mut Planner, around: &Around, position: [i32; 3], target: [i32; 3]) {
-        self.path.get_or_insert_default().follow(planner, around, position, target);
+        let path = self.path.get_or_insert_default();
+        path.swims = self.swim.is_some();
+        let position = self.swim.map_or(position, |swim| swim.middle_at(position));
+        path.follow(planner, around, position, target);
     }
 
     /// It wants one, and its turn comes in the next tick.
@@ -771,7 +776,7 @@ impl MonsterBrain {
         }
         let Some(moves) = self.setup.moves.as_ref() else { return Vec::new() };
         let body = self.posed(|anim, time| moves.body_at(anim, time)).unwrap_or_else(|| moves.body.clone());
-        body.into_iter().map(|(centre, radius)| (perception::body_point(position, centre, self.facing()), radius)).collect()
+        body.into_iter().map(|(centre, radius)| (self.placed(position, centre), radius)).collect()
     }
 
     /// The widest of them, the first if two are.
@@ -782,7 +787,7 @@ impl MonsterBrain {
     /// Where its bone 3 is: the point that a marker or a staff holds.
     pub fn spine(&self, position: [i32; 3]) -> [i32; 3] {
         let bone = self.setup.moves.as_ref().map_or([0; 3], |moves| self.posed(|anim, time| moves.spine_at(anim, time)).unwrap_or(moves.impaled_at));
-        perception::body_point(position, bone, self.facing())
+        self.placed(position, bone)
     }
 
     /// What `at` finds in the clip it plays, or in how it stands.
@@ -800,25 +805,34 @@ impl MonsterBrain {
     /// Whether the open attack reaches the player: the sphere of its bone, or of the
     /// weapon in that hand, meets one of his body. Without the clips it is the rule
     /// that allowed the attack.
-    fn touches(&self, attack: &MonsterAttack, position: [i32; 3], prey: &Prey) -> bool {
+    pub(super) fn touches(&self, attack: &MonsterAttack, position: [i32; 3], prey: &Prey) -> bool {
         let scale = i64::from(self.setup.variant.scale);
         let reach = i64::from(attack.distance) * scale >> 12;
         let moves = self.setup.moves.as_ref();
         let strike = self.fight.attack.zip(moves).and_then(|(attack, moves)| moves.strikes.get(attack)?.get(self.fight.chain_step));
         let play = self.fight.play.zip(moves).and_then(|(play, moves)| Some((play.time(), moves.clip(play.anim)?.key_time)));
-        if let Some((strike, (time, key_time))) = strike.filter(|strike| !strike.keys.is_empty()).zip(play) {
-            let scaled = |value: i32| (i64::from(value) * scale >> 12) as i32;
-            let spheres = self.fight.weapon.as_ref().unwrap_or(&strike.spheres);
-            return spheres.iter().any(|&(centre, radius)| {
-                let at = crate::player_moves::held_at(&strike.keys, key_time, centre, time).map(|at| perception::body_point(position, at.map(scaled), self.facing()));
-                at.is_some_and(|at| crate::engine::zephon::strikes(at, scaled(radius), prey))
-            });
+        if let Some((strike, _)) = strike.filter(|strike| !strike.keys.is_empty()).zip(play) {
+            return self.meets(strike, position, prey);
         }
         let off = (perception::facing_toward(position, prey.position) - self.facing()) & 0xfff;
         let height = i64::from(prey.sight_point[2]) - i64::from(position[2]);
         flat_distance(position, prey.position) <= reach + DISTANCE_MARGIN
             && off.min(0x1000 - off) <= 0x200
             && (height - i64::from(attack.height)).abs() < HEIGHT_MARGIN + DISTANCE_MARGIN
+    }
+
+    /// Whether what strikes meets him now, as its clip moves it.
+    pub(super) fn meets(&self, strike: &crate::monster_moves::Strike, position: [i32; 3], prey: &Prey) -> bool {
+        let scale = i64::from(self.setup.variant.scale);
+        let play = self.fight.play.zip(self.setup.moves.as_ref()).and_then(|(play, moves)| Some((play.time(), moves.clip(play.anim)?.key_time)));
+        play.is_some_and(|(time, key_time)| {
+            let scaled = |value: i32| (i64::from(value) * scale >> 12) as i32;
+            let spheres = self.fight.weapon.as_ref().unwrap_or(&strike.spheres);
+            spheres.iter().any(|&(centre, radius)| {
+                let at = crate::player_moves::held_at(&strike.keys, key_time, centre, time).map(|at| self.placed(position, at.map(scaled)));
+                at.is_some_and(|at| crate::engine::zephon::strikes(at, scaled(radius), prey))
+            })
+        })
     }
 }
 

@@ -105,7 +105,8 @@ python -B tools/py/progress.py --write
 - [~] Skinners that go under the ground ([notes](notes/monster-burrow.md))
 - [~] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
 - [~] Vampires that hold on to a wall and leap at him ([notes](notes/monster-cling.md))
-- [ ] Vampires that swim after him, or climb to the ceiling
+- [~] Vampires that swim after him and bite ([notes](notes/monster-swim.md))
+- [ ] Vampires that climb to the ceiling or leap out of the water
 
 ## Bosses
 

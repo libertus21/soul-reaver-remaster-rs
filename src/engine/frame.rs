@@ -3160,6 +3160,7 @@ impl FrameState {
         // The water reaches material monsters while the world is not morphing.
         let water = self.world.level.water.filter(|_| !spectral && self.realm.morph_time() == crate::engine::realm::MORPH_DONE);
         let sun = self.sun();
+        let light = self.world.level.sunny.then(|| self.day.sun());
         let hazards = self.hazards.iter().filter_map(|(&id, hazard)| self.live.get(id).ok().filter(|object| object.visible).map(|object| (*hazard, object.position)));
         let hazards: Vec<_> = hazards.collect();
         let awake: Vec<LiveId> = self
@@ -3207,6 +3208,7 @@ impl FrameState {
             let was = if brain.is_rooted() { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
+            brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
             brain.sees_realm(&self.realm, self.guest.is_none());
             if brain.digs() {
                 Self::feels_ground(&self.world, brain, object.position, &prey);
@@ -3225,6 +3227,15 @@ impl FrameState {
                     unit.into_iter().for_each(|unit| self.cast.obey(id, CastOrder::Visit(unit)));
                 }
             }
+            if let Some(to) = act.swims {
+                if brain.is_free()
+                    && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis))
+                {
+                    self.passing.push(passing);
+                } else {
+                    object.position = to;
+                }
+            }
             wounds.extend(brain.take_flow(*id));
             holds = holds.max(act.holds.unwrap_or(0));
             let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
@@ -3234,7 +3245,9 @@ impl FrameState {
                 lair::feels_bars(brain, &gates, bars, &was, object.position, act.step, body);
             }
             let posed = !was.is_empty() && brain.is_solid();
-            if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
+            if brain.swims() {
+                // It has gone where it goes.
+            } else if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
                 let beyond = brain.is_free().then_some(&self.roamer_ground);

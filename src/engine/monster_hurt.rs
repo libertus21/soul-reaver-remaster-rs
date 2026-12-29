@@ -30,7 +30,7 @@ pub const SKEWERED: i32 = 7;
 pub const IMPALED: i32 = 29;
 /// Falling: after a wall or his grip, or placed in the air.
 pub const FALLING: i32 = 4;
-/// A swimmer in the water (not modelled: it stays where it is).
+/// A swimmer that falls into the water (`docs/notes/monster-swim.md`).
 pub const SWIMMING: i32 = 18;
 /// In his grip, thrown, hitting a wall, breaking free, landing
 /// (`docs/notes/vampire-grab.md`).
@@ -732,6 +732,10 @@ impl MonsterBrain {
     pub fn dissolving(&self) -> Option<Dissolving> {
         let moves = self.setup.moves.as_ref().filter(|_| !self.mortal())?;
         Some(Dissolving { ends: moves.burns.ends(), time: self.wasted()? })
+    }
+
+    pub(super) fn is_burning(&self) -> bool {
+        self.clock() < self.hurt.burns_until
     }
 
     /// That of a human only turns transparent.

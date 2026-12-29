@@ -343,6 +343,8 @@ pub struct MonsterMoves {
     pub kain: Option<crate::engine::kain::Traits>,
     /// What only the models of Zephon and of his legs have.
     pub zephon: Option<std::sync::Arc<crate::engine::zephon::Traits>>,
+    /// What only the model of a vampire that swims has.
+    pub swims: Option<std::sync::Arc<crate::engine::monster_swim::SwimTraits>>,
     /// What only the model of Rahab has.
     pub rahab: Option<std::sync::Arc<crate::engine::rahab::Traits>>,
     /// What only the model of Dumah has.
@@ -590,12 +592,23 @@ impl MonsterMoves {
             kain.hand = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
         }
         let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
+        // In the water it bites with the first bone that strikes at all.
+        let swims = crate::engine::monster_swim::SwimTraits::read(data, record).map(|mut swims| {
+            let jaws = || {
+                let sphere = spheres.iter().find(|sphere| sphere.id == object::STRIKES)?;
+                let keys = crate::player_moves::bone_keys(model.as_ref()?, animation?, (*numbers.get(swims.bites_with()?)?)?, None)?;
+                let keys = keys.iter().map(|bones| Some(crate::player_moves::rows(bones.get(sphere.bone)?))).collect::<Option<_>>()?;
+                Some(Strike { spheres: vec![(sphere.centre, sphere.radius)], keys })
+            };
+            swims.jaws = jaws().unwrap_or_default();
+            std::sync::Arc::new(swims)
+        });
         let rahab = crate::engine::rahab::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { den, postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { den, postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
