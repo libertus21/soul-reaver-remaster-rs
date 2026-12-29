@@ -49,7 +49,7 @@ use crate::engine::axis::{HORIZONTAL_A, HORIZONTAL_B, UP};
 use crate::engine::class::{CLASS_TABLE, Hooks, Query, RenderClass, classify};
 use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::dissolve::Pulse;
-use crate::engine::collision::{Body, CollisionMesh, GroundProbe, MAX_STEP_UP_UNITS, PLAYER_PROBE_DOWN};
+use crate::engine::collision::{Body, Bump, CollisionMesh, GroundProbe, MAX_STEP_UP_UNITS, PLAYER_PROBE_DOWN};
 use crate::engine::player_physics::{
     AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
     HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
@@ -690,16 +690,34 @@ fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i3
     delta[HORIZONTAL_A] = step[0];
     delta[HORIZONTAL_B] = step[1];
     let joined = beyond.filter(|beyond| beyond.has_walls()).map(|beyond| walls.joined_near(from, beyond::WALL_REACH, beyond));
-    let mut to = joined.as_ref().unwrap_or(walls).sweep(from, delta, body);
+    footed(walls, beyond, from, joined.as_ref().unwrap_or(walls).sweep(from, delta, body)).unwrap_or(from)
+}
+
+/// `to` on its floor, if one is near enough to that of `from`.
+fn footed(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], mut to: [i32; 3]) -> Option<[i32; 3]> {
     if walls.has_ground() {
         let top = to[UP].saturating_add(MONSTER_STEP_HEIGHT);
         let ground = |mesh: &CollisionMesh| mesh.ground_height(to[HORIZONTAL_A], to[HORIZONTAL_B], top);
-        match ground(walls).or_else(|| beyond.and_then(&ground)) {
-            Some(ground) if ground >= from[UP].saturating_sub(MONSTER_STEP_HEIGHT) => to[UP] = ground,
-            _ => return from,
-        }
+        let ground = ground(walls).or_else(|| beyond.and_then(&ground));
+        to[UP] = ground.filter(|ground| *ground >= from[UP].saturating_sub(MONSTER_STEP_HEIGHT))?;
     }
-    to
+    Some(to)
+}
+
+/// The same with its spheres where its clip has them, which were at `was` before. They
+/// also meet the walls when only the clip moves them.
+fn body_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, was: &[([i32; 3], i32)], from: [i32; 3], step: [i32; 2]) -> [i32; 3] {
+    let straight = [from[0] + step[0], from[1] + step[1], from[2]];
+    let to = if step == [0; 2] { from } else { footed(walls, beyond, from, straight).unwrap_or(straight) };
+    let body = brain.body(to);
+    let by = walls.bumped(was, &body).map_or([0; 3], |bump| bump.by);
+    let moved: Vec<_> = body.iter().map(|&(at, radius)| ([0, 1, 2].map(|axis| at[axis] + by[axis]), radius)).collect();
+    let more = beyond.and_then(|beyond| beyond.bumped(was, &moved)).map_or([0; 3], |bump| bump.by);
+    let by = [by[0] + more[0], by[1] + more[1]];
+    if step == [0; 2] && by == [0; 2] {
+        return from;
+    }
+    footed(walls, beyond, from, [to[0] + by[0], to[1] + by[1], to[2]]).unwrap_or(from)
 }
 
 /// Milestone simulation state: authored world, live objects, tracker, clock and
@@ -3205,6 +3223,7 @@ impl FrameState {
             if self.goodwill < 0 {
                 brain.turns_on_him();
             }
+            let was = if brain.setup.boss { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.sees_realm(&self.realm, self.guest.is_none());
@@ -3230,10 +3249,16 @@ impl FrameState {
             if let Some([bars, _]) = bars {
                 lair::feels_bars(brain, &gates, bars, object.position, act.step, body);
             }
-            if act.step != [0; 2] {
+            let posed = !was.is_empty() && brain.is_solid();
+            if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
-                let mut to = monster_step(walls, brain.is_free().then_some(&self.roamer_ground), object.position, act.step, body);
+                let beyond = brain.is_free().then_some(&self.roamer_ground);
+                let mut to = if posed {
+                    body_step(walls, beyond, brain, &was, object.position, act.step)
+                } else {
+                    monster_step(walls, beyond, object.position, act.step, body)
+                };
                 if bars.is_some() && !ghost && lair::blocked(&gates, object.position, to, body) {
                     to = object.position;
                 }
@@ -3456,12 +3481,22 @@ impl FrameState {
             let across = [travel[0], travel[1], 0];
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
             let walls = self.world.monster_walls();
-            let mut to = walls.sweep(from, across, body);
-            let wanted = [from[0] + travel[0], from[1] + travel[1]];
+            let wanted = [0, 1, 2].map(|axis| from[axis] + travel[axis]);
+            let posed = brain.body(from);
+            let bump = walls.bumped(&posed, &brain.body(wanted)).filter(|bump| bump.by[..2] != [0; 2]);
+            let mut to = match bump {
+                Some(bump) => [wanted[0] + bump.by[0], wanted[1] + bump.by[1], from[2]],
+                None if posed.is_empty() => walls.sweep(from, across, body),
+                None => [wanted[0], wanted[1], from[2]],
+            };
             let blocked = (to[0] - wanted[0]).abs() + (to[1] - wanted[1]).abs() > 1;
             let mut wound = None;
             if blocked {
                 if brain.hit_wall() {
+                    // Its back is to the wall.
+                    if let Some(Bump { normal: [x, y, _], .. }) = bump {
+                        brain.face((y.atan2(x) / std::f64::consts::TAU * 4096.0).round() as i64 + 0x400);
+                    }
                     wound = brain.own_wound(id, 0);
                 }
                 // The face it hits may burn it.
