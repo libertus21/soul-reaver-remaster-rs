@@ -1031,6 +1031,7 @@ pub struct FrameState {
     loaded: bool,
     /// The advice on the screen. Raziel takes it along from unit to unit.
     hint: Option<Hint>,
+    ended: bool,
     /// Where a script waits for his action button.
     script_place: Option<[i32; 3]>,
     /// What he has done at least once.
@@ -1247,6 +1248,7 @@ impl FrameState {
             asked: Vec::new(),
             loaded: false,
             hint: None,
+            ended: false,
             script_place: None,
             player_deeds: 0,
             gate: None,
@@ -1847,6 +1849,11 @@ impl FrameState {
 
     pub fn day_mut(&mut self) -> &mut Daytime {
         &mut self.day
+    }
+
+    /// Whether the last scene has ended the game.
+    pub fn ended(&self) -> bool {
+        self.ended
     }
 
     pub fn hint(&self) -> Option<Hint> {
@@ -2471,6 +2478,7 @@ impl FrameState {
             PlayerOrder::LookAway if self.puppet.is_none() || self.gaze == Gaze::Free => {}
             PlayerOrder::LookAway => self.gaze = Gaze::Kept,
             PlayerOrder::Voice(path) => self.scene_cues.push(SceneCue::Voice(path)),
+            PlayerOrder::End => self.ended = true,
             order => {
                 let clip = self.puppet.as_mut().and_then(|puppet| puppet.obey(&order));
                 self.scene_cues.extend(clip.map(SceneCue::Clip));

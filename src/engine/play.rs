@@ -49,6 +49,7 @@ use crate::engine::daytime::Daytime;
 use crate::engine::spiral::Spiral;
 use crate::engine::subtitles::Spoken;
 use crate::engine::settings::{Settings, loudness};
+use crate::engine::ending::{Ending, Sound};
 use crate::engine::title::{Order, Press, Title};
 use crate::engine::title_view::TitleView;
 use crate::engine::actor::ActorProfile;
@@ -2944,6 +2945,9 @@ fn run_scripted(
     if frame.player_swings() > 0 {
         outln!("raziel attacks={} hits={}", frame.player_swings(), frame.player_hits());
     }
+    if frame.ended() {
+        outln!("the game has ended");
+    }
     if let Some(events) = frame.events() {
         outln!("scripts ran={}", events.actions());
     }
@@ -3253,6 +3257,8 @@ fn open_window(
         script_puppet_started: false,
         script_puppet_ended: false,
         scene_voice: None,
+        ending: None,
+        songs: None,
         sounds: None,
         head: Head::default(),
         scene_clips: 0,
@@ -3302,6 +3308,8 @@ struct CameraKeys {
     up: bool,
     down: bool,
     fast: bool,
+    /// The arrows up and down.
+    menu: [bool; 2],
 }
 
 impl CameraKeys {
@@ -3318,6 +3326,8 @@ impl CameraKeys {
                 _ => {}
             },
             Key::Named(NamedKey::Space) => self.up = held,
+            Key::Named(NamedKey::ArrowUp) => self.menu[0] = held,
+            Key::Named(NamedKey::ArrowDown) => self.menu[1] = held,
             Key::Named(NamedKey::Shift) => self.fast = held,
             _ => {}
         }
@@ -4073,6 +4083,9 @@ struct PlayApp {
     /// The voice of the scenes the simulation runs, the clips that other objects
     /// lend the player in them, and how many clips they started.
     scene_voice: Option<VoicePlayer>,
+    /// What comes after the last scene, over the title, and its music.
+    ending: Option<Ending>,
+    songs: Option<[VoicePlayer; 2]>,
     /// The sounds around the player; none with `--mute`.
     sounds: Option<Soundscape>,
     head: Head,
@@ -4154,18 +4167,7 @@ impl PlayApp {
                     continue;
                 }
                 self.spoken = Spoken::of(&path, tick);
-                let mute = self.mute;
-                let voice = self.scene_voice.get_or_insert_with(|| {
-                    let (voice, warning) = VoicePlayer::new(mute);
-                    if let Some(reason) = warning {
-                        outln!("scene audio unavailable: {reason}");
-                    }
-                    voice
-                });
-                voice.set_level(loudness(self.settings.speech), false);
-                if let Some(error) = voice.play_line(&path) {
-                    outln!("scene audio: {error}");
-                }
+                self.say(&path);
                 continue;
             }
             let SceneCue::Clip(clip) = cue else {
@@ -4894,8 +4896,62 @@ impl PlayApp {
         let size = window.inner_size();
         let (Some(backend), Some(title), 1.., 1..) = (&mut self.backend, &self.title_menu, size.width, size.height) else { return Ok(()) };
         let view = self.title_view.get_or_insert_with(|| TitleView::new(backend, &self.bigfile));
-        let mut layer = view.show(backend, title, None, [size.width, size.height]);
+        let size = [size.width, size.height];
+        if let Some(ending) = &self.ending {
+            return backend.draw_page(&mut view.show_ending(backend, ending, size), 0.0);
+        }
+        let mut layer = view.show(backend, title, None, size);
         backend.draw_page(&mut layer, title.black())
+    }
+
+    /// Speak a line of a scene.
+    fn say(&mut self, path: &Path) {
+        let mute = self.mute;
+        let voice = self.scene_voice.get_or_insert_with(|| {
+            let (voice, warning) = VoicePlayer::new(mute);
+            if let Some(reason) = warning {
+                outln!("scene audio unavailable: {reason}");
+            }
+            voice
+        });
+        voice.set_level(loudness(self.settings.speech), false);
+        if let Some(error) = voice.play_line(path) {
+            outln!("scene audio: {error}");
+        }
+    }
+
+    /// The game is over: its ending goes over the title that comes next.
+    fn end(&mut self) -> Result<(), RunError> {
+        self.to_title()?;
+        let chance = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.subsec_millis() as usize);
+        self.ending = Some(Ending::open(&self.bigfile, chance));
+        Ok(())
+    }
+
+    fn tick_ending(&mut self, seconds: f32) {
+        let pad = self.pad.state().up_and_down();
+        let held = [self.keys.menu[0] || pad[0], self.keys.menu[1] || pad[1]];
+        let Some(ending) = &mut self.ending else { return };
+        let (heard, over) = ending.tick(seconds, held);
+        for sound in heard {
+            match sound {
+                Sound::Voice(path) => self.say(&path),
+                Sound::Hush => self.scene_voice = None,
+                Sound::Song(side, path) => self.songs()[side].play_song(path),
+                Sound::Level(side, level) => {
+                    let level = level * loudness(self.settings.music);
+                    self.songs()[side].set_level(level, false);
+                }
+            }
+        }
+        if over {
+            (self.ending, self.songs, self.scene_voice) = (None, None, None);
+        }
+    }
+
+    fn songs(&mut self) -> &mut [VoicePlayer; 2] {
+        let mute = self.mute;
+        self.songs.get_or_insert_with(|| [(); 2].map(|()| VoicePlayer::new(mute).0))
     }
 
     /// A key while the menu shows.
@@ -4913,6 +4969,12 @@ impl PlayApp {
     }
 
     fn press_menu(&mut self, press: Press) {
+        if let Some(ending) = &mut self.ending {
+            if press == Press::Accept {
+                ending.press();
+            }
+            return;
+        }
         let Some(title) = &mut self.title_menu else { return };
         let heard = title.press(press);
         self.keep_settings();
@@ -5612,6 +5674,14 @@ impl ApplicationHandler for PlayApp {
         if let Some(title) = &mut self.title_menu {
             title.by_pad = self.by_pad;
         }
+        if self.ending.is_some() {
+            self.last_dt = 0.0;
+            self.tick_ending(dt);
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            return;
+        }
         if let Some(title) = &mut self.title_menu {
             let mut order = title.tick(dt);
             self.last_dt = 0.0;
@@ -5658,6 +5728,13 @@ impl ApplicationHandler for PlayApp {
         if let Err(error) = around {
             self.init_error = Some(format!("simulation tick failed: {error}"));
             event_loop.exit();
+            return;
+        }
+        if self.frame.ended() {
+            if let Err(error) = self.end() {
+                self.init_error = Some(error.to_string());
+                event_loop.exit();
+            }
             return;
         }
         let cutscene_tick = self.cutscene_tick();

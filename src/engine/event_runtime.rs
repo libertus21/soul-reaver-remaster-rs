@@ -44,6 +44,8 @@ use crate::level_edit::{self, Experience};
 const PLACE: u16 = 0x4C;
 const MODIFIER_ON: u16 = 0x87;
 const MODIFIER_OFF: u16 = 0x88;
+/// The end of the game.
+const END: u16 = 0x91;
 /// The ones that say how much snow and rain falls.
 const SNOW: u16 = 0x58;
 const RAIN: u16 = 0x59;
@@ -1692,6 +1694,7 @@ impl EventRuntime {
                             self.music_orders.push((modifier, *attr == MODIFIER_ON));
                         }
                         match *attr {
+                            END if value != 0 => self.player_orders.push(PlayerOrder::End),
                             SNOW => self.abroad.stage.air.snow = value,
                             RAIN => self.abroad.stage.air.rain = value,
                             _ => {}

@@ -119,7 +119,7 @@ The scripts of `chrono1` run so:
    beside a dial and told to fire at it (`c_dialc`, `c_dialb`, `c_diala`). Then the event
    −2, −3 or −4 shows the machine, tells him 4, 6, puts him elsewhere and tells him 5 and 1.
 3. −4 ends with Kain gone through the portal, and begins −5: Raziel follows him, and
-   `game.91` ends the game.
+   `game.91` ends the game ([the ending](ending.md)).
 4. When Raziel died and comes back through the door of `chrono18`, −6 is a short talk and
    the variables of the events are as at the start.
 

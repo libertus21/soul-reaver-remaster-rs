@@ -69,6 +69,8 @@ pub mod switches;
 #[allow(dead_code)]
 pub mod determinism;
 #[allow(dead_code)]
+pub mod ending;
+pub mod ending_view;
 pub mod events;
 #[allow(dead_code)]
 pub mod kain;

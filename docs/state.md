@@ -119,7 +119,7 @@ python -B tools/py/progress.py --write
 - [~] Zephon, and climbing ([notes](notes/zephon.md))
 - [~] Rahab, and swimming ([notes](notes/rahab.md))
 - [~] Dumah, his furnace, and constricting ([notes](notes/dumah.md))
-- [ ] The end of the game after the last scene
+- [x] The end of the game after the last scene: the verse, the credits and the title ([notes](notes/ending.md))
 
 ## Souls, glyphs and abilities
 

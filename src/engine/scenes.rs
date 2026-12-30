@@ -53,6 +53,8 @@ pub enum PlayerOrder {
     /// big one.
     Rumble([i16; 4]),
     Voice(PathBuf),
+    /// The game is over: he won.
+    End,
     /// Move the camera that follows him, at once or little by little.
     Camera(CameraOrder, bool),
 }
