@@ -91,6 +91,11 @@ impl State {
         *self == Self::default()
     }
 
+    /// Up and down, for a menu.
+    pub fn up_and_down(&self) -> [bool; 2] {
+        [0, 1].map(|bit| self.directions() >> bit & 1 != 0)
+    }
+
     /// The buttons, and the left stick as if it were the cross.
     fn directions(&self) -> u16 {
         let [across, up] = self.left;

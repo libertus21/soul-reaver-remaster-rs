@@ -169,6 +169,7 @@ another unit than his own ([dumah.md](dumah.md) §2).
 | `object.92` | it was there and is no more: dead, broken or eaten | CONFIRMED |
 
 - For the three with bits, `==` and `!=` test one bit; they do not compare numbers.
+- `game.91 = 1` ends the game: what follows is in `ending.md`.
 - `game.8E = n` shows an advice and `game.9C = n` takes that one away, once it is
   all there. See [advice](advice.md).
 - `object.04 = n` ends an object, with 2 or 5 in pieces. See

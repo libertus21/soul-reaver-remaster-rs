@@ -154,8 +154,7 @@ gives them back (`huba4`), or because the level's own scene runs at the same tim
   running game.
 - Back from a scene the camera behind Raziel goes on from where the last shot was
   (`follow-camera.md`).
-- `chrono1 -5` ends in black on purpose: `game.91` then ends that part of the game,
-  which is not done, so the picture stays black there.
+- `chrono1 -5` ends in black on purpose: `game.91` then ends the game (`ending.md`).
 - The sounds that scenes ask of objects and places play in the window (`sounds.md`).
 - The window writes what the voices say (`engine::subtitles`): the cues of
   `TEXT/<language>/<name>.TXT`, next to `TRACKS/<language>/<name>.OGG`, each until

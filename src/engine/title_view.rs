@@ -86,7 +86,7 @@ pub struct Place {
 }
 
 impl Place {
-    fn of([width, height]: [f32; 2]) -> Self {
+    pub(super) fn of([width, height]: [f32; 2]) -> Self {
         let size = if width / height > WIDE { vec2(height * WIDE, height) } else { vec2(width, width / WIDE) };
         Self { area: Rect::from_center_size(pos2(width / 2.0, height / 2.0), size), line: size.y / LINES }
     }

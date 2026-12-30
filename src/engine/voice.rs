@@ -11,7 +11,7 @@
 
 use std::fs;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use cpal::SampleFormat;
@@ -102,6 +102,21 @@ impl VoicePlayer {
                 Some(reason)
             }
         }
+    }
+
+    /// Start `path` once it is read, without waiting for it. A file that cannot
+    /// be read is silent.
+    pub fn play_song(&mut self, path: PathBuf) {
+        self.stop();
+        if !self.enabled {
+            return;
+        }
+        let (shared, rate, channels) = (self.shared.clone(), self.sample_rate, self.channels);
+        std::thread::spawn(move || {
+            let Ok(samples) = decode_line(&path, rate, channels) else { return };
+            let mut playback = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            (playback.samples, playback.cursor, playback.playing) = (samples, 0, true);
+        });
     }
 
     /// How loud the lines are from now on, and whether they wait.

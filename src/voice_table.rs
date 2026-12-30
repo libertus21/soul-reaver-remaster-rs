@@ -126,6 +126,35 @@ fn name_at(bytes: &[u8], pe: &Pe, va: u64) -> Option<String> {
     Some(String::from_utf8(cell.to_vec()).expect("printable ASCII is valid UTF-8"))
 }
 
+/// The longest text of a list, in bytes.
+const LONGEST: usize = 127;
+
+fn text_at(bytes: &[u8], pe: &Pe, va: u64) -> Option<String> {
+    let tail = bytes.get(pe.offset(bytes, va)?..)?;
+    let end = tail.iter().take(LONGEST + 1).position(|&byte| byte == 0)?;
+    let text = std::str::from_utf8(&tail[..end]).ok()?;
+    (!text.contains(char::is_control)).then(|| text.to_string())
+}
+
+/// The longest list of texts, one pointer after another, that `is_it` takes.
+pub fn texts_between(bytes: &[u8], is_it: impl Fn(&[String]) -> bool) -> Option<Vec<String>> {
+    let pe = Pe::parse(bytes).ok()?;
+    let mut best: Option<Vec<String>> = None;
+    let mut run = Vec::new();
+    for at in (0..=bytes.len()).step_by(8) {
+        let text = u64_at(bytes, at).and_then(|va| text_at(bytes, &pe, va));
+        let Some(text) = text else {
+            if run.len() > best.as_ref().map_or(0, Vec::len) && is_it(&run) {
+                best = Some(std::mem::take(&mut run));
+            }
+            run.clear();
+            continue;
+        };
+        run.push(text);
+    }
+    best
+}
+
 #[allow(dead_code)]
 impl VoiceTable {
     pub fn from_dll_bytes(bytes: &[u8]) -> Result<VoiceTable, VoiceTableError> {
@@ -227,6 +256,15 @@ mod tests {
         assert_eq!(table.name(-1), None);
         assert_eq!(table.name(999), None);
         assert_eq!(table.file_name(-1), None);
+    }
+
+    #[test]
+    fn a_list_of_texts_is_found_by_what_it_has() {
+        let bytes = synthetic_pe(&["#Head", "Two words", "?", "?"]);
+        let list = texts_between(&bytes, |list| list.iter().any(|text| text == "?"));
+        assert_eq!(list.expect("the list"), ["#Head", "Two words", "?", "?"]);
+        assert_eq!(texts_between(&bytes, |list| list.iter().any(|text| text == "@")), None);
+        assert_eq!(texts_between(b"other", |_| true), None);
     }
 
     #[test]
