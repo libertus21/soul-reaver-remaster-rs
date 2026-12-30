@@ -281,6 +281,12 @@ impl RealmAnchor {
         Some(self.expected)
     }
 
+    /// Whether the realm alone may have put the object at `at`: its place in one
+    /// of them. Anywhere else it has moved by itself.
+    pub fn puts_at(&self, at: [i32; 3]) -> bool {
+        [0, ONE].iter().any(|weight| self.position(*weight) == at)
+    }
+
     pub fn displaced(&self) -> bool {
         self.displaced
     }

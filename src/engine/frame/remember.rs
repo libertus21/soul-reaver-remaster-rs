@@ -79,6 +79,8 @@ impl FrameState {
             let Some(thing) = memory.things.get(slot) else { continue };
             *flags = if thing.away { *flags | cast::HIDDEN } else { *flags & !cast::HIDDEN };
             manner.undrawn = thing.undrawn;
+            // The realm goes on moving only what has not moved by itself.
+            spawn.anchor = spawn.anchor.take().filter(|anchor| anchor.puts_at(thing.at));
             if spawn.anchor.is_none() {
                 (spawn.position, spawn.rotation) = (thing.at, thing.turned);
             }
@@ -120,6 +122,7 @@ mod tests {
     use crate::engine::monster::MonsterSetup;
     use crate::engine::pickups::Energy;
     use crate::engine::movers::tests::mover;
+    use crate::engine::realm::RealmAnchor;
     use crate::engine::world::World;
     use crate::monster_data::{MonsterAttributes, tests::synthetic_monster};
 
@@ -161,6 +164,24 @@ mod tests {
         let again = back.remember(back.events());
         assert_eq!(again.gone, memory.gone, "it is still gone in the next save");
         assert_eq!((again.things[&3].at, again.things[&2].path), ([500, -40, 30], memory.things[&2].path));
+    }
+
+    #[test]
+    fn what_the_realm_moves_comes_back_where_it_went_by_itself() {
+        let home = [10, 20, 30];
+        let comes_back = |at: [i32; 3]| {
+            let mut frame = FrameState::without_player(World::default());
+            frame.queue_spawn("block", home.map(i32::from));
+            frame.cast_spawn(3, 0, Manner::default());
+            frame.spawn_queue[0].anchor = RealmAnchor::new(home, [0, -46, -16]);
+            frame.recall(&UnitMemory { things: [(3, Thing { at, ..Thing::default() })].into(), ..UnitMemory::default() });
+            frame.run_tick(ObjectTick::step(0)).expect("a tick");
+            let id = frame.cast().who(3).expect("the block");
+            (frame.live.get(id).expect("live").position, frame.anchors.len())
+        };
+        assert_eq!(comes_back([10, -620, 30]), ([10, -620, 30], 0), "he pushed it");
+        assert_eq!(comes_back([10, 20, 30]), ([10, 20, 30], 1));
+        assert_eq!(comes_back([10, -26, 14]), ([10, 20, 30], 1), "saved in the spectral realm");
     }
 
     #[test]

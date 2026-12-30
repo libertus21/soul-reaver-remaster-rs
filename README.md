@@ -29,12 +29,12 @@ Soul Reaver 1:
 | [Monsters](docs/state.md#monsters) | `███████░░░` | 78% | 60% | 15 · 9 · 1 |
 | [Bosses](docs/state.md#bosses) | `█████░░░░░` | 57% | 14% | 1 · 6 · 0 |
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████░░░░` | 64% | 42% | 3 · 3 · 1 |
-| [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `█████░░░░░` | 55% | 30% | 3 · 5 · 2 |
+| [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `██████░░░░` | 60% | 30% | 3 · 6 · 1 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 130 lines** | | **76%** | **60%** | 78 · 43 · 9 |
+| **All 130 lines** | | **76%** | **60%** | 78 · 44 · 8 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
