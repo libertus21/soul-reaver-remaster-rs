@@ -6,10 +6,11 @@ Usage (inside tools/py):
 The plan file names the unit where Raziel is and what to do, in order:
     start <unit>
     side <unit> x <less|more> <x>      he is in that unit there (optional)
-    buttons <unit> <+x> <-x> <+y> <-y> the button for each way, as the camera starts
+    buttons <unit> <+x> <-x> <+y> <-y> the button for each way, as the camera starts (optional)
     block <unit> <record> to <x> <y> <z> turn <z turn, or any>
     block <unit> <record> to <x> <y> <z> along <z turn>   its y axis on that line, either way
     step <unit> <record> <move|roll> <x way> <y way>    only this, with the others there
+    wait <unit> <x> <y> <z> <script>       he stands there and does that: a scene ends, a lever
 
 Every step is one short run of the game: it loads the saved game that the step before
 left, puts Raziel beside the block, and moves it (pushed, pulled or to a side) or strikes
@@ -128,7 +129,9 @@ class Game:
         for side in [behind] + ([ahead] + across if kind == 'move' else []):
             at = (x + side[0] * STAND[kind], y + side[1] * STAND[kind], z + 5)
             unit = self.unit(at[0])
-            face, way = (self.buttons[unit][to] for to in ((-side[0], -side[1]), axis))
+            ways = self.buttons.get(unit)
+            # Without buttons he goes toward a point of the level, whatever the camera does.
+            face, way = (ways[to] if ways else f'{at[0] + 3000 * to[0]}/{at[1] + 3000 * to[1]}' for to in ((-side[0], -side[1]), axis))
             hands = f'action:30,action+{way}:12,action:110' if kind == 'move' else 'action:4,wait:148'
             after, _, _ = self.run(unit, at, f'wait:20,{face}:8,wait:6,{hands},wait:70', save)
             if after.place(block) != (x, y, z):
@@ -213,10 +216,10 @@ def main(argv):
     lines = [line.split() for line in open(plan) if line.strip()]
     start = next(line[1] for line in lines if line[0] == 'start')
     sides = [(line[1], line[3] == 'less', int(line[4])) for line in lines if line[0] == 'side']
-    blocks = [((line[1], int(line[2])), line) for line in lines if line[0] in ('block', 'step')]
+    blocks = [((line[1], int(line[2])), line) for line in lines if line[0] in ('block', 'step', 'wait')]
     buttons = {line[1]: dict(zip(AXES, line[2:6])) for line in lines if line[0] == 'buttons'}
     game = Game(exe, data, folder, start, sides, buttons)
-    game.blocks = sorted({block for block, _ in blocks})
+    game.blocks = sorted({block for block, line in blocks if line[0] != 'wait'})
     notes = os.path.join(folder, 'tried.json')
     tried = json.load(open(notes)) if os.path.exists(notes) else {}
     first = os.path.join(folder, 'step_00.txt')
@@ -224,6 +227,11 @@ def main(argv):
     count = 0
     with ThreadPoolExecutor(6) as pool:
         for block, line in blocks:
+            if line[0] == 'wait':
+                save, end, _ = game.run(line[1], line[2:5], line[5], save)
+                count += 1
+                write(folder, count, save, f'{line[5]} -> {end}')
+                continue
             print(block, save.place(block), '->', *line[3:], flush=True)
             if line[0] == 'step':
                 kind, axis = line[3], (int(line[4]), int(line[5]))

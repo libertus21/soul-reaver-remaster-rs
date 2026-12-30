@@ -150,6 +150,9 @@ have a non-zero offset (torches, eggs, monsters, portals, markers, ...).
   a non-zero motion or linking it to another instance sets a flag that is never
   cleared. The engine detects the same fact by comparing the live position with
   the last one the morph assigned (`RealmAnchor`).
+- **Coming back.** A thing from memory or a saved game keeps its anchor only where the
+  realm alone could have put it, in either realm. Elsewhere it had moved by itself: it
+  keeps its saved place.
 - **Creation.** An instance created while `morph_type == 1` starts at
   `intro + offset`.
 - The player is bound before the realm exists and is never anchored; it moves
