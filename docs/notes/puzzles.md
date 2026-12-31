@@ -321,6 +321,20 @@ The census looks for some answers of the scripts only, so it missed these.
 - **`tower10`, `tower11`**: the block of `tower10` goes over the edge, through the doorway into
   `tower11`, and there into the hollow at (-932, -4142). The water rises 1830, and he leaps out of
   it back into `tower10`.
+- **`skinnr14`**: the two blocks stand one on the other. Pushed to (-1600, 1600) together, the
+  upper one goes off the lower from the ledge at y 960. One goes to (-2240, 1600) and the other to
+  (2240, 1600), each with its picture upright: turned by 0 or 180 degrees about the vertical and not
+  lying. The upper one starts turned by 90, and only blows change that. The grate lifts 1280 as he
+  comes near, and the way to `skinnr16` is open.
+- **`huba5`**: for the `eaggotu` on the ledge at 8960. The block at (19120, 11840) goes to
+  (15920, 11840), the one at (14640, 16320) onto it with a blow, and the third is pushed over them
+  from its own ledge. The lowest carries the other two to (15920, 15680). From the plinth in the
+  middle he jumps onto the pile, and from there to the ledge.
+- **`aluka29`**: he runs around the plug at (0, 2560), at the top, and the pool runs dry. A block
+  stands in each of the ways to `aluka30` and `aluka31`; he pulls it out from inside.
+- **Only steps:** `chapel4`, `city20`, `cityout4`, `huba4`, `nighta1`, `nighta2`, `nightb1`, `out1`
+  and `out4`. Each block moves from its first place. What they are for was not played. That of
+  `pillar3` stands alone on a column, out of his reach, and was not tried with the force bolt.
 - **Played:** the blocks one move after another, with him put beside them. `tomb1` in one go.
 
 **What was wrong.** `tower11` did not count the block, because it came from `tower10`
