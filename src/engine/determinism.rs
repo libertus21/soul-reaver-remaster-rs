@@ -130,7 +130,8 @@ fn error_tag(error: &PlayError) -> u8 {
         // Diagnostic-only options: appended so the pre-existing tags, and the
         // error golden that pins `InvalidCamera = 5`, cannot drift.
         PlayError::InvalidInputScript(_) => 7,
-        PlayError::InputScriptRequiresHeadless => 8,
+        PlayError::RouteAlone
+            | PlayError::InputScriptRequiresHeadless => 8,
         PlayError::InvalidAbilities(_) | PlayError::InvalidPlayerPos(_) => 9,
         PlayError::InvalidCamDistance(_) => 10,
         PlayError::InvalidCamHeight(_) => 11,

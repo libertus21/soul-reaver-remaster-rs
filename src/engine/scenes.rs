@@ -372,7 +372,7 @@ impl Roll {
 }
 
 /// The voice files by the number scripts give them, in the chosen language.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Voices {
     language: &'static str,
     files: Option<(VoiceTable, BTreeMap<String, PathBuf>)>,

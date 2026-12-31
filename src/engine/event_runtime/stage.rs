@@ -16,7 +16,7 @@ pub struct Home {
     pub origin: [i32; 3],
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Stage {
     pub mode: i32,
     pub(super) saved: Vec<i32>,

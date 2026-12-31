@@ -24,6 +24,7 @@ These are ordinary commands of `soul-reaver-remaster-rs`. They read
 | `--object-info --bigfile <DAT> --entry <N> --actors` | One model's counts and actor block offset | Locating a record before reading it |
 | `--pe-read --dll <MODULE> --va <HEX> [--count <N>]` | 8-byte words of the game module at a virtual address, mapped through its section table | Reading pointer tables that the decompiler shows only as one symbol, such as the monster state table of (entry, process) pairs |
 | `--play --headless ... --input-script <SPEC>` | The engine's deterministic run, with the measured realm and health line | Checking a modelled rule against numbers |
+| `--play --headless ... --route <PLAN>` | A way through the levels, found by trying moves on copies of the game, and the input script that walks it again ([play mode](../play-mode.md)) | Seeing whether a room can be passed, and what stops him |
 
 **Typical loop for a data format:**
 1. Read the code that consumes the record, in the decompiler dump (§2).

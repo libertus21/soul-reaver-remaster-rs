@@ -104,6 +104,9 @@ impl FrameState {
         self.walls_beyond.take_walls(&unit.world.collision, shift, at, WALL_REACH, true);
         self.walls_beyond.take_sight(&unit.world.collision, shift, at, WALL_REACH);
         self.climbable_beyond.take_sight(&unit.world.climbable, shift, at, WALL_REACH);
+        if let Some(gratings) = &unit.world.gratings {
+            self.gratings_beyond.take_sight(gratings, shift, at, WALL_REACH);
+        }
     }
 
     /// The nearest door or switch of the next unit in his reach, nearer than `than`.
@@ -188,6 +191,7 @@ impl FrameState {
         self.switches_beyond.clear();
         self.walls_beyond = Default::default();
         self.climbable_beyond = Default::default();
+        self.gratings_beyond = Default::default();
         self.sight_beyond = Default::default();
         if let Some(used) = &mut self.player_use {
             used.beyond = match used.beyond.take() {

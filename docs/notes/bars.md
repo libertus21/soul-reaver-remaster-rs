@@ -54,9 +54,14 @@ Melchiah gets the same light as a ghost ([melchiah](melchiah.md) §2). No other 
 ## 5. In the engine
 
 - `src/engine/frame/bars.rs` has the state, `World::gratings` the faces.
+- Bars of the next unit count as his own (`FrameState::take_solids_beyond`). The original takes
+  the attribute from the level of the face that the line meets.
 - `dissolve::Sieve` is the plane: `lighting::Shine` takes it to the ring, and `flames.rs`
   to the sparks.
-- Test: `he_goes_through_bars_in_the_spectral_realm_with_the_ability`.
+- Tests: `he_goes_through_bars_in_the_spectral_realm_with_the_ability` and
+  `he_finds_the_bars_of_the_next_unit`.
+- Played: into `oracle18` from `oracle19` and `oracle20`, and out to `oracle19`. Without the
+  ability or in the material realm they stay shut.
 
 ## Limits
 

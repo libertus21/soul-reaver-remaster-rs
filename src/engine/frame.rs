@@ -730,6 +730,7 @@ fn body_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, brain: &Mons
 /// The clock is fed by the caller; [`FrameState::frame`] converts wall time into
 /// fixed ticks and runs [`FrameState::run_tick`] for each one. Input never
 /// advances the clock.
+#[derive(Clone)]
 pub struct FrameState {
     world: World,
     live: LiveArena,
@@ -898,6 +899,8 @@ pub struct FrameState {
     walls_beyond: CollisionMesh,
     /// The faces that he can climb there.
     climbable_beyond: CollisionMesh,
+    /// The bars there.
+    gratings_beyond: CollisionMesh,
     /// What of the units around could be between him and his camera, or make him slide.
     sight_beyond: CollisionMesh,
     /// The blocks Raziel pushes, and the one he holds.
@@ -1168,6 +1171,7 @@ impl FrameState {
             worked_switches: Vec::new(),
             walls_beyond: CollisionMesh::default(),
             climbable_beyond: CollisionMesh::default(),
+            gratings_beyond: CollisionMesh::default(),
             sight_beyond: CollisionMesh::default(),
             player_rides: None,
             player_rests: None,
@@ -2898,6 +2902,11 @@ impl FrameState {
     /// The monsters that drink his life now, and with which bone.
     pub fn drinkers(&self) -> impl Iterator<Item = (LiveId, usize)> + '_ {
         self.monsters.iter().filter_map(|(id, brain)| Some((*id, brain.drinks_with()?)))
+    }
+
+    /// His ability bits (`docs/notes/abilities.md`).
+    pub fn abilities(&self) -> u32 {
+        self.player_abilities
     }
 
     /// Abilities to try things with. Powers of glyphs come with energy.
@@ -5806,6 +5815,10 @@ impl FrameState {
     }
 
     /// Doors and switches Raziel has used.
+    pub fn player_swims(&self) -> bool {
+        self.player_swim.is_some()
+    }
+
     pub fn player_uses(&self) -> u64 {
         self.player_uses
     }
@@ -6645,6 +6658,7 @@ impl FrameState {
         self.floor_beyond = CollisionMesh::default();
         self.walls_beyond = CollisionMesh::default();
         self.climbable_beyond = CollisionMesh::default();
+        self.gratings_beyond = CollisionMesh::default();
         if let Some(at) = self.player_position() {
             around.iter().for_each(|(mesh, shift)| self.floor_beyond.take_surfaces(mesh, *shift, at, FLOOR_REACH));
         }
@@ -7419,7 +7433,7 @@ pub(crate) mod tests {
     /// A collision mesh made of upward-facing (+Z) floor quads. Each tuple is
     /// `(up, x0, x1, h0, h1)`, where `up` is the vertical coordinate and
     /// `h0..h1` is the horizontal world Y range.
-    fn floor_mesh(quads: &[(i32, i32, i32, i32, i32)]) -> CollisionMesh {
+    pub(crate) fn floor_mesh(quads: &[(i32, i32, i32, i32, i32)]) -> CollisionMesh {
         let mut vertices = Vec::new();
         let mut faces = Vec::new();
         for &(up, x0, x1, h0, h1) in quads {
@@ -9160,6 +9174,32 @@ pub(crate) mod tests {
             let (clips, caught, at) = against_a_wall(abilities, spectral, bars, 90);
             assert_eq!((clips, caught), (vec![81, 82], false));
             assert!(at[1] > -300, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn he_finds_the_bars_of_the_next_unit() {
+        let vertices = [[-1000, -300, 0], [1000, -300, 0], [1000, -300, 1000], [-1000, -300, 1000]];
+        let wall = [[0u32, 1, 2], [0, 2, 3]];
+        let next = |bars: bool| {
+            let mut world = world_with_floor(0, 0);
+            world.collision = CollisionMesh::from_room_triangles(&vertices, &wall);
+            world.gratings = bars.then(|| CollisionMesh::from_room_triangles(&vertices, &wall));
+            FrameState::new(world)
+        };
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        frame.player_abilities = 1;
+        frame.realm = crate::engine::realm::Realm::settled_spectral();
+        frame.set_player_moves(super::PlayerMoves { pelvis: 400, ..Default::default() });
+        assert!(frame.place_player([0, 0, 0]));
+        frame.player_facing = Some(3072);
+        // It lies 100 further on here than in its own numbers.
+        let shift = [0, 100, 0];
+        for (bars, finds) in [(true, true), (false, false)] {
+            frame.tell_floors_beyond(&[]);
+            assert!(!frame.at_bars());
+            frame.take_solids_beyond(&next(bars), shift);
+            assert_eq!(frame.at_bars(), finds);
         }
     }
 

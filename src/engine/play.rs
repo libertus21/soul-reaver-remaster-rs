@@ -34,6 +34,7 @@ use crate::engine::torchlight::Glow;
 use crate::engine::weather::{Eye, Weather};
 use crate::engine::next_rooms::{self, NextRooms, Sight};
 use crate::engine::region::{self, Change, Region};
+use crate::engine::route::{self, Game};
 use crate::engine::gaze::{self, Head};
 use crate::engine::noises::Listener;
 use crate::engine::soundscape::{self, Soundscape};
@@ -205,6 +206,10 @@ impl InputScript {
             steps.push(ScriptStep { buttons, toward, look, ticks });
         }
         (!steps.is_empty()).then_some(Self { steps })
+    }
+
+    pub fn steps(&self) -> &[ScriptStep] {
+        &self.steps
     }
 
     /// Total number of ticks the whole sequence occupies.
@@ -440,6 +445,8 @@ pub struct PlayOptions {
     pub clip_assign: Vec<ClipAssignment>,
     /// Deterministic diagnostic input sequence (`--input-script`, headless only).
     pub input_script: Option<InputScript>,
+    /// Find the way of the plan in this file (`--route`, headless only).
+    pub route: Option<PathBuf>,
     /// Explicit player position that overrides the authored record
     /// (`--player-pos`, a test aid).
     pub player_pos: Option<[i32; 3]>,
@@ -669,6 +676,7 @@ impl PlayOptions {
             clip_inspect: None,
             clip_assign: Vec::new(),
             input_script: None,
+            route: None,
             player_pos: None,
             abilities: 0,
             scene: None,
@@ -782,6 +790,7 @@ impl PlayOptions {
                     options.scene = Some(-scene.ok_or_else(|| PlayError::BadScene(raw.to_string()))?.saturating_abs());
                 }
                 "--load-save" => options.load_save = Some(value(args, index, "--load-save")?.into()),
+                "--route" => options.route = Some(value(args, index, "--route")?.into()),
                 "--write-save" => options.write_save = Some(value(args, index, "--write-save")?.into()),
                 "--input-script" => {
                     let raw = value(args, index, "--input-script")?;
@@ -914,6 +923,9 @@ impl PlayOptions {
         options.title = !asked;
         if options.group.is_some() && unit_given {
             return Err(PlayError::UnitAndGroup);
+        }
+        if options.route.is_some() && (!options.headless || options.input_script.is_some()) {
+            return Err(PlayError::RouteAlone);
         }
         if options.input_script.is_some() && !options.headless {
             return Err(PlayError::InputScriptRequiresHeadless);
@@ -1082,6 +1094,7 @@ pub enum PlayError {
     InvalidAnimFps(String),
     InvalidClip(String),
     InvalidInputScript(String),
+    RouteAlone,
     InputScriptRequiresHeadless,
     CullReportRequiresHeadless,
     ClipInspectRequiresWindow,
@@ -1151,6 +1164,10 @@ impl fmt::Display for PlayError {
             Self::InvalidInputScript(value) => write!(
                 f,
                 "invalid value '{value}' for --input-script: expected button:ticks pairs such as forward:60"
+            ),
+            Self::RouteAlone => write!(
+                f,
+                "--route requires --headless and goes without --input-script: its plan has the input"
             ),
             Self::InputScriptRequiresHeadless => write!(
                 f,
@@ -1459,6 +1476,9 @@ pub fn run(options: &PlayOptions) -> Result<(), RunError> {
 
     if windowless {
         let ticks = options.ticks.unwrap_or(60);
+        if let Some(plan) = &options.route {
+            return run_route(frame, plan, options, &mut assets);
+        }
         if let Some(script) = &options.input_script {
             return run_scripted(
                 frame,
@@ -2839,11 +2859,16 @@ fn apply_script_tick(frame: &mut FrameState, script: &InputScript, tick: u64) {
     for event in script.events_at(tick) {
         frame.queue_input(event);
     }
-    if let Some((_, step, _)) = script.step_at(tick) {
-        frame.turn_look(step.look[0], step.look[1]);
+    match script.step_at(tick) {
+        Some((_, step, _)) => steer(frame, step),
+        None => frame.set_stick([0; 2]),
     }
-    let toward = script.step_at(tick).and_then(|(_, step, _)| step.toward);
-    let place = toward.and_then(|goal| match goal {
+}
+
+/// Turn his look and push the stick as this step asks, for one tick.
+pub(super) fn steer(frame: &mut FrameState, step: &ScriptStep) {
+    frame.turn_look(step.look[0], step.look[1]);
+    let place = step.toward.and_then(|goal| match goal {
         Goal::Place(place) => Some(place),
         Goal::Around(place, far) => frame.player_position().map(|at| ahead_around(place, far, at)),
         Goal::Enemy => frame.nearest_monster().map(|(at, _)| [at[0], at[1]]),
@@ -2892,6 +2917,41 @@ pub fn run_script_ticks(
     })
 }
 
+/// After a tick without a window: go through the doorway, and load the units around.
+/// Returns what the crossing changed.
+pub(super) fn pass_tick(
+    frame: &mut FrameState,
+    assets: &mut SceneAssets,
+    region: &mut Region,
+    bigfile: &Path,
+    door: Option<&Doorway>,
+) -> Result<Option<String>, RunError> {
+    let change = match door {
+        Some(door) => walk_through(frame, assets, region, &mut NextRooms::default(), bigfile, door)?,
+        None => None,
+    };
+    while region.load_next(frame, assets, bigfile, 1)? {}
+    Ok(change)
+}
+
+/// Find the way of a `--route` plan, and print it as a script.
+fn run_route(mut frame: FrameState, plan: &Path, options: &PlayOptions, assets: &mut SceneAssets) -> Result<(), RunError> {
+    let text = std::fs::read_to_string(plan).map_err(|error| RunError::Asset(format!("cannot read {}: {error}", plan.display())))?;
+    let legs = route::parse(&text).map_err(RunError::Asset)?;
+    let memory = saved_game(options)?;
+    boot_saved(&mut frame, &options.bigfile, &memory)?;
+    start_scene(&mut frame, options.scene)?;
+    let game = Game::new(frame, Region::of(memory.unwrap_or_default()));
+    let (game, whole) = route::follow_in_archive(game, &legs, assets, &options.bigfile, &mut |line| outln!("{line}"))?;
+    outln!("script={}", game.script());
+    outln!("{}", realm_line(&game.frame));
+    if let Some(file) = &options.write_save {
+        game.region.remember(&game.frame).save(file).map_err(|error| RunError::Asset(error.to_string()))?;
+    }
+    outln!("route {}", if whole { "done" } else { "stuck" });
+    Ok(())
+}
+
 fn run_scripted(
     mut frame: FrameState,
     script: &InputScript,
@@ -2924,11 +2984,10 @@ fn run_scripted(
         if let Some(tracker) = tracker.as_mut() {
             tracker.observe(frame.ticks());
         }
+        let change = pass_tick(frame, assets, &mut region, &options.bigfile, door)?;
         if let Some(door) = door {
-            let change = walk_through(frame, assets, &mut region, &mut NextRooms::default(), &options.bigfile, door)?;
             outln!("{}", crossing_line(door, change.as_ref()));
         }
-        while region.load_next(frame, assets, &options.bigfile, 1)? {}
         region.tick(frame).map_err(RunError::engine)
     })?;
     if !region.places().is_empty() {

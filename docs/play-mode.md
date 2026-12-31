@@ -108,6 +108,26 @@ same-platform, same-build gate: the path fold uses the OS-native encoding, so
 non-ASCII paths are out of scope across platforms. `--unit` defaults to
 `under1`; `--ticks` defaults to 60 in headless mode.
 
+## Finding the way (`--route`)
+
+`--headless --route <PLAN>` looks for a way through the levels and prints it as an input script. It
+copies the whole game, tries a move in each copy and goes on from the places that come nearest to
+the goal (`src/engine/route.rs`). It is a tool to test the levels; the game itself never uses it.
+
+| Line of the plan | What he does |
+|---|---|
+| `do SCRIPT` | input as for `--input-script` |
+| `go x,y,z NEAR [TRIES] [stay]` | comes within `NEAR` of a place of the unit where he is |
+| `unit NAME x,y,z [TRIES] [stay]` | walks into a unit, whose doorway is about there |
+| `# ...` | nothing |
+
+- `TRIES` is how many moves it may try (4000 if not said). With `stay` he keeps to the realm where he
+  is: doors and lifts stand still in the spectral one.
+- All the legs are one game. `script=` is what he pressed; the same script with `--input-script`, from the
+  same start, ends at the same place.
+- It uses half of the processor's cores. A way that it does not find may still be there: it knows
+  walking, jumping, gliding, climbing, swimming, bars and the action button, not fights nor puzzles.
+
 ## What the engine does each run
 
 Without a level it opens at the title and the main menu (`docs/notes/menus.md`); with `--unit`

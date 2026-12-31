@@ -58,7 +58,8 @@ impl Against {
 }
 
 impl FrameState {
-    /// The wall that he faces straight, close ahead, and whether it is bars.
+    /// The wall that he faces straight, close ahead, and whether it is bars. Those of the
+    /// next unit count as his own do.
     fn wall_ahead(&self) -> Option<(Sieve, bool)> {
         let mut from = self.player_position()?;
         from[UP] += self.player_moves.pelvis;
@@ -66,10 +67,10 @@ impl FrameState {
         let mut to = from;
         (to[HORIZONTAL_A], to[HORIZONTAL_B]) = (from[HORIZONTAL_A] + ahead[0], from[HORIZONTAL_B] + ahead[1]);
         let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
-        let hits = std::iter::once(&self.world.collision).chain(solids).filter_map(|walls| walls.line_face(from, to));
+        let hits = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).filter_map(|walls| walls.line_face(from, to));
         let (part, normal) = hits.min_by(|one, other| one.0.total_cmp(&other.0))?;
-        let grating = self.world.gratings.as_ref().and_then(|gratings| gratings.line_face(from, to));
-        let bars = grating.is_some_and(|(at, _)| at - part < 1e-6);
+        let gratings = self.world.gratings.iter().chain([&self.gratings_beyond]).filter_map(|gratings| gratings.line_face(from, to));
+        let bars = gratings.into_iter().any(|(at, _)| at - part < 1e-6);
         let long = normal.iter().map(|&side| (side as f64).powi(2)).sum::<f64>().sqrt();
         let into: f64 = [0, 1, 2].iter().map(|&axis| normal[axis] as f64 / long * f64::from(to[axis] - from[axis]) / REACH as f64).sum();
         if into.abs() < if bars { STRAIGHT_TO_BARS } else { STRAIGHT } {
@@ -83,7 +84,7 @@ impl FrameState {
 
     /// He is where bars would let him through.
     fn may_melt(&self) -> bool {
-        self.player_abilities & THROUGH_BARS != 0 && self.realm.player_plane() == Plane::Spectral && self.world.gratings.is_some()
+        self.player_abilities & THROUGH_BARS != 0 && self.realm.player_plane() == Plane::Spectral
     }
 
     /// The bars that he could go through now.

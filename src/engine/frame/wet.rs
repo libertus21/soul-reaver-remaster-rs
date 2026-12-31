@@ -28,7 +28,7 @@ pub struct Wave {
 }
 
 /// What a window shows of the water.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Wet {
     pub waves: Vec<Wave>,
     pub breaths: Vec<Breath>,
