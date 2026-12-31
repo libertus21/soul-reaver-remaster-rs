@@ -70,7 +70,7 @@ use crate::engine::voice::VoicePlayer;
 use crate::engine::frame::{FrameError, FrameState, PLAYER_NAME};
 use crate::engine::input::{InputButton, InputEvent};
 use crate::engine::event_runtime::EventRuntime;
-use crate::engine::blocks::Block;
+use crate::engine::blocks::{Block, Paths};
 use crate::engine::movers::{Mover, Shape};
 use crate::engine::switches::Switch;
 use crate::switch_data::SwitchModel;
@@ -2093,7 +2093,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
     use crate::engine::touch::Touch;
     use crate::switch_data::{Fixture, Hazard};
     use crate::engine::updraft::Updraft;
-    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<(u32, Shape, Manner, Option<u16>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Vec<Updraft>), Touch)>);
+    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<(u32, Shape, Manner, Option<(u16, Arc<Paths>)>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Vec<Updraft>), Touch)>);
     let mut resolved: BTreeMap<String, Resolved> = BTreeMap::new();
     let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>, Option<Switch>, (Option<Mover>, Option<Block>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Option<Updraft>)), (usize, u32, Manner), Touch)> =
         Vec::new();
@@ -2158,7 +2158,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
                     counts.unresolved += 1;
                 }
                 let switch = asset.and_then(|asset| asset.switch.clone());
-                let moves = asset.map(|asset| (asset.header, asset.shape.clone(), asset.manner, asset.block, asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup, asset.updrafts.clone()), asset.touch.clone()));
+                let moves = asset.map(|asset| (asset.header, asset.shape.clone(), asset.manner, asset.block.clone(), asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup, asset.updrafts.clone()), asset.touch.clone()));
                 let known = (loaded, actor, class, monster, switch, moves);
                 resolved.insert(name.clone(), known.clone());
                 known
@@ -2172,7 +2172,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
         if loaded {
             let home = record.position.map(i32::from);
             let manner = Manner { light: record.light_groups, ..moves.as_ref().map_or(Manner::default(), |moves| moves.2) };
-            let block = moves.as_ref().and_then(|moves| Some(Block::new(moves.3?, moves.1.clone())));
+            let block = moves.as_ref().and_then(|moves| moves.3.clone().map(|(kind, paths)| Block::new(kind, moves.1.clone()).with_paths(paths)));
             let weapon = moves.as_ref().and_then(|moves| moves.4.clone());
             let touch = moves.as_ref().map(|moves| moves.6.clone()).unwrap_or_default();
             let furnished = moves.as_ref().map_or((None, None, None, None), |moves| {

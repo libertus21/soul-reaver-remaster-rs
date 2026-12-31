@@ -2158,6 +2158,7 @@ impl FrameState {
                 Some(path) => {
                     let clip = match path {
                         blocks::FLIP_PATH | blocks::FLIP_FALL_PATH => blocks::FLIP_CLIP,
+                        blocks::TIP_PATH => blocks::TIP_CLIP,
                         blocks::PUSH_PATH => blocks::PUSH_CLIP,
                         blocks::PULL_PATH => blocks::PULL_CLIP,
                         blocks::RIGHT_PATH => blocks::RIGHT_CLIP,
@@ -5469,7 +5470,8 @@ impl FrameState {
             hold.ticks += 1;
             if hold.struck {
                 // His blow plays out; the block rolls on by itself.
-                self.player_hold = (hold.ticks < self.player_moves.flip_ticks).then_some(hold);
+                let ticks = if hold.path == Some(blocks::TIP_PATH) { self.player_moves.tip_ticks } else { self.player_moves.flip_ticks };
+                self.player_hold = (hold.ticks < ticks).then_some(hold);
                 return Some([0; 2]);
             }
             let block_at = self.blocks.get(&hold.block).map(Block::base);
@@ -5573,11 +5575,20 @@ impl FrameState {
         }
         let toward = blocks::face_toward(place, at);
         let axis = blocks::path_axis(blocks::FLIP_PATH, toward);
+        let walls = self.world.walls_by_a_block(Who::Block, &self.room_vertices());
+        let meshes: Vec<&CollisionMesh> = self.solids_but(id).chain([walls.as_ref()]).collect();
+        let room = |over_edge: bool| meshes.iter().all(|mesh| blocks::room_to_roll(place, axis, over_edge, mesh));
         let (path, floor) = match self.block_way(id, place, axis) {
-            blocks::Way::Plain => (blocks::FLIP_PATH, place[2]),
-            blocks::Way::Edge(floor) => (blocks::FLIP_FALL_PATH, floor),
-            blocks::Way::Shut => return,
+            blocks::Way::Plain if room(false) => (blocks::FLIP_PATH, place[2]),
+            blocks::Way::Edge(floor) if room(true) => (blocks::FLIP_FALL_PATH, floor),
+            blocks::Way::Shut if !self.blocks.values().any(Block::moving) => {
+                let Some(floor) = blocks::floor_up(place, axis, meshes.iter().copied()) else { return };
+                (blocks::TIP_PATH, floor)
+            }
+            _ => return,
         };
+        drop(meshes);
+        drop(walls);
         if !self.blocks.get_mut(&id).is_some_and(|block| block.start(place, axis, path, floor)) {
             return;
         }

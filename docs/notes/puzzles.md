@@ -81,9 +81,33 @@ Blocks with a piece of pipe that close the gaps of the pipes in the walls.
 **What was wrong.** A block pushed from under a pile left the others in the air. Now
 the pile goes along, also over an edge ([push-blocks](push-blocks.md) §6).
 
-## 5. Still to play
+## 5. The way to the fans (`cathy13`, `cathy18`, `cathy8`)
 
-- Cathedral: `cathy18`, `cathy8`, `cathy38`, `cathy36`,
+Two weights in `cathy8` start the fans at the bottom of its shaft, and their wind carries
+him up to `cathy15`.
+
+| Step | Where | What he does | What it opens |
+|---|---|---|---|
+| 1 | `cathy13` | puts four blocks in their niches, each turned as its niche is; 26 moves | a step comes out under the switch in `cathy18` |
+| 2 | `cathy18` | climbs the step and pushes the switch | the south hatch of `cathy8` |
+| 3 | `cathy8`, north ledge | pushes the switch | the north hatch |
+| 4 | `cathy8`, both ends | jumps onto the weight under each hatch | it goes down for good; with both, the fans blow |
+| 5 | `cathy8`, shaft | glides in the wind | `cathy15` |
+
+- One niche of `cathy13` (16003, 551) is 640 over the floor. The block gets there by a blow
+  that rolls it at the wall: it tips up onto the ledge ([push-blocks](push-blocks.md) §4).
+- The switch of `cathy8` is one to turn on and off: a second push closes the hatch.
+- **Played:** the blocks one run a move, without the enemies; then the scene of `cathy13`,
+  the climb and the switch of `cathy18`, the switch and the first weight of `cathy8` in one
+  run, the second weight, and the flight, also from the bottom of the shaft. Each new run
+  began from the saved game of the one before. The ways between these places were not walked.
+
+**What was wrong.** A block could not be tipped up a wall, so `cathy13` had no solution and
+the south hatch never opened.
+
+## 6. Still to play
+
+- Cathedral: `cathy38`, `cathy36`,
   `cathy22`, `cathy25`, `cathy40`, `cathy49`, `cathy69`, `cathy7`.
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.

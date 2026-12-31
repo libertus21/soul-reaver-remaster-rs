@@ -43,7 +43,10 @@ The object header points at its tuning (`+0x1C`), 12 bytes:
 | 14 | 80 | flipped off an edge, falling (it starts with a fall speed of −50) |
 
 A block moves with its clip: the clip carries it one square, and it does not
-slide by itself.
+slide by itself. In each key bone 0 goes along by the value of the key (−y is ahead, z up)
+and bone 1, the middle, is turned about x to the angle of the key. The sums are 639 ahead for
+paths 1 to 7, 639 up too for path 7, and a quarter turn for 1, 7 and 14. The clips are for a
+body of 3 to 5 bones: with 2 their masks do not read.
 
 ## 3. A push
 
@@ -132,7 +135,10 @@ blow, not by a hold:
   - a floor ahead: path 1, a quarter turn onto the next square;
   - no floor within 160 but a flat one within 2560, or none: path 14, the
     roll over the edge, then a fall (`zVel` −50 in KAIN2's `ExecuteFlip`);
-  - a wall it can tip against: path 7, answered `0xB`.
+  - a wall it can tip against: path 7, answered `0xB`. The first face ahead is no floor
+    and no slope, the floor 704 ahead is 640 higher (631 to 649), and a level line 640 over
+    its middle is clear for 704 ahead.
+- Paths 1 and 14 need the 640 over its middle clear, and path 1 also that level line.
 - The turn is on bone 1, the block's middle (z 320); the instance stays on
   the grid.
 
@@ -180,6 +186,7 @@ blow, not by a hold:
 - A push where that floor is more than 160 down, however far, goes over the edge:
   he plays clip 23 and stays, and the block goes one square in 62 ticks
   (path 6), then falls to the floor. He lets go once it lands.
+- Each move follows its clip of `PATHS.SRA`, a key a tick (`blocks::Paths`).
 - What is stacked on a block goes along as it moves, also over an edge and down. In the
   original each thing remembers the object that it rests on and follows it. Every block of
   the pile needs its way free, or none moves.
@@ -189,7 +196,9 @@ blow, not by a hold:
   away in 104 ticks (path 1), or over an edge and down (path 14). Nothing
   may stand on it. He is put at his distance and plays clip 5. The block
   turns a quarter about the axis across its way, its top going ahead, and
-  is drawn turned about its middle.
+  is drawn turned about its middle. Against a wall with a floor 640 higher it tips up there
+  in 104 ticks (path 7), and he plays clip 85. The level and the other blocks count for the
+  room that a roll needs.
 - The scripts see a block at its base and with its rolls, and compare turns
   as the original does.
 - A block can leave its unit through a doorway (`src/engine/frame/strays.rs`), as the
@@ -204,18 +213,14 @@ blow, not by a hold:
 
 ## Limits
 
-- **The block's move is ours:** the clips of paths 2–6 do not decode yet,
-  so the block slides evenly instead of following its clip. Its fall is
-  ours too: Raziel's gravity and top speed.
+- **The fall is ours:** Raziel's gravity and top speed. After path 14 it starts at 50 a
+  frame, as in KAIN2.
 - **Edges:** with no floor at all below the original lets the block go; ours
   refuses. The slope of the floor below is not checked. Raziel lets
   go when the block lands, not when clip 23 ends.
 - **Not checked:** the line 320 ahead of Raziel before he takes hold, and the
   second look, 1344 ahead, when some objects stand in the next square. A floor
   between 160 and 480 down is an edge here, and a plain move in the original.
-- **Rolls are ours to draw:** the block turns evenly about its bottom
-  edge on the side it goes to, as path 1's quarter turn on bone 1 ends.
-  Raziel's clip 85 and the tip against a wall (path 7) are not done.
 - **Between units** is ours: how the original hands a block over was not read. A blow
   does not roll one through a doorway, and a script does not draw, hide or move one
   that came from another unit.
