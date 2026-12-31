@@ -59,7 +59,7 @@ along a path (`object-paths.md`).
 
 A button word equals a number when it holds all the bits of it. `0x14` and `0x15`
 of the player tell whether the world is settled in the spectral or the material
-realm. A clause may be a bare attribute, true when it is not 0. Each signal numbers
+realm; while it changes both are 0 (CONFIRMED). A clause may be a bare attribute, true when it is not 0. Each signal numbers
 its objects on its own, so a value belongs to the object's authored id.
 
 ## "Or": a slot without an action
