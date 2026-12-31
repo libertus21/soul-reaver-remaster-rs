@@ -46,24 +46,33 @@ side by side: that was done for few things.
 
 **Soul Reaver 2** is not started: 0%.
 
-**Can it be finished?** Not yet. With scripted input, a new game was taken from the first
-room to the end of the tutorial. The five bosses before the last can be fought and beaten, but nobody
-has gone through the whole game in one go.
+**Can it be finished?** Nobody has gone through the whole game in one go yet, so we do not know.
+What was checked, with scripted input and without a window:
+
+- a new game, from the first room to the end of the tutorial;
+- the puzzles, room by room: the cathedral, the Oracle's caves, the machine rooms, the glyphs and the rest
+  ([how each one is solved](docs/notes/puzzles.md)). Some were done in parts, or with the monsters taken away;
+- each boss by itself, the last fight and the credits.
+
+The way from one of those rooms to the next is what remains to be played.
 
 ## What you can do today
 
 - **Travel through the world.** 373 levels, joined by their doorways and warp gates, without
   loading screens, by day and by night, with snow, rain and fog.
 - **Shift between the two realms**, with the walls and floors that bend as you go.
-- **Move like Raziel**: walk, sneak, jump, glide, hang from ledges, climb, swim, push blocks
-  and pass through bars.
+- **Move like Raziel**: walk, sneak, jump, glide, hang from ledges, climb walls and over their
+  top, swim, and pass through bars.
+- **Solve the puzzles**: push, pull and roll blocks, turn dials and cranks, strike bells, throw the
+  force bolt, and shift realm so that a door stands still.
 - **Fight** with claws, staffs, spears, torches and the Soul Reaver. Impale, burn and
   drown vampires, throw them into the sun, and drink their souls.
-- **Meet monsters that see, hear, chase, dodge and shoot**, and humans who leave you alone
-  until you strike them.
+- **Meet monsters that rest, make their rounds and lie in wait**, and that see, hear, chase, dodge and
+  shoot. Some burst out of eggs or the ground, hold on to walls or swim after you, and hunters and
+  vampires fight one another. Humans leave you alone until you strike them.
 - **Beat** Melchiah, Kain, Zephon, Rahab and Dumah, and win their powers.
 - **End the game**: the last fight with Kain, the last scene, and the credits.
-- **Use the glyphs** and the force bolt.
+- **Use the glyphs**: seven powers, each with its cost, its wave and its light.
 - **Open doors and work machines** as the scripts of each level ask.
 - **See the 156 scenes** with their voices, cameras and subtitles.
 - **Hear the music** change with the place and the realm.
@@ -74,12 +83,12 @@ has gone through the whole game in one go.
 
 The most important things, from the most to the least urgent:
 
-1. Checking the puzzles one by one, and playing the whole game from start to end.
-2. Blocks that lock in their place, and some orders of the scripts.
-3. The patrol of monsters that have not seen Raziel (ours is invented), and vampires that
-   swim after him.
-4. Some sounds that the code plays, and the reverb of the sound effects.
-5. The map, the photo mode, and the films.
+1. Playing the whole game from start to end, one zone after another.
+2. Some orders of the scripts, and the small differences of the bosses and of Raziel's movement.
+3. Some sounds that the code plays (gliding, souls, some voices), and the reverb of the sound effects.
+4. The films: the intro, the logos and the ending.
+5. The map, the photo mode, and the switch between old and new graphics.
+6. Sucking the soul of a human that is alive, and a button to put the camera behind Raziel.
 
 The whole list is in [docs/state.md](docs/state.md), and the technical limits in
 [docs/known-limits.md](docs/known-limits.md).
