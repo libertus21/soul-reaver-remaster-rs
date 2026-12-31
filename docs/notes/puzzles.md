@@ -246,10 +246,35 @@ He needs to run around things ([constrict](constrict.md)) and to go through bars
 `oracle8` and stopped them from both sides. The line of a block meets a face only from its front
 ([push-blocks](push-blocks.md)): they go in and do not come out.
 
-## 12. Still to play
+## 12. The last of the Oracle's caves (`oracle13`, `oracle15`, `oracle17`)
 
-- Oracle's caves: `oracle13`, `oracle15`, `oracle17`.
-- Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,
+- **`oracle13`**: the hole of `oracle10` drops him here, and the middle piece `bounce` is hidden
+  until then. Every piece turns only with the clock, two laps each time. All three lights lit,
+  and him in the material realm, open the way to `oracle14`.
+  1. The lens at (2881, 2914) once and the one at (2881, 4665) once: the first light.
+  2. The middle piece once, then the lens at (5550, -925) once: the second.
+  3. The middle piece once more, then the lens at (661, -1083) once: the third.
+- **`oracle15`**: three pillars, eight places each, all to 0. With the clock adds one. From the
+  start of the level that is 5 times with it or 3 against for (-271, 335), 2 with it for
+  (891, -1162) and 1 against for (865, 1963). The way to `oracle16` opens.
+- **`oracle17`**: a block at (0, -962) holds the gears.
+  1. The middle block goes one square aside, and the one that holds the gears is pushed south.
+     The gears run, the pendulum swings and a column rises to 2220 at (-4480, 640).
+  2. A blow from the north rolls that block onto the third one. Off the pile, 1280 high, a high
+     jump reaches the way in from `oracle16` again, 2560 high.
+  3. From there he glides to the column, and goes by the west ledge to the one at
+     (-2300, 4800).
+  4. He jumps on the pendulum as it comes, and from its middle through the doorway to `oracle20`.
+- The wall at (6000, -3200) can be climbed, to the ledge with what fills his energy.
+- **Played:** `oracle13` whole in one go, from a saved game with the clock of `oracle10` solved.
+  `oracle15` whole in one go without its monsters, and shut before. `oracle17`: the moves of the
+  blocks one after another; the climb from the floor to the way in, in three pieces; from there
+  to `oracle20` in one go, without monsters. With the gears held the glide ends on the floor. The
+  block back in its place stops the pendulum. Nothing was wrong.
+
+## 13. Still to play
+
+- `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,
   `aluka6`, `out15`, `city2`, `cityout1`.
 
 ## Limits

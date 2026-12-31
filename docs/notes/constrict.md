@@ -63,5 +63,6 @@ Window, `huba10`: the light follows him on the second lap and winds into the dia
 - While the light winds in, the original does not let the player save. Not done.
 - A lap that crosses into the next level starts over; the original moves his places
   with him.
-- `oracle4`, `oracle5`, `oracle6` and `oracle9` are solved ([puzzles](puzzles.md) §10, §11). The whole
+- `oracle4`, `oracle5`, `oracle6`, `oracle9`, `oracle13` and `oracle15` are solved
+  ([puzzles](puzzles.md) §10 to §12). The whole
   puzzles of the others were not played from start to end.
