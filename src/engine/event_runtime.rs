@@ -150,6 +150,8 @@ impl Reach {
 const UNIT_SIGNALS: [(i16, usize); 4] = [(SHIFTED_TO_MATERIAL, 0xB4), (SHIFTED_TO_SPECTRAL, 0xB8), (UNIT_LOADED, 0xBC), (UNIT_ENTERED, 0xC0)];
 const SHIFTED_TO_MATERIAL: i16 = -2;
 const SHIFTED_TO_SPECTRAL: i16 = -3;
+/// The unit of a descriptor of several objects that means all units, as 0 does.
+const ANY_UNIT: u32 = b'?' as u32;
 pub const UNIT_LOADED: i16 = -4;
 pub const UNIT_ENTERED: i16 = -5;
 /// The attribute that asks whether a blow of Raziel struck something.
@@ -321,6 +323,8 @@ pub struct EventRuntime {
     /// The monsters of other units that are in this one now. They are among
     /// `placed` too.
     guests: HashSet<u32>,
+    /// The blocks of other units that are in this one now, by number, and their names.
+    visitors: BTreeMap<u32, String>,
     /// The monsters that are here: whether each is dead, and whether it dies.
     fates: HashMap<u32, (bool, bool)>,
     /// What Melchiah shows them, now and after a gate is let go.
@@ -609,7 +613,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, settled: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, settled: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), visitors: BTreeMap::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -627,11 +631,14 @@ impl EventRuntime {
         self.fired.push(id);
     }
 
-    /// Know the monsters of other units that are here by their numbers.
+    /// Know the monsters and the blocks of other units that are here by their numbers.
     fn welcome(&mut self, frame: &FrameState) {
+        let name = |who| frame.live().get(who).ok().map(|object| object.name.clone());
+        let blocks = frame.strays().filter(|(_, home)| home.seat.is_none());
+        self.visitors = blocks.filter_map(|(who, home)| Some((home.number?, name(who)?))).collect();
         let here: HashMap<u32, (usize, String)> = frame
             .strays()
-            .filter_map(|(who, home)| Some((home.number?, (home.seat?, frame.live().get(who).ok()?.name.clone()))))
+            .filter_map(|(who, home)| Some((home.number?, (home.seat?, name(who)?))))
             .collect();
         for id in self.guests.iter().filter(|id| !here.contains_key(id)) {
             self.placed.remove(id);
@@ -1353,7 +1360,8 @@ impl EventRuntime {
     }
 
     /// The objects that a value speaks of when it speaks of several: all those
-    /// of a name, or the ones an earlier clause found.
+    /// of a name in the unit that the descriptor tells, or in all when it tells none,
+    /// or the ones an earlier clause found.
     fn several(&self, val: &Val, signal_index: usize, found: &[Vec<u32>]) -> Option<Vec<u32>> {
         match val {
             Val::Attr { target, .. } => self.several(target, signal_index, found),
@@ -1368,7 +1376,9 @@ impl EventRuntime {
                 });
                 let mut ids: Vec<_> = named.map(|(id, placed)| (placed.slot, *id)).collect();
                 ids.sort_unstable();
-                Some(ids.into_iter().map(|(_, id)| id).collect())
+                let everywhere = matches!(read_u32(&self.data, entry.checked_add(4)?)?, 0 | ANY_UNIT);
+                let visitors = self.visitors.iter().filter(|(_, visitor)| everywhere && visitor.as_bytes().eq_ignore_ascii_case(name));
+                Some(ids.into_iter().map(|(_, id)| id).chain(visitors.map(|(id, _)| *id)).collect())
             }
             _ => None,
         }
@@ -2155,6 +2165,7 @@ pub(crate) mod tests {
             ground: None,
             met: HashMap::new(),
             guests: HashSet::new(),
+            visitors: BTreeMap::new(),
             fates: HashMap::new(), tells: HashMap::new(),
             weak: HashSet::new(),
             found: Vec::new(),
@@ -2623,6 +2634,13 @@ pub(crate) mod tests {
         assert_eq!(ask(&events, &[clause(blocks(), 5, "!=")]).0, 0);
         events.here.insert(42, [1000, 100, 0]);
         assert_eq!(ask(&events, &[there, turned]), (1, vec![vec![42], vec![]]), "the other one, which is not turned");
+        events.visitors.insert(99, "blk".into());
+        events.here.insert(99, [1000, 0, 100]);
+        let there = [clause(blocks(), 5, "==")];
+        assert_eq!(ask(&events, &there), (0, vec![vec![42, 99]]), "a descriptor without a unit means all");
+        let unit = events.data[0x60..].windows(4).position(|word| word == 0x70u32.to_le_bytes()).unwrap() + 0x60 - 4;
+        events.data[unit] = 7;
+        assert_eq!(ask(&events, &there), (0, vec![vec![42]]), "with one, only its own");
         events.found = vec![vec![42]];
         let hide = Val::Attr { target: Box::new(Val::Obj(Kind::List, Id::List(0))), attr: 0x0A, inline: Vec::new() };
         events.assign_target(&hide, Val::Num(1), 0, 0, [0; 3]);

@@ -52,7 +52,6 @@ python -B tools/py/progress.py --write
 - [~] Climbing walls: he cannot climb over the top yet ([notes](notes/wall-climbing.md))
 - [~] Swimming, diving and darting out of the water ([notes](notes/swimming.md))
 - [~] Pushing, pulling and rolling blocks ([notes](notes/push-blocks.md))
-- [ ] Blocks that lock in their place
 - [x] Going through bars in the spectral realm ([notes](notes/bars.md))
 - [x] Looking round from his shoulder and aiming by hand ([notes](notes/look.md))
 - [~] The camera behind him, and how it keeps off walls: no button to put it behind him yet ([notes](notes/follow-camera.md))
