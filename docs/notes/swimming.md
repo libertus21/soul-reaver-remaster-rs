@@ -223,8 +223,9 @@ door and reaches `fire5` with the torch still in his hand, and out.
   (`level-format.md` §3), which its code never reads, and only the camera, the bodies, the
   bubbles and the monsters ask for the height of the water. The bubbles and the splashes are in
   `water.md` §6.
-- Under water a face across bone 1's step stops him. The original's body
-  collision is not reproduced.
+- His body is the two spheres of `player-physics.md` §7, tilted with him about bone 1, as they
+  are at rest: the clip does not move them here. What they run into pushes him along it, the
+  level, the next units, doors and blocks alike.
 - The kick's alarm is counted from the clip's start, after its blend.
 - The swim state does not end when the realm changes in the original (it
   cannot shift there); here leaving material drops him into the fall

@@ -49,6 +49,11 @@ const DEEPEST: i64 = 0xC00;
 const SECOND_FRAME: i64 = 200;
 /// The leap out of the water from a dart: forward 21, up 195.
 pub const LEAP: [i64; 2] = [21, 195];
+/// The spheres of his body: how far along it from bone 1, and how wide.
+const BODY: [i64; 2] = [3, 90];
+const WIDTH: i32 = 108;
+/// How often the walls around him are asked in a tick.
+const PASSES: usize = 4;
 
 /// Where he is in the water.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,10 +321,37 @@ impl Swim {
         self.pitch = (self.pitch + (TILT * T / 4096) * sin / 4096).clamp(0, MAX_TILT);
     }
 
-    /// One tick in `water` (its level), moving through `world`.
-    pub fn tick(&mut self, swims: &Swims, buttons: Buttons, water: i32, world: &CollisionMesh) -> Out {
+    /// The two spheres of his body, along it from bone 1 (`docs/notes/player-physics.md` §7).
+    fn body(&self) -> [([i32; 3], i32); 2] {
+        let (sin, cos) = sin_cos(self.pitch);
+        BODY.map(|up| {
+            let local = [0, -(up * sin >> 12) as i32, (up * cos >> 12) as i32];
+            (climb::point(self.pelvis(), self.facing, local), WIDTH)
+        })
+    }
+
+    /// What his body ran into since it was at `was` pushes him back.
+    fn pushed(&mut self, was: [([i32; 3], i32); 2], from: [i64; 3], walls: &[&CollisionMesh]) {
+        for _ in 0..PASSES {
+            let mut stopped = false;
+            for wall in walls {
+                if let Some(bump) = wall.bumped_player(&was, &self.body(), true).filter(|bump| bump.by != [0; 3]) {
+                    (0..3).for_each(|axis| self.pelvis[axis] += i64::from(bump.by[axis]) << 12);
+                    stopped = true;
+                }
+            }
+            if !stopped {
+                return;
+            }
+        }
+        // They do not agree, in a corner narrower than he is.
+        self.pelvis = from;
+    }
+
+    /// One tick in `water` (its level). The first of `walls` is the level itself.
+    pub fn tick(&mut self, swims: &Swims, buttons: Buttons, water: i32, walls: &[&CollisionMesh]) -> Out {
         let tuning = &swims.tuning;
-        let before = self.pelvis();
+        let (was, from) = (self.body(), self.pelvis);
         match self.phase {
             Phase::Sink => {
                 let mut travel = [0; 2];
@@ -367,14 +399,8 @@ impl Swim {
                 self.play_on(tuning, swims, buttons, -TREAD_DEPTH < depth && depth < 0);
             }
         }
-        // Faces stop him.
-        let after = self.pelvis();
-        if after != before && world.line_face(before, after).is_some() {
-            self.pelvis = before.map(|part| i64::from(part) << 12);
-            self.speed = 0;
-            self.sink = [0, self.sink[1]];
-        }
-        self.water(swims, water, world)
+        self.pushed(was, from, walls);
+        walls.first().map_or(Out::Swims, |world| self.water(swims, water, world))
     }
 
     /// Under water it rocks him up and down, more the deeper he is. Both parts
@@ -629,7 +655,7 @@ pub(crate) mod tests {
         let mut swim = Swim::sink(&swims, [0, 0, -1000], 1024, 0, -100);
         let mut ticks = 0;
         while swim.phase == Phase::Sink {
-            assert_eq!(swim.tick(&swims, Buttons::default(), 0, &open_water()), Out::Swims);
+            assert_eq!(swim.tick(&swims, Buttons::default(), 0, &[&open_water()]), Out::Swims);
             ticks += 1;
         }
         // The damping is 7 a frame (3.5 a tick): 100 is gone in 29 ticks.
@@ -642,15 +668,15 @@ pub(crate) mod tests {
     fn a_kick_takes_him_along_his_body() {
         let swims = swims();
         let mut swim = Swim::sink(&swims, [0, 0, -2000], 1024, 0, 0);
-        swim.tick(&swims, Buttons::default(), 0, &open_water());
+        swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
         assert_eq!(swim.phase, Phase::Under);
         // Upright, a kick takes him up.
         let kick = Buttons { jump_pressed: true, jump_held: true, ..Buttons::default() };
-        swim.tick(&swims, kick, 0, &open_water());
+        swim.tick(&swims, kick, 0, &[&open_water()]);
         assert_eq!(swim.stroke, Stroke::Kick);
         let held = Buttons { jump_held: true, ..Buttons::default() };
         for _ in 0..KICK_ALARM_TICKS + 10 {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         assert_eq!(swim.speed(), 36, "past the alarm, held, he slows to the swim speed");
         assert!(swim.pelvis()[2] > -2000);
@@ -661,14 +687,14 @@ pub(crate) mod tests {
     fn forward_tilts_him_head_down_and_right_turns_him() {
         let swims = swims();
         let mut swim = Swim::sink(&swims, [0, 0, -2000], 1024, 0, 0);
-        swim.tick(&swims, Buttons::default(), 0, &open_water());
+        swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
         let forward = Buttons { stick: [0, 1], ..Buttons::default() };
         for _ in 0..200 {
-            swim.tick(&swims, forward, 0, &open_water());
+            swim.tick(&swims, forward, 0, &[&open_water()]);
         }
         assert_eq!(swim.pitch, MAX_TILT);
         let right = Buttons { stick: [1, 0], ..Buttons::default() };
-        swim.tick(&swims, right, 0, &open_water());
+        swim.tick(&swims, right, 0, &[&open_water()]);
         assert_eq!(swim.facing, 1024 - 16);
     }
 
@@ -676,11 +702,11 @@ pub(crate) mod tests {
     fn rising_near_the_surface_he_treads_and_over_a_shallow_floor_he_stands() {
         let swims = swims();
         let mut swim = Swim::sink(&swims, [0, 0, -150], 1024, 0, 0);
-        swim.tick(&swims, Buttons::default(), 0, &open_water());
+        swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
         let kick = Buttons { jump_pressed: true, jump_held: true, ..Buttons::default() };
         let mut out = Out::Swims;
         for _ in 0..20 {
-            out = swim.tick(&swims, kick, 0, &open_water());
+            out = swim.tick(&swims, kick, 0, &[&open_water()]);
             if swim.phase == Phase::Surface {
                 break;
             }
@@ -689,14 +715,14 @@ pub(crate) mod tests {
         assert_eq!(swim.pelvis()[2], -SURFACE_DEPTH);
         assert_eq!(swim.pitch, SURFACE_TILT);
         let floor = CollisionMesh::from_room_triangles(&[[-5000, -5000, -300], [5000, -5000, -300], [0, 5000, -300]], &[[0, 1, 2]]);
-        assert_eq!(swim.tick(&swims, Buttons::default(), 0, &floor), Out::Stands);
+        assert_eq!(swim.tick(&swims, Buttons::default(), 0, &[&floor]), Out::Stands);
     }
 
     /// Floating deep under the surface of water at `0`, after one tick.
     fn floating(depth: i32) -> (Swims, Swim) {
         let swims = swims();
         let mut swim = Swim::sink(&swims, [0, 0, -depth], 1024, 0, 0);
-        swim.tick(&swims, Buttons::default(), 0, &open_water());
+        swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
         (swims, swim)
     }
 
@@ -705,14 +731,14 @@ pub(crate) mod tests {
         let (swims, mut swim) = floating(150);
         let kick = Buttons { jump_pressed: true, jump_held: true, ..Buttons::default() };
         while swim.phase != Phase::Surface {
-            swim.tick(&swims, kick, 0, &open_water());
+            swim.tick(&swims, kick, 0, &[&open_water()]);
         }
         let dive = Buttons { stick: [0, 1], jump_held: true, ..Buttons::default() };
-        swim.tick(&swims, dive, 0, &open_water());
+        swim.tick(&swims, dive, 0, &[&open_water()]);
         assert_eq!((swim.phase, swim.stroke), (Phase::Dive, Stroke::Dive));
         let mut ticks = 0;
         while swim.phase == Phase::Dive {
-            swim.tick(&swims, dive, 0, &open_water());
+            swim.tick(&swims, dive, 0, &[&open_water()]);
             ticks += 1;
             if ticks == 21 {
                 // From clip time 200 the dive tilts him 24 a tick, and the
@@ -730,12 +756,12 @@ pub(crate) mod tests {
         let sway = |depth: i64| {
             let swims = swims();
             let mut swim = Swim::sink(&swims, [0, 0, 0], 1024, 0, 0);
-            swim.tick(&swims, Buttons::default(), 5000, &open_water());
+            swim.tick(&swims, Buttons::default(), 5000, &[&open_water()]);
             assert_eq!(swim.phase, Phase::Under);
             swim.pelvis[2] = -depth << 12;
             // Once around: 4096 / 24 frames of two ticks.
             let heights: Vec<i32> = (0..342).map(|_| {
-                swim.tick(&swims, Buttons::default(), 0, &open_water());
+                swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
                 swim.pelvis()[2]
             }).collect();
             assert!((heights[341] + depth as i32).abs() <= 8, "he is back: {}", heights[341]);
@@ -752,21 +778,21 @@ pub(crate) mod tests {
     fn a_coil_and_a_dart_shoot_him_along_his_body() {
         let (swims, mut swim) = floating(3000);
         let coil = Buttons { crouch_pressed: true, crouch_held: true, ..Buttons::default() };
-        swim.tick(&swims, coil, 0, &open_water());
+        swim.tick(&swims, coil, 0, &[&open_water()]);
         let held = Buttons { crouch_held: true, ..Buttons::default() };
         while swim.phase != Phase::Coil {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         for _ in 0..30 {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         assert!(swim.pelvis()[2] < -3000, "the coil draws him back, down his body");
         let dart = Buttons { jump_pressed: true, crouch_held: true, ..Buttons::default() };
-        swim.tick(&swims, dart, 0, &open_water());
+        swim.tick(&swims, dart, 0, &[&open_water()]);
         assert_eq!(swim.stroke, Stroke::Dart);
         let mut fastest = 0;
         for _ in 0..DART_ALARM_TICKS + 10 {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
             fastest = fastest.max(swim.speed());
         }
         assert_eq!(fastest, 150);
@@ -778,18 +804,18 @@ pub(crate) mod tests {
         assert_eq!(swim.breath(0), None, "he floats");
         assert_eq!(swim.breath(-100), Some(Breath { bones: &LIMBS, pairs: 3, rise: true }), "he sinks fast");
         let held = Buttons { crouch_held: true, ..Buttons::default() };
-        swim.tick(&swims, Buttons { crouch_pressed: true, ..held }, 0, &open_water());
+        swim.tick(&swims, Buttons { crouch_pressed: true, ..held }, 0, &[&open_water()]);
         while swim.phase != Phase::Coil {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         assert_eq!(swim.breath(0).map(|breath| breath.pairs), Some(3), "he coils");
         for _ in 0..COIL_BREATH {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         assert_eq!(swim.breath(0), None);
-        swim.tick(&swims, Buttons { jump_pressed: true, ..held }, 0, &open_water());
+        swim.tick(&swims, Buttons { jump_pressed: true, ..held }, 0, &[&open_water()]);
         let leaves = (0..40).filter(|_| {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
             swim.stroke == Stroke::Dart && swim.breath(0).is_some_and(|breath| breath.pairs == 6)
         });
         assert_eq!(leaves.count(), 24, "from 100 to 1300 of the dart, 50 a tick");
@@ -799,20 +825,39 @@ pub(crate) mod tests {
     fn a_dart_out_of_the_water_is_a_leap() {
         let (swims, mut swim) = floating(400);
         let coil = Buttons { crouch_pressed: true, crouch_held: true, ..Buttons::default() };
-        swim.tick(&swims, coil, 0, &open_water());
+        swim.tick(&swims, coil, 0, &[&open_water()]);
         let held = Buttons { crouch_held: true, ..Buttons::default() };
         while swim.phase != Phase::Coil {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
         }
         let dart = Buttons { jump_pressed: true, crouch_held: true, ..Buttons::default() };
-        let mut out = swim.tick(&swims, dart, 0, &open_water());
+        let mut out = swim.tick(&swims, dart, 0, &[&open_water()]);
         for _ in 0..60 {
             if out != Out::Swims {
                 break;
             }
-            out = swim.tick(&swims, held, 0, &open_water());
+            out = swim.tick(&swims, held, 0, &[&open_water()]);
         }
         assert_eq!(out, Out::Leaps);
+    }
+
+    #[test]
+    fn a_wall_keeps_his_body_off_and_he_swims_along_it() {
+        // It looks along -x, across his way.
+        let wall = CollisionMesh::from_room_triangles(&[[500, -9000, -4000], [500, -9000, 4000], [500, 9000, 4000], [500, 9000, -4000]], &[[0, 1, 2], [0, 2, 3]]);
+        let swims = swims();
+        let ends = [&[&open_water()][..], &[&open_water(), &wall]].map(|walls| {
+            let mut swim = Swim::sink(&swims, [0, 0, -SURFACE_DEPTH], 0x200, 0, 0);
+            swim.start_surface(&swims);
+            swim.tick(&swims, Buttons { jump_pressed: true, jump_held: true, ..Buttons::default() }, 0, walls);
+            for _ in 0..600 {
+                swim.tick(&swims, Buttons { jump_held: true, ..Buttons::default() }, 0, walls);
+            }
+            swim.pelvis()
+        });
+        assert!(ends[0][0] > 700, "{ends:?}");
+        assert!((300..=500 - WIDTH).contains(&ends[1][0]), "{ends:?}");
+        assert!((ends[0][1] - ends[1][1]).abs() < 100, "{ends:?}");
     }
 
     #[test]
@@ -820,14 +865,14 @@ pub(crate) mod tests {
         let (swims, mut swim) = floating(150);
         let kick = Buttons { jump_pressed: true, jump_held: true, ..Buttons::default() };
         while swim.phase != Phase::Surface {
-            swim.tick(&swims, kick, 0, &open_water());
+            swim.tick(&swims, kick, 0, &[&open_water()]);
         }
-        swim.tick(&swims, kick, 0, &open_water());
+        swim.tick(&swims, kick, 0, &[&open_water()]);
         assert_eq!(swim.stroke, Stroke::SurfKick);
         let held = Buttons { jump_held: true, ..Buttons::default() };
         let mut fastest = 0;
         for _ in 0..20 {
-            swim.tick(&swims, held, 0, &open_water());
+            swim.tick(&swims, held, 0, &[&open_water()]);
             fastest = fastest.max(swim.speed());
         }
         assert_eq!(fastest, 54);

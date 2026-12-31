@@ -6008,7 +6008,9 @@ impl FrameState {
             crouch_pressed: self.current_input.is_pressed(InputButton::Crouch),
             crouch_held: self.current_input.is_held(InputButton::Crouch),
         };
-        let out = swim.tick(swims, buttons, water, &self.world.collision);
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let walls: Vec<_> = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).collect();
+        let out = swim.tick(swims, buttons, water, &walls);
         self.set_player_at(player, swim.root(moves.pelvis));
         self.player_facing = Some(swim.facing);
         let (pitch, yaw) = (swim.pitch as f32, swim.facing as f32);
