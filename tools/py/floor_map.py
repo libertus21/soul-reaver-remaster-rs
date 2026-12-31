@@ -1,14 +1,16 @@
 """Print the heights of the floors of a level, seen from above.
 
 Usage (inside tools/py):
-    python floor_map.py <BIGFILE.DAT> <unit> <step> [--spectral] [--move <group>=<height>]... [--box <x0> <x1> <y0> <y1>]
+    python floor_map.py <BIGFILE.DAT> <unit> <step> [--spectral] [--move <group>=<height>]... [--box <x0> <x1> <y0> <y1>] [--places]
 
 One column for each <step> units of x, one row for each of y, north at the top. A place
 shows its two highest floors, `2220/-320`, and `.` where there is none. Floors are the
 faces that lie flatter than 60 degrees; those of an open group and of the walls that are
 only for blocks are left out. The marks of a single face that let him through are NOT
 looked at, so a floor here may be a picture. --spectral moves the vertices as that realm
-does, and --move puts a terrain group higher, as a script does. Game data is only read.
+does, and --move puts a terrain group higher, as a script does. --places lists instead each
+patch of floor that he can stand on (less than 45 degrees) by its lowest and highest
+corner, the lowest first. Game data is only read.
 """
 import argparse
 import struct
@@ -17,6 +19,7 @@ from level_params import units
 from terrain_groups import FACE, groups, u32
 
 OPEN, FOR_BLOCKS = 0x2, 0x100
+STANDS = 0xB50 / 0x1000
 
 
 def vertices(region, room, spectral):
@@ -63,6 +66,21 @@ def heights(faces, x, y):
     return sorted(found, reverse=True)
 
 
+def places(faces):
+    patches = []
+    for corners, normal in faces:
+        if normal[2] < STANDS * sum(part * part for part in normal) ** 0.5:
+            continue
+        patch = {tuple(corner) for corner in corners}
+        for other in [other for other in patches if other & patch]:
+            patch |= other
+            patches.remove(other)
+        patches.append(patch)
+    for patch in sorted(patches, key=lambda patch: min(corner[2] for corner in patch)):
+        low, high = ([pick(corner[axis] for corner in patch) for axis in range(3)] for pick in (min, max))
+        print(*low, 'to', *high)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('data')
@@ -71,10 +89,13 @@ def main():
     parser.add_argument('--spectral', action='store_true')
     parser.add_argument('--move', action='append', default=[])
     parser.add_argument('--box', type=int, nargs=4)
+    parser.add_argument('--places', action='store_true')
     args = parser.parse_args()
     lifted = {int(group): int(height) for group, height in (move.split('=') for move in args.move)}
     region = next(region for name, region in units(args.data) if name.lower() == args.unit.lower())
     faces = list(floors(region, args.spectral, lifted))
+    if args.places:
+        return places(faces)
     sides = [[corner[axis] for corners, _ in faces for corner in corners] for axis in (0, 1)]
     x0, x1, y0, y1 = args.box or [end(side) for side in sides for end in (min, max)]
     columns = range(x0 + args.step // 2, x1, args.step)

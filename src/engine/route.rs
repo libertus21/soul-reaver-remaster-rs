@@ -306,10 +306,10 @@ fn moves(at: [i32; 3], goal: [i32; 3], climbs: bool, stay: bool) -> Vec<Vec<Hold
     out.into_iter().map(holds).collect()
 }
 
-/// In the spectral realm he may lean on bars until they let him through. Nearly all of
-/// them stand across one of the four ways.
+/// In the spectral realm he may lean on bars until they let him through. They want him
+/// within 22 degrees of straight.
 fn pushes(at: [i32; 3]) -> Vec<Vec<Hold>> {
-    let ways = [[9000, 0], [-9000, 0], [0, 9000], [0, -9000]];
+    let ways = [[9000, 0], [-9000, 0], [0, 9000], [0, -9000], [9000, 9000], [9000, -9000], [-9000, 9000], [-9000, -9000]];
     ways.iter().map(|way| Hold::new(format!("{}/{}", at[0] + way[0], at[1] + way[1]), 220, Until::Ticks).into_iter().collect()).collect()
 }
 
