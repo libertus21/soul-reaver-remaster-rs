@@ -87,6 +87,8 @@ who):
      square of the axis). A face or object there is a wall. Otherwise a second line
      goes 640 down from that end, for a floor. The wall of a room may so stand up to
      256 short of the far side of the square: in `train9` it is 11 short.
+   - These lines meet a face only from its front, of the level and of objects alike. So some
+     walls let a block in and not out again, as those of `oracle8`.
    - The probe sorts the result. Normals are compared ± 6:
      - A face ahead that is neither floor (`0xFFD`) nor slope (`0xE4C`) is
        a wall. A block in the flip mode may then tip over it (path 7). The
