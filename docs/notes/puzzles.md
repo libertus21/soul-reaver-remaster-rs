@@ -272,10 +272,39 @@ He needs to run around things ([constrict](constrict.md)) and to go through bars
   to `oracle20` in one go, without monsters. With the gears held the glide ends on the floor. The
   block back in its place stops the pendulum. Nothing was wrong.
 
-## 13. Still to play
+## 13. Single rooms
 
-- `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,
-  `aluka6`, `out15`, `city2`, `cityout1`.
+- **`mrlock2`**: two laps against the clock around the dial at (-6560, -14640), or six with it,
+  open the way to `mrlock14`.
+- **`mrlock7`**: the switch at (3952, 2176) lifts the gate to `mrlock8`.
+- **`huba10`**: the dial in the middle has four places, and starts at 2. The switch at
+  (-2219, 240) lowers the bridge of the place where it is, and turning the dial lifts it again:
+  0 to `huba14`, 1 to `huba16`, 2 to `huba20`, 3 to `huba11`. The end of a bridge lies 220 over
+  the floor: he jumps onto it.
+- **`nighta3`**: the lever at (473, -832), at the top, turns the bridge into place. Without it he
+  falls short of the doorway to `nightb1`.
+- **`nighta5`**: the crank at (-18888, -16183) lets the water out, 1900 deep. The way on to
+  `nighta10` does not need it: he glides by the two platforms to the ledges in the east.
+- **`nightb5`**: the dial has four places and starts at 0, with the way to `nightb4` open. 1 opens
+  the dead end in the west, 2 `nightb11` and 3 `nightb10`. In each a gate shuts behind him until the
+  two enemies there are dead.
+- **`nightb8`**: he breaks the door at (-18202, 3721) with the Soul Reaver.
+- **`out15`**: he pushes the three obelisks, from outside. The face opens its eyes, and in the
+  middle he gets the glyph of force.
+- **`city2`**: the switch at (-2245, 0), at the top, opens the gate at (-4293, 0).
+- **Done earlier:** `aluka6` is the fight with [Rahab](rahab.md), and `cityout1` its
+  [moat](water.md).
+- **Played:** each from the thing that moves to the next room, with him put before it, and the
+  way shut before, except `nightb8` (only that his hands do not break it) and the ways of the
+  dial of `nightb5`, of which one was tried shut. `nighta5` in
+  pieces, from the way in to the crank and from there to the way out. `mrlock2` with the clock for
+  one turn only. `out15` whole in one go. In `nightb5` one
+  enemy was marked as dead by hand. Nothing was wrong.
+
+With these, every puzzle of the list of `puzzle_census.py` has a note. What it also lists are
+plain doors. Eight levels have one that opens when he uses it (`sugate` or `sugatea` in
+`aluka38`, `aluka39`, `city7`, `city13`, `huba19`, `out3` and `out5`, `sudoor` in `train12`):
+each was tried from both sides, opens, and holds him until then.
 
 ## Limits
 
