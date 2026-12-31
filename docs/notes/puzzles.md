@@ -176,9 +176,26 @@ a hatch ([event-runtime](event-runtime.md)).
 **What was wrong.** The count took 21 seconds, for each wait lost a tick
 ([event-runtime](event-runtime.md)). That was so in all the levels.
 
-## 9. Still to play
+## 9. The slab (`cathy69`, `cathy17`) and the door of `cathy7`
 
-- Cathedral: `cathy69`, `cathy7`.
+- **`cathy69`**: once its window is broken (§8) he reaches the crank at (176, -4063). It slides
+  the slab in the way into `cathy17` for a while, and a scene shows it on a copy of the place.
+  If he shifts to the spectral realm before the end, the slab stays open
+  ([object-paths](object-paths.md)). After the scene he has some 2.3 seconds for it.
+- **`cathy17`**: he comes in spectral from (-11200, 2700) of `cathy49`, eats a soul and comes back
+  at the portal (-3104, -786). The slab shuts behind him. The valve at (3902, -1134) opens it for
+  good and breaks.
+- **`cathy7`**: he uses the mechanism at (5656, 0), with his hands or the Soul Reaver. The door
+  opens and he walks through it into `cathy8`.
+- **Played:** from the crank to the portal in one go; the shift too late, which finds the slab
+  shut; the valve from the saved game of the one before, with him put beside it; `cathy7`
+  with both.
+
+**What was wrong.** For the scripts he was still in the material realm until the change was
+over ([event-runtime](event-runtime.md)). That left 0.6 seconds for the shift.
+
+## 10. Still to play
+
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,

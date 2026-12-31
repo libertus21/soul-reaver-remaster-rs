@@ -387,6 +387,8 @@ pub struct EventRuntime {
     actions: u64,
     /// The plane the world was settled in last.
     plane: Option<Plane>,
+    /// The same, and none while it changes.
+    settled: Option<Plane>,
     /// Trigger-face signal offsets and triangles (room signal table byte offset).
     trigger_faces: Vec<(u16, [[i32; 3]; 3])>,
     signal_table: usize,
@@ -607,7 +609,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, settled: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -644,6 +646,7 @@ impl EventRuntime {
     /// Run the monitors and the armed scenes, in the order of the unit. Returns
     /// the signals newly armed this tick.
     pub fn poll(&mut self, frame: &FrameState) -> Vec<usize> {
+        self.see_realm(frame.realm().settled());
         self.ticks = self.ticks.saturating_add(1);
         self.to_use = None;
         self.view = frame.player_view();
@@ -728,13 +731,6 @@ impl EventRuntime {
                 self.movers.insert(id, mover.clone());
             }
         }
-        let plane = frame.realm().settled();
-        match (self.plane, plane) {
-            (Some(Plane::Material), Some(Plane::Spectral)) => self.signal(SHIFTED_TO_SPECTRAL),
-            (Some(Plane::Spectral), Some(Plane::Material)) => self.signal(SHIFTED_TO_MATERIAL),
-            _ => {}
-        }
-        self.plane = plane.or(self.plane);
         let mut armed = Vec::new();
         self.resume(word, pos, &mut armed);
         for signal_index in 0..self.script.signals.len() {
@@ -745,6 +741,17 @@ impl EventRuntime {
             self.signal_blocks.insert(*id, 0);
         }
         armed
+    }
+
+    /// The plane the world is settled in, and none while it changes.
+    fn see_realm(&mut self, plane: Option<Plane>) {
+        match (self.plane, plane) {
+            (Some(Plane::Material), Some(Plane::Spectral)) => self.signal(SHIFTED_TO_SPECTRAL),
+            (Some(Plane::Spectral), Some(Plane::Material)) => self.signal(SHIFTED_TO_MATERIAL),
+            _ => {}
+        }
+        self.settled = plane;
+        self.plane = plane.or(self.plane);
     }
 
     /// What waited goes on, before any condition is asked: an action that ends
@@ -1466,9 +1473,9 @@ impl EventRuntime {
                         let (dead, dying) = self.fates.get(&self.object_id(signal_index, id)?)?;
                         Some(Val::Num(i32::from(if *attr == 0x8B { *dead } else { *dying })))
                     }
-                    // Which world he is in, when it is settled.
-                    (Kind::Instance, 0x14, Id::Player) => Some(Val::Num(i32::from(self.plane == Some(Plane::Spectral)))),
-                    (Kind::Instance, 0x15, Id::Player) => Some(Val::Num(i32::from(self.plane == Some(Plane::Material)))),
+                    // Which world he is in. While it changes he is in neither.
+                    (Kind::Instance, 0x14, Id::Player) => Some(Val::Num(i32::from(self.settled == Some(Plane::Spectral)))),
+                    (Kind::Instance, 0x15, Id::Player) => Some(Val::Num(i32::from(self.settled == Some(Plane::Material)))),
                     (Kind::Instance, attr, id) => {
                         let key = self.instance_key(signal_index, id)?;
                         if let (0x38, Some([bits, _])) = (attr, self.tells.get(&key)) {
@@ -2140,6 +2147,7 @@ pub(crate) mod tests {
             orders: Vec::new(),
             actions: 0,
             plane: None,
+            settled: None,
             trigger_faces: Vec::new(),
             signal_table: 0,
             previous_player: None,
@@ -2648,6 +2656,21 @@ pub(crate) mod tests {
         assert_eq!(run(1, false).0, [7, 0, 0, 0, 0]);
         assert_eq!(run(-3, true), ([7, 5, 0, 0, 0], 3), "a scene goes on after the slot that ran");
         assert_eq!(run(-3, false), ([7, 0, 0, 0, 0], 1), "or waits");
+    }
+
+    #[test]
+    fn while_the_world_changes_he_is_in_neither_realm() {
+        let mut rt = runtime();
+        let mut now = |plane| {
+            rt.see_realm(plane);
+            [0x14, 0x15].map(|attr| {
+                let ask = Val::Attr { target: Box::new(Val::Obj(Kind::Instance, Id::Player)), attr, inline: Vec::new() };
+                rt.resolve(&ask, 0, 0, [0; 3]) == Some(Val::Num(1))
+            })
+        };
+        assert_eq!(now(Some(Plane::Material)), [false, true]);
+        assert_eq!(now(None), [false, false]);
+        assert_eq!(now(Some(Plane::Spectral)), [true, false]);
     }
 
     #[test]
