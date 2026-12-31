@@ -18,6 +18,9 @@ it, which rolls it. So the
 game itself says which steps there are; nothing of its rules is copied here. That he can
 walk to each side is NOT checked. The work folder keeps what was tried and the saved
 games, `step_NN.txt`. Game data is only read.
+
+The search takes the other blocks away. Where one must stay on its mark, to keep a door
+open, write each move as a `step`.
 """
 import heapq
 import itertools
