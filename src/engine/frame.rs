@@ -271,6 +271,8 @@ const CLIP_UNITS: u64 = 50;
 /// The floors of the units around that are this near are looked at: farther than he
 /// comes before they are told again.
 pub const FLOOR_REACH: i32 = 512;
+/// Solid things as near as this are looked at for a ledge.
+const LEDGE_SIGHT: i32 = 512;
 /// Faces of the units around this near could be between him and his camera, at
 /// its farthest (4096).
 const SIGHT_REACH: i32 = 4400;
@@ -6707,25 +6709,36 @@ impl FrameState {
         climb::Walls { solid: [&self.world.collision, &self.walls_beyond], climbable: [&self.world.climbable, &self.climbable_beyond] }
     }
 
+    /// What is solid has edges too, but not a block that moves.
+    fn things_with_edges(&self, at: [i32; 3]) -> impl Iterator<Item = (LiveId, &CollisionMesh)> {
+        let still = move |id: &LiveId| !self.cast.away(*id) && !self.blocks.get(id).is_some_and(Block::moving);
+        self.solids.iter().filter(move |(id, solid)| still(id) && solid.is_near(at, LEDGE_SIGHT)).map(|(id, solid)| (*id, solid))
+    }
+
+    /// All that somebody at `at`, in the numbers of this unit, may hang from.
+    pub fn edges(&self, at: [i32; 3]) -> impl Iterator<Item = &CollisionMesh> {
+        let closed = self.interaction.closed().filter(move |door| door.is_near(at, LEDGE_SIGHT));
+        std::iter::once(&self.world.collision).chain(self.things_with_edges(at).map(|(_, solid)| solid)).chain(closed)
+    }
+
     /// A ledge ahead in the jump, fall and glide states: he stops, faces the
     /// wall and hangs `HANG_DOWN` under its top (`docs/notes/ledges.md`).
     fn grab_ledge(&mut self, around: &[(&CollisionMesh, [i32; 3])]) {
         let (Some(ledges), Some(at), Some(player)) = (self.player_moves.ledges.as_ref(), self.player_position(), self.player) else {
             return;
         };
-        // A block that stands still has edges too, the level or not.
-        let blocks = self.blocks.iter().filter(|(id, block)| {
-            let base = block.base();
-            !block.moving() && !self.cast.away(**id) && (0..2).all(|axis| (base[axis] - at[axis]).abs() < 2 * blocks::SQUARE)
-        });
-        let blocks = blocks.filter_map(|(id, _)| self.solids.get(id));
-        let here = std::iter::once(&self.world.collision).chain(blocks).map(|mesh| (mesh, [0; 3]));
+        let things: Vec<_> = self.things_with_edges(at).collect();
+        let closed = self.interaction.closed().filter(|door| door.is_near(at, LEDGE_SIGHT));
+        let here = things.iter().map(|(_, solid)| *solid).chain([&self.world.collision]).chain(closed).map(|mesh| (mesh, [0; 3]));
         let meshes: Vec<_> = here.chain(around.iter().copied()).collect();
         let Some(ledge) = climb::ledge(&meshes, at, self.flies_to()) else {
             return;
         };
+        // He goes along with the thing he hangs from.
+        self.player_rides = things.get(ledge.of).map(|(id, _)| *id);
         self.climb_plays += 1;
-        let play = Play::new(ledges[0].clips[0], &ledges[0].motion, false, self.climb_plays);
+        let grab = if self.player_vertical_velocity < 0 { &ledges[3] } else { &ledges[0] };
+        let play = Play::new(grab.clips[0], &grab.motion, false, self.climb_plays);
         self.player_ledge = Some(climb::Hang::Grab(play));
         self.player_facing = Some(ledge.facing);
         self.set_player_at(player, ledge.at);
@@ -9204,6 +9217,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn he_takes_hold_further_into_the_clip_when_he_falls() {
+        for (velocity, time) in [(20, 0), (0, 0), (-20, 400)] {
+            let mut frame = under_a_ledge();
+            frame.player_vertical_velocity = velocity;
+            frame.grab_ledge(&[]);
+            assert_eq!(frame.player_ledge.map(|hang| hang.play().time()), Some(time), "at {velocity}");
+        }
+    }
+
+    #[test]
+    fn he_goes_with_what_he_hangs_from_and_not_from_a_block_that_moves() {
+        let mut frame = under_a_ledge();
+        let id = frame.live.iter().map(|(id, _)| id).find(|id| Some(*id) != frame.player);
+        let id = id.unwrap_or_else(|| frame.player.expect("a player"));
+        let thing = std::mem::replace(&mut frame.world.collision, floor_mesh(&[(0, -3000, 3000, -3000, 3000)]));
+        frame.solids.insert(id, thing);
+        frame.grab_ledge(&[]);
+        assert!(frame.player_ledge.is_some());
+        assert_eq!(frame.player_rides, Some(id));
+        let (mut frame, id) = with_block(600, 5000);
+        let ledges = under_a_ledge().player_moves.ledges.clone();
+        frame.set_player_moves(super::PlayerMoves { ledges, ..Default::default() });
+        assert!(frame.place_player([0, 150, crate::engine::blocks::SQUARE - 500]));
+        (frame.player_facing, frame.player_grounded) = (Some(1024), false);
+        assert!(!frame.blocks[&id].moving());
+        frame.grab_ledge(&[]);
+        assert_eq!(frame.player_rides, Some(id));
+    }
+
+    #[test]
     fn he_hangs_from_a_floor_of_the_next_unit() {
         let mut frame = under_a_ledge();
         let there = std::mem::replace(&mut frame.world.collision, floor_mesh(&[(-5000, -9000, 9000, -9000, 9000)]));
@@ -9416,7 +9459,8 @@ pub(crate) mod tests {
         let faces = [[0u32, 1, 2], [0, 2, 3], [3, 5, 2], [3, 4, 5], [6, 7, 8], [6, 8, 9]];
         world.collision = CollisionMesh::from_room_triangles(&vertices, &faces);
         let mut frame = FrameState::new(world);
-        let ledges = [gait(7, false, [0; 3]), gait(6, true, [0; 3]), gait(8, false, [0, -324, 511])];
+        let mut ledges = [gait(7, false, [0; 3]), gait(6, true, [0; 3]), gait(8, false, [0, -324, 511]), gait(7, false, [0; 3])];
+        ledges[3].motion.start = 400;
         frame.set_player_moves(super::PlayerMoves { ledges: Some(ledges), ..Default::default() });
         assert!(frame.place_player([0, -100, 500]));
         frame.player_facing = Some(3072);

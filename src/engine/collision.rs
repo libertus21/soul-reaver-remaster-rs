@@ -651,22 +651,28 @@ impl CollisionMesh {
     /// How far along the line from `from` to `to` the first face is, as a part
     /// of its length, and that face's normal (not unit length).
     pub fn line_face(&self, from: [i32; 3], to: [i32; 3]) -> Option<(f64, [i64; 3])> {
+        self.line_face_flags(from, to).map(|(part, normal, _)| (part, normal))
+    }
+
+    /// The same, with the flags of the terrain group of that face.
+    pub fn line_face_flags(&self, from: [i32; 3], to: [i32; 3]) -> Option<(f64, [i64; 3], u16)> {
         let min = [0, 1, 2].map(|axis| from[axis].min(to[axis]));
         let max = [0, 1, 2].map(|axis| from[axis].max(to[axis]));
         self.sight
             .iter()
-            .filter(|triangle| {
+            .enumerate()
+            .filter(|(_, triangle)| {
                 (0..3).all(|axis| {
                     triangle.iter().any(|vertex| vertex[axis] <= max[axis])
                         && triangle.iter().any(|vertex| vertex[axis] >= min[axis])
                 }) && crosses(from, to, triangle)
             })
-            .map(|&[a, b, c]| {
+            .map(|(face, &[a, b, c])| {
                 let normal = face_normal(a, b, c);
                 let off = |point: [i32; 3]| -> f64 {
                     (0..3).map(|axis| normal[axis] as f64 * (f64::from(point[axis]) - f64::from(a[axis]))).sum()
                 };
-                (off(from) / (off(from) - off(to)), normal)
+                (off(from) / (off(from) - off(to)), normal, self.sight_flags.get(face).copied().unwrap_or_default())
             })
             .min_by(|one, other| one.0.total_cmp(&other.0))
     }

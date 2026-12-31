@@ -9,6 +9,7 @@ use crate::engine::axis::{HORIZONTAL_A, HORIZONTAL_B, UP};
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster_fight::Play;
 use crate::engine::perception;
+use crate::level::TerrainGroup;
 
 /// Ability bits (`Raziel.Abilities`): climbing walls and swimming.
 pub const WALL_CRAWL: u32 = 0x2;
@@ -225,6 +226,8 @@ pub const HANG_DOWN: i32 = 498;
 pub struct Ledge {
     pub at: [i32; 3],
     pub facing: i64,
+    /// Which of the meshes its top belongs to.
+    pub of: usize,
 }
 
 /// The ledge ahead of Raziel at `at`, or `None` (`docs/notes/ledges.md`).
@@ -232,9 +235,10 @@ pub struct Ledge {
 /// what to add to its coordinates to get his.
 pub fn ledge(meshes: &[(&CollisionMesh, [i32; 3])], at: [i32; 3], facing: i64) -> Option<Ledge> {
     let line_face = |from: [i32; 3], to: [i32; 3]| {
-        let seen = meshes.iter().filter_map(|(mesh, shift)| {
+        let seen = meshes.iter().enumerate().filter_map(|(of, (mesh, shift))| {
             let there = |point: [i32; 3]| std::array::from_fn(|axis| point[axis] - shift[axis]);
-            mesh.line_face(there(from), there(to))
+            let (part, normal, flags) = mesh.line_face_flags(there(from), there(to))?;
+            Some((part, normal, flags & TerrainGroup::NO_HOLD == 0, of))
         });
         seen.min_by(|one, other| one.0.total_cmp(&other.0))
     };
@@ -246,26 +250,26 @@ pub fn ledge(meshes: &[(&CollisionMesh, [i32; 3])], at: [i32; 3], facing: i64) -
         return None;
     }
     let (from, to) = ahead(at, facing, [0, 0, GRAB_HEIGHTS[1]], GRAB_REACH);
-    let (part, normal) = line_face(from, to)?;
-    if !steep(normal) {
-        return None;
-    }
+    let (part, normal, holds, _) = line_face(from, to)?;
     let hit = [0, 1, 2].map(|axis| from[axis] + (f64::from(to[axis] - from[axis]) * part).round() as i32);
     // The normal's side that looks at him, flattened.
     let toward = perception::turned([0, -1, 0], facing + 0x400);
     let sign = if normal[HORIZONTAL_A] * toward[0] + normal[HORIZONTAL_B] * toward[1] > 0 { 1.0 } else { -1.0 };
+    // A wall that leans over him will do, however much it leans.
+    let leans_over = sign * normal[UP] as f64 > 0.0;
+    if !holds || !(steep(normal) || leans_over) {
+        return None;
+    }
     let flat = [sign * normal[HORIZONTAL_A] as f64, sign * normal[HORIZONTAL_B] as f64];
     let length = flat[0].hypot(flat[1]);
     let inward = [flat[0] / length, flat[1] / length];
-    let inside = |point: [i32; 3], by: f64| {
-        let mut point = point;
-        point[HORIZONTAL_A] += (inward[0] * by).round() as i32;
-        point[HORIZONTAL_B] += (inward[1] * by).round() as i32;
-        point
-    };
-    let mut top_from = inside(hit, f64::from(INTO_WALL));
-    top_from[UP] += TOP_SPAN;
-    let (down, top_normal) = line_face(top_from, inside(hit, f64::from(INTO_WALL)))?;
+    // Into the wall the way he faces, whichever way the wall does.
+    let inside = point(hit, facing, [0, -INTO_WALL, 0]);
+    let top_from = point(inside, facing, [0, 0, TOP_SPAN]);
+    let (down, top_normal, holds, of) = line_face(top_from, inside)?;
+    if !holds {
+        return None;
+    }
     let top_length = (top_normal.iter().map(|part| (*part as f64).powi(2)).sum::<f64>()).sqrt();
     if (top_normal[UP] as f64).abs() <= LEVEL_TOP * top_length {
         return None;
@@ -279,7 +283,7 @@ pub fn ledge(meshes: &[(&CollisionMesh, [i32; 3])], at: [i32; 3], facing: i64) -
     hang[HORIZONTAL_B] -= (inward[1] * (offset + f64::from(HANG_OUT))).round() as i32;
     hang[UP] = top - HANG_DOWN;
     let yaw = crate::pose::binary_yaw_from_direction(inward[0] as f32, inward[1] as f32)?;
-    Some(Ledge { at: hang, facing: (yaw.round() as i64) & 0xfff })
+    Some(Ledge { at: hang, facing: (yaw.round() as i64) & 0xfff, of })
 }
 
 /// Raziel at a ledge: taking hold, hanging, or pulling himself up.
@@ -362,6 +366,37 @@ mod tests {
         assert_eq!(ledge(&[(&world, [0; 3])], [0, -100, 700], TO_WALL), None, "too low: open at 400");
         assert_eq!(ledge(&[(&world, [0; 3])], [0, 300, 480], TO_WALL), None, "out of reach");
         assert_eq!(ledge(&[(&world, [0; 3])], [0, -100, 480], 1024), None, "facing away");
+    }
+
+    #[test]
+    fn a_face_that_is_marked_is_not_taken_hold_of() {
+        let vertices = [
+            [-1000, -300, 0], [1000, -300, 0], [1000, -300, 1000], [-1000, -300, 1000],
+            [-1000, -2000, 1000], [1000, -2000, 1000],
+        ];
+        let faces = [[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4]];
+        let holds = |wall: u16, top: u16| {
+            let mesh = CollisionMesh::of_room(&vertices, &faces, &[wall, wall, top, top]);
+            ledge(&[(&CollisionMesh::default(), [0; 3]), (&mesh, [0; 3])], [30, -100, 480], TO_WALL).map(|ledge| ledge.of)
+        };
+        assert_eq!(holds(TerrainGroup::WATER, 0), Some(1), "another mark, and whose top it is");
+        assert_eq!((holds(TerrainGroup::NO_HOLD, 0), holds(0, TerrainGroup::NO_HOLD)), (None, None));
+    }
+
+    #[test]
+    fn a_wall_that_leans_over_him_has_a_ledge_and_a_slope_has_none() {
+        // The foot of the wall is that much nearer than its top, which is across y = -300.
+        let leaning = |foot: i32, he: i32| {
+            let vertices = [
+                [-1000, -300 + foot, 500], [1000, -300 + foot, 500], [1000, -300, 1000], [-1000, -300, 1000],
+                [-1000, -2000, 1000], [1000, -2000, 1000],
+            ];
+            let mesh = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4]]);
+            ledge(&[(&mesh, [0; 3])], [0, he, 480], TO_WALL).is_some()
+        };
+        assert!(leaning(0, -200));
+        assert!(leaning(-600, -200), "over him");
+        assert!(!leaning(600, 0), "a slope up");
     }
 
     #[test]

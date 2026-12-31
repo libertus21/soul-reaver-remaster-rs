@@ -632,6 +632,8 @@ pub struct RoomTriangles {
     pub shaded: Vec<bool>,
     /// The faces with [`crate::engine::zephon::TEXTURE_STINGS`], a flag each.
     pub stings: Vec<bool>,
+    /// The faces with [`TEXTURE_NO_HOLD`], a flag each.
+    pub no_hold: Vec<bool>,
 }
 
 /// Whom a wall stops: some groups of faces are only for one of them
@@ -650,6 +652,8 @@ pub enum Who {
 /// face a wall Raziel can climb.
 const TEXTURE_ATTRIBUTES: usize = 0x0A;
 pub const TEXTURE_CLIMBABLE: u16 = 0x200;
+/// He does not take hold of an edge of that texture.
+pub const TEXTURE_NO_HOLD: u16 = 0x80;
 /// Nothing collides with a face of that texture.
 pub const TEXTURE_PASSABLE: u16 = 0x2000;
 
@@ -704,8 +708,10 @@ impl TerrainGroup {
     pub const FIRE: u16 = 0x20;
     pub const SUN: u16 = 0x50;
     pub const WATER: u16 = 0x80;
+    /// He does not take hold of its edges (`docs/notes/ledges.md`).
+    pub const NO_HOLD: u16 = 0x8000;
     /// What changes how bodies meet its faces.
-    pub const TOUCH: u16 = Self::OPEN | Self::SHADE | Self::FIRE | Self::SUN | Self::WATER;
+    pub const TOUCH: u16 = Self::OPEN | Self::SHADE | Self::FIRE | Self::SUN | Self::WATER | Self::NO_HOLD;
 }
 
 impl TerrainGroup {
@@ -801,7 +807,8 @@ impl RoomTriangles {
     /// The [`TerrainGroup::TOUCH`] flags of the group of each of [`Self::faces_that_stop`].
     pub fn flags_that_stop(&self, who: Who) -> Vec<u16> {
         let flags = |face: usize| self.groups.get(usize::from(*self.face_groups.get(face)?)).map(|group| group.flags & TerrainGroup::TOUCH);
-        self.faces_for(who).map(|(face, _)| flags(face).unwrap_or_default()).collect()
+        let no_hold = |face: usize| if self.no_hold.get(face).copied().unwrap_or(false) { TerrainGroup::NO_HOLD } else { 0 };
+        self.faces_for(who).map(|(face, _)| flags(face).unwrap_or_default() | no_hold(face)).collect()
     }
 }
 
@@ -1006,6 +1013,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             triangles.water.extend(water.then_some(triangles.faces.len() as u32 - 1));
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
+            triangles.no_hold.push(has_texture_attribute(data, record, at, TEXTURE_NO_HOLD));
             triangles.shaded.push(has_texture_attribute(data, record, at, crate::engine::lighting::TEXTURE_SHADED));
             triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));
         }

@@ -38,7 +38,7 @@ in no group: they are drawn and they block.
 | `0x100` and `0x4000` | only the camera collides with it, and the lines of the monsters' paths (`path-planner.md`) | CONFIRMED |
 | `0x2000` | only monsters collide with it | CONFIRMED |
 | `0x1000` | the camera goes through it | CONFIRMED |
-| `0x8000` | he does not take hold of its edges (not used yet) | CONFIRMED |
+| `0x8000` | he does not take hold of its edges ([ledges](ledges.md)) | CONFIRMED |
 | others | `0x80`, `0x20`, `0x10`: what it does to a monster on it (`vampire-deaths.md`) | partly UNKNOWN |
 
 Two marks of a single face also let everybody through, whatever its group:

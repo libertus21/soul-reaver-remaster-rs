@@ -26,8 +26,21 @@ check's data is `400, -256, 144, 0, -196, 498`.
 2. `(0, 0, 144)` to `(0, 0, 672)` meets nothing: nothing above him.
 3. `(0, 0, 400)` to `(0, -256, 400)` meets a steep face (normal's up part
    under `0x800` of `0x1000`): the wall.
-4. From 16 past that hit into the wall, a line from 144 above the hit down
+4. From 16 past that hit, the way he faces, a line from 144 above the hit down
    to the hit meets a level face (normal's up part over `0xB50`): the top.
+
+A wall that leans over him will do in 3: its normal's up part is below zero. Neither
+the wall nor the top may be marked:
+
+| What it is of | The mark |
+|---|---|
+| the level | its texture's attribute `0x80`, or its terrain group's flag `0x8000` |
+| the model of an object | bit `0x80` of the face's byte `+6` |
+| a physical object (blocks and the like) | it moves: bit `0x1` of its state, which it has from the start, is off |
+
+In the released levels 2355 faces of 12 units have the mark of the group: 1041 in `cityout1`,
+501 in `oracle17`, 367 in `out5`, 124 in `cathy1`. One face, in `pillars10`, has that of the
+texture. No object of the game has the mark on a face.
 
 So the top must be between 400 and 544 over his root, within 256 ahead.
 
@@ -46,7 +59,7 @@ The hang state then plays:
 
 | Clip | Blend | Mode | When |
 |---|---|---|---|
-| 7 | from the message | once | taking hold (starts at frame 4 in one case, not decoded) |
+| 7 | 3 | once | taking hold; from frame 4 when he was on his way down |
 | 6 | 3 | loop | hanging; nothing on the third section |
 | 8 | 2 | once | pulling up: its root goes 324 ahead and 511 up |
 
@@ -60,12 +73,17 @@ The hang state then plays:
 - **The stick back**, while hanging, lets go: clip 36 (4 blend frames,
   once) and the fall state.
 
+**What he hangs from takes him along** when it is an object that moves.
+
+**A hit does not knock him off** (CONFIRMED): the state drops the hit's message, and only his
+health changes.
+
 ## 4. In the engine
 
-- `climb::ledge` runs the four lines, over the level, the blocks that stand
-  still, and the levels around (`FrameState::grab_ledge_beyond`), and returns where he hangs and his
-  facing. `climb::Hang` is the state.
-- `PlayerMoves.ledges` holds clips 7, 6 and 8.
+- `climb::ledge` runs the four lines, over the level, what is solid in it,
+  the closed doors, and the same of the levels around (`FrameState::grab_ledge_beyond`). It returns
+  where he hangs, his facing, and what he hangs from. `climb::Hang` is the state.
+- `PlayerMoves.ledges` holds clips 7, 6 and 8, and 7 from its frame 4.
 - `FrameState::grab_ledge` runs after the vertical step of the jump, fall
   and glide, before the wall grab. `FrameState::tick_ledge` replaces the
   walk and the gravity while he hangs. The jump button pulls up too.
@@ -73,16 +91,11 @@ The hang state then plays:
   same flag as for walls.
 - Tests: `a_ledge_ahead_between_the_two_heights_is_hung_from`,
   `falling_by_a_ledge_hangs_from_it_and_pulls_up_onto_it`,
-  `the_stick_back_lets_go_of_a_ledge`.
+  `the_stick_back_lets_go_of_a_ledge`, `a_face_that_is_marked_is_not_taken_hold_of`,
+  `a_wall_that_leans_over_him_has_a_ledge_and_a_slope_has_none`,
+  `he_takes_hold_further_into_the_clip_when_he_falls`,
+  `he_goes_with_what_he_hangs_from_and_not_from_a_block_that_moves`.
 
 ## Limits
 
-- The faces the game marks "do not grab" are not checked:
-  - a texture flag `0x80`;
-  - a terrain group flag `0x8000`;
-  - an object's query bit `0x20`.
-- Ledges on objects other than blocks are not looked for, nor on the objects of
-  the levels around.
-- Clip 7's blend comes from the message and is not read; 3 is used. Its
-  alternative start frame is not used.
-- A hit while hanging does not knock him off.
+- A thing of a level around that moves does not take him along.
