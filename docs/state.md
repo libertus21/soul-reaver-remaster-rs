@@ -31,7 +31,7 @@ python -B tools/py/progress.py --write
 - [x] Doorways join 369 of the 373 levels from the first one
 - [x] Parts of a level that hide, show, open and move ([notes](notes/terrain-groups.md))
 - [x] Vertices that move: water, torchlight, beams of light ([notes](notes/vmo-table.md))
-- [~] Rooms are solid: Raziel is one simple shape, and in 5 levels of 326 a random walk falls out ([notes](notes/engine-collision.md))
+- [~] Rooms are solid: Raziel is one simple shape, and in 2 levels of 326 a random walk falls out ([notes](notes/engine-collision.md))
 - [~] Flooding and draining rooms ([notes](notes/water.md))
 
 ## Realms
@@ -49,7 +49,7 @@ python -B tools/py/progress.py --write
 - [~] Gliding, and rising air
 - [~] Sliding down steep ground, with his gestures
 - [~] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
-- [~] Climbing walls: he cannot climb over the top yet ([notes](notes/wall-climbing.md))
+- [~] Climbing walls, and over their top ([notes](notes/wall-climbing.md))
 - [~] Swimming, diving and darting out of the water ([notes](notes/swimming.md))
 - [~] Pushing, pulling and rolling blocks ([notes](notes/push-blocks.md))
 - [x] Going through bars in the spectral realm ([notes](notes/bars.md))
@@ -138,7 +138,7 @@ python -B tools/py/progress.py --write
 - [~] The scripts of the levels: most orders and questions ([notes](notes/event-runtime.md))
 - [x] The tutorial, `under1` to `train9`, can be passed ([notes](notes/new-game-path.md))
 - [x] Looking through a warp gate and walking to another ([notes](notes/warp-level-selection.md))
-- [~] The puzzles of the glyphs: solved in parts, not always in one go
+- [~] The puzzles of the glyphs: fire and sound in one go, the others in parts
 - [~] The puzzles of the machine rooms ([notes](notes/gas-and-steam-rooms.md))
 - [x] The other puzzles, checked one by one, room by room ([notes](notes/puzzles.md))
 - [ ] The whole game, played from the start to the end
