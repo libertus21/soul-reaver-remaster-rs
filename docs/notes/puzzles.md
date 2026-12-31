@@ -372,24 +372,44 @@ The census looks for some answers of the scripts only, so it missed these.
 ## 15. The ways between the rooms
 
 Each stretch is one game, walked from doorway to doorway by the search of `--route`
-([play mode](../play-mode.md)), with the monsters there. Where a way needs a puzzle solved, it was not
-walked.
+([play mode](../play-mode.md)), with the monsters there. Ways that need a puzzle solved were
+not walked.
 
 | Zone | Stretches |
 |---|---|
+| Cathedral, its outer part | `cathy3`, `cathy4`, `cathy5`, `cathy6`, `cathy7`, `cathy8`, `cathy51`, `cathy52`, `cathy53` and back into `cathy5`: from behind the door of `cathy3`, which opens with the Soul Reaver |
 | Cathedral | `cathy52` to `cathy8`, `cathy10` to `cathy8`, `cathy11` to `cathy13`, `cathy31` to `cathy30`, `cathy65`, `cathy27` and `cathy28`, `cathy40` to `cathy42`, `cathy45` and `cathy46` |
-| Cathedral, one room each | `cathy1` to `cathy3`, `cathy4` to `cathy5`, `cathy6` to `cathy7`, `cathy67` to `cathy75`, `cathy75` to `cathy59`, `cathy76` to `cathy60`, `cathy21` to `cathy22`, `cathy24` to `cathy25`, `cathy54` to `cathy55` |
+| Cathedral, one room each | `cathy1` to `cathy3`, `cathy17` to `cathy31`, `cathy37` to `cathy38`, `cathy39` to `cathy40`, `cathy47` to `cathy61`, `cathy65` to `cathy19`, `cathy69` to `cathy76`, `cathy74` to `cathy49`, `cathy67` to `cathy75`, `cathy75` to `cathy59`, `cathy76` to `cathy60`, `cathy21` to `cathy22`, `cathy24` to `cathy25`, `cathy54` to `cathy55` |
 | Oracle's caves | `oracle23` to `oracle2` and `oracle3`, `oracle14` to `oracle24` and `oracle15`, `oracle22` to `oracle21` and `chrono2` |
-| Oracle's caves, one room each | `oracle1` to `oracle23`, `oracle3` to `oracle5`, `oracle7` to `oracle6`, `oracle19` to `oracle18`, `oracle18` to `oracle21` |
+| Oracle's caves, one room each | `oracle1` to `oracle23`, `oracle3` to `oracle5`, `oracle7` to `oracle6`, `oracle9` to `oracle8`, `oracle11` to `oracle10`, `oracle16` to `oracle17`, `oracle20` to `oracle19`, `oracle19` to `oracle18`, `oracle18` to `oracle21` |
 | Tower | `tower12` to `tower7`, `tower8`, `tower9`, `tower10` and `tower11`; `tower5` to `tower6` |
 
 **What was wrong.** Bars that belong to the next unit did not let him through, only those of his own.
 So he could not come into `oracle18` from `oracle19` or `oracle20` ([bars](bars.md)).
 
-**Not found by the search:** `cathy3` to `cathy4`, `cathy5` to `cathy6` and `cathy53`, `cathy53` to
-`cathy52`, `cathy8` to `cathy51`, `cathy17` to `cathy31`, `cathy65` to `cathy19`, `cathy37` to
-`cathy38`, `cathy39` to `cathy40`, `cathy69` to `cathy76`, `oracle9` to `oracle8`, `oracle11` to `oracle10`, `oracle16` to `oracle17` and `oracle20` to
-`oracle19`. Whether each only wants a solved puzzle or a longer search was not looked into.
+### Ways that are not plain
+
+[`floor_map.py`](../tools/reverse-engineering.md) shows the floors of both realms, which is how these were found.
+
+| Way | How |
+|---|---|
+| `cathy3` to `cathy4` | a high jump up the step of 1280 at y -2700 |
+| `cathy5` to `cathy6` | see below |
+| `cathy37` to `cathy38`, `cathy39` to `cathy40` | through bars, in the spectral realm |
+| `cathy69` to `cathy76` | through the door on the ledge of the crank |
+| `cathy8` to `cathy51` | down to the floor of the shaft, at 5388, and west into the tunnel |
+| `cathy52` to `cathy53` and `cathy5` | a short cut back, only downwards |
+| `oracle9` to `oracle8` | spectral: through the bars at (-30400, 2559), up the slope to the ledge at (-24700, -300), and a glide to the ledge of the portal at (-20800, -3750); then a glide to the doorway |
+| `oracle16` to `oracle17` | down the steps, past the slope and up out of the pit |
+
+**`cathy5`**, from the floor to the doorway of `cathy6` at 1398:
+
+1. Spectral. Onto a foot of the statue, at (-2830, -2400), and up its round top. In the material
+   realm that is out of his reach.
+2. South to (-2480, -3780), (-2500, -4500) at -2165 and (-2300, -6000) at -841.
+3. A glide east to the block with the portal (1870, -4174). There he waits until his energy is
+   full and comes back.
+4. North to (2000, -1500) at -841, up the pillar in the middle, and a glide to the ramp in the east.
 
 ## Limits
 
