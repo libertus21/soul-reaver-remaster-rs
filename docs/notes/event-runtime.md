@@ -91,6 +91,16 @@ In this engine the scripts of the units around rest in the `Abroad` of Raziel's
 unit without scripts is there too. One that is kept but more than two doorways away
 counts as not loaded, except for its variables.
 
+### The order in a frame (CONFIRMED)
+
+First, every action whose wait is over goes on, and the slots after it in its event have
+their turn. Then all the events are gone through from their first slot. So an action that
+ends can begin again in the same frame: one with `game.31(1)` in it runs once a frame. The
+count of `cathy49` falls by one each 1/30 s for that reason ([puzzles](puzzles.md) §8).
+
+The slots after a wait of a scene (a negative number) are not gone through here at once.
+They have their turn with the others.
+
 ### The units next to his (CONFIRMED)
 
 The original has only the units behind the doorways of Raziel's loaded, and runs the

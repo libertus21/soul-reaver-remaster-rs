@@ -736,88 +736,97 @@ impl EventRuntime {
         }
         self.plane = plane.or(self.plane);
         let mut armed = Vec::new();
+        self.resume(word, pos, &mut armed);
         for signal_index in 0..self.script.signals.len() {
-            let scene = self.script.signals[signal_index].control < 0;
-            let slots = self.script.signals[signal_index].slot_count();
-            let turn = usize::from(self.states[signal_index].current_stream);
-            // A slot was true and has no action: the next action there is runs,
-            // and the conditions up to it are not asked. So scripts say "or".
-            let mut held = false;
-            for slot in 0..slots {
-                if scene && turn == slot + 1 && self.pending[signal_index][slot].is_some() {
-                    // It is still at it: to begin it again does nothing.
-                    self.states[signal_index].current_stream = if turn < slots { turn as u8 + 1 } else { 0 };
-                }
-                if let Some(pending) = self.pending[signal_index][slot].take() {
-                    if pending.wake_tick > self.ticks {
-                        self.pending[signal_index][slot] = Some(pending);
-                        held = false;
-                        continue;
-                    }
-                    if let Some((delay, next_pc)) = self.exec_action(
-                        &pending.steps,
-                        pending.pc,
-                        signal_index,
-                        word,
-                        pos,
-                        &mut armed,
-                    ) {
-                        self.schedule(signal_index, slot, pending.steps, next_pc, delay);
-                    }
-                    self.note_once(signal_index, slot);
-                    held = false;
-                    continue;
-                }
-                if scene && turn != slot + 1 && !held || self.spent.contains(&(signal_index, slot)) {
-                    held = false;
-                    continue;
-                }
-                let condition = self.script.signals[signal_index].conditions.get(slot).and_then(|r| r.as_ref()).cloned();
-                let passes = match condition {
-                    _ if held => true,
-                    None => true,
-                    Some(record) => {
-                        let signal = self.script.signals[signal_index].clone();
-                        let steps = event_decode::decode(&self.data, &signal, &record);
-                        let weighed = steps.ok().and_then(|steps| self.weigh(&steps, signal_index, word, pos));
-                        if let Some(place) = weighed.as_ref().and_then(Weighed::to_use) {
-                            let far = |at: [i32; 3]| [0, 1, 2].map(|axis| i64::from(at[axis] - pos[axis]).pow(2)).iter().sum::<i64>();
-                            self.to_use = self.to_use.filter(|other| far(*other) <= far(place)).or(Some(place));
-                        }
-                        let holds = weighed.as_ref().is_some_and(|weighed| weighed.misses == 0);
-                        if let Some(weighed) = weighed.filter(|weighed| holds && !weighed.found.is_empty()) {
-                            self.found = weighed.found;
-                        }
-                        holds
-                    }
-                };
-                if !passes {
-                    continue;
-                }
-                if scene {
-                    // A scene goes through its slots once, each when it is true.
-                    self.states[signal_index].current_stream = if slot + 1 < slots { slot as u8 + 2 } else { 0 };
-                }
-                let action = self.script.signals[signal_index].actions.get(slot).and_then(|r| r.as_ref()).cloned();
-                held = action.is_none();
-                let Some(record) = action else { continue; };
-                let signal = self.script.signals[signal_index].clone();
-                if let Ok(steps) = event_decode::decode(&self.data, &signal, &record) {
-                    self.actions += 1;
-                    if let Some((delay, next_pc)) =
-                        self.exec_action(&steps, 0, signal_index, word, pos, &mut armed)
-                    {
-                        self.schedule(signal_index, slot, steps, next_pc, delay);
-                    }
-                    self.note_once(signal_index, slot);
-                }
-            }
+            self.run_slots(signal_index, 0, word, pos, &mut armed);
         }
         self.faded = std::mem::take(&mut self.fired);
         for id in &self.faded {
             self.signal_blocks.insert(*id, 0);
         }
         armed
+    }
+
+    /// What waited goes on, before any condition is asked: an action that ends
+    /// now can begin again in the same tick. The slots after it have their turn
+    /// at once, and once more with all the others.
+    fn resume(&mut self, word: i32, pos: [i32; 3], armed: &mut Vec<usize>) {
+        for signal_index in 0..self.pending.len() {
+            for slot in 0..self.pending[signal_index].len() {
+                let Some(pending) = self.pending[signal_index][slot].take_if(|pending| pending.wake_tick <= self.ticks) else { continue };
+                if let Some((delay, next_pc)) = self.exec_action(&pending.steps, pending.pc, signal_index, word, pos, armed) {
+                    self.schedule(signal_index, slot, pending.steps, next_pc, delay);
+                }
+                self.note_once(signal_index, slot);
+                if self.script.signals[signal_index].control >= 0 {
+                    self.run_slots(signal_index, slot + 1, word, pos, armed);
+                }
+            }
+        }
+    }
+
+    /// Ask the conditions of a signal from a slot on, and run the actions of those
+    /// that are true.
+    fn run_slots(&mut self, signal_index: usize, from: usize, word: i32, pos: [i32; 3], armed: &mut Vec<usize>) {
+        let scene = self.script.signals[signal_index].control < 0;
+        let slots = self.script.signals[signal_index].slot_count();
+        let turn = usize::from(self.states[signal_index].current_stream);
+        // A slot was true and has no action: the next action there is runs,
+        // and the conditions up to it are not asked. So scripts say "or".
+        let mut held = false;
+        for slot in from..slots {
+            if scene && turn == slot + 1 && self.pending[signal_index][slot].is_some() {
+                // It is still at it: to begin it again does nothing.
+                self.states[signal_index].current_stream = if turn < slots { turn as u8 + 1 } else { 0 };
+            }
+            if self.pending[signal_index][slot].is_some() {
+                held = false;
+                continue;
+            }
+            if scene && turn != slot + 1 && !held || self.spent.contains(&(signal_index, slot)) {
+                held = false;
+                continue;
+            }
+            let condition = self.script.signals[signal_index].conditions.get(slot).and_then(|r| r.as_ref()).cloned();
+            let passes = match condition {
+                _ if held => true,
+                None => true,
+                Some(record) => {
+                    let signal = self.script.signals[signal_index].clone();
+                    let steps = event_decode::decode(&self.data, &signal, &record);
+                    let weighed = steps.ok().and_then(|steps| self.weigh(&steps, signal_index, word, pos));
+                    if let Some(place) = weighed.as_ref().and_then(Weighed::to_use) {
+                        let far = |at: [i32; 3]| [0, 1, 2].map(|axis| i64::from(at[axis] - pos[axis]).pow(2)).iter().sum::<i64>();
+                        self.to_use = self.to_use.filter(|other| far(*other) <= far(place)).or(Some(place));
+                    }
+                    let holds = weighed.as_ref().is_some_and(|weighed| weighed.misses == 0);
+                    if let Some(weighed) = weighed.filter(|weighed| holds && !weighed.found.is_empty()) {
+                        self.found = weighed.found;
+                    }
+                    holds
+                }
+            };
+            if !passes {
+                continue;
+            }
+            if scene {
+                // A scene goes through its slots once, each when it is true.
+                self.states[signal_index].current_stream = if slot + 1 < slots { slot as u8 + 2 } else { 0 };
+            }
+            let action = self.script.signals[signal_index].actions.get(slot).and_then(|r| r.as_ref()).cloned();
+            held = action.is_none();
+            let Some(record) = action else { continue; };
+            let signal = self.script.signals[signal_index].clone();
+            if let Ok(steps) = event_decode::decode(&self.data, &signal, &record) {
+                self.actions += 1;
+                if let Some((delay, next_pc)) =
+                    self.exec_action(&steps, 0, signal_index, word, pos, armed)
+                {
+                    self.schedule(signal_index, slot, steps, next_pc, delay);
+                }
+                self.note_once(signal_index, slot);
+            }
+        }
     }
 
     fn note_once(&mut self, signal_index: usize, slot: usize) {
@@ -2639,6 +2648,32 @@ pub(crate) mod tests {
         assert_eq!(run(1, false).0, [7, 0, 0, 0, 0]);
         assert_eq!(run(-3, true), ([7, 5, 0, 0, 0], 3), "a scene goes on after the slot that ran");
         assert_eq!(run(-3, false), ([7, 0, 0, 0, 0], 1), "or waits");
+    }
+
+    #[test]
+    fn what_waited_goes_on_before_any_condition_is_asked() {
+        // Slot 0 waits to the end of its action, which sets `.03(1)` to 5 when
+        // `.03(0)` is 7; slot 1 waits to set `.03(0)` to `then`.
+        let run = |then: i16| {
+            let mut rt = runtime();
+            let mut record = |words: &[i16]| {
+                let at = rt.data.len() as u32;
+                rt.data.extend(words.iter().flat_map(|word| word.to_le_bytes()));
+                Some(crate::event_script::EventRecord { record_offset: at, length_words: words.len() as u16, flags: 0, bytecode_offset: at })
+            };
+            let never = [6, 5, 1, 0, 2, 3, 0, 0xC, 1, 4, 5, 7];
+            let conditions = vec![record(&[6, 5, 1, 0, 2, 3, 0, 0xC, 7, 4, 5, 7]), record(&never)];
+            let actions = vec![record(&[8, 5, 1, 0, 2, 3, 1, 0xC, 5, 3, 5, 9]), record(&[8, 5, 1, 0, 2, 3, 0, 0xC, then, 3, 5, 9])];
+            let signal = &mut rt.script.signals[0];
+            (signal.conditions, signal.actions) = (conditions, actions);
+            let signal = signal.clone();
+            let late = event_decode::decode(&rt.data, &signal, signal.actions[1].as_ref().expect("an action")).expect("it can be read");
+            rt.pending[0] = [Vec::new(), late].map(|steps| Some(Pending { steps, pc: 0, wake_tick: 1 })).into();
+            rt.poll(&FrameState::without_player(crate::engine::frame::tests::world_with_floor(0, 0)));
+            rt.states[1].vars
+        };
+        assert_eq!(run(7), [7, 5, 0, 0, 0], "it begins again in the tick in which it ends");
+        assert_eq!(run(9), [9, 0, 0, 0, 0], "the condition is asked after both");
     }
 
     #[test]
