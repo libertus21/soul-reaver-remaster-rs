@@ -13,9 +13,13 @@ impl FrameState {
         far
     }
 
-    /// The same, from a saved game. This unit has its own already.
+    /// The same, from a saved game, after [`Self::recall`]: what others wrote for
+    /// this unit while it was not loaded is newer than what it had.
     pub fn recall_far(&mut self, far: &Far) {
-        self.abroad = Abroad::of(far.iter().filter(|((unit, _), _)| Some(*unit) != self.world.level.unit_id).map(|(event, vars)| (*event, *vars)).collect());
+        self.abroad = Abroad::of(far.clone());
+        if let (Some(unit), Some(events)) = (self.world.level.unit_id, &mut self.event_runtime) {
+            self.abroad.greet(unit, events);
+        }
     }
 
     /// The scripts of `unit`, in it or resting here.
@@ -94,5 +98,22 @@ impl FrameState {
         if let Some(events) = &mut self.event_runtime {
             events.origin = [0; 3];
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::memory::UnitMemory;
+    use crate::engine::world::World;
+
+    #[test]
+    fn what_others_wrote_for_a_unit_is_newer_than_what_a_saved_game_has_of_it() {
+        let mut frame = FrameState::new(World::default());
+        frame.world.level.unit_id = Some(2);
+        frame.event_runtime = Some(crate::engine::event_runtime::tests::runtime());
+        frame.recall(&UnitMemory { vars: [(1, [2, 0, 0, 0, 0])].into(), ..UnitMemory::default() });
+        frame.recall_far(&Far::from([((2, -2), [3, 0, 0, 0, 0]), ((5, 1), [1, 0, 0, 0, 0])]));
+        assert_eq!(frame.far(), Far::from([((2, -2), [3, 0, 0, 0, 0]), ((5, 1), [1, 0, 0, 0, 0])]));
     }
 }
