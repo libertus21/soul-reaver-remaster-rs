@@ -1111,6 +1111,7 @@ impl EventRuntime {
                 self.met.remove(&id);
                 orders.push(CastOrder::Forgive);
             }
+            (0x04, &Val::Num(way)) if way >= 0x100 => orders.extend(u8::try_from(way - 0x100).ok().map(CastOrder::Perish)),
             (0x04, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 7).map(CastOrder::End)),
             (0x37, &Val::Num(number)) => orders.extend(u8::try_from(number).ok().map(CastOrder::Effect)),
             (0x36, &Val::Num(way)) => orders.extend(u8::try_from(way).ok().filter(|way| *way < 4).map(CastOrder::Shove)),
@@ -2254,7 +2255,7 @@ pub(crate) mod tests {
         for way in [5, 0, 7, 259] {
             events.order_cast(5, 0x04, &Val::Num(way));
         }
-        assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::Forgive)]);
+        assert_eq!(events.take_cast_orders(), [(9, CastOrder::End(5)), (9, CastOrder::Forgive), (9, CastOrder::Perish(3))]);
         // Kain fires at an object or at Raziel until he is told to stop.
         for (attr, value) in [(0xA3, Val::Obj(Kind::Instance, Id::Object(5))), (0xA3, Val::Obj(Kind::Instance, Id::Player)), (0xA4, Val::Num(1))] {
             events.order_cast(5, attr, &value);

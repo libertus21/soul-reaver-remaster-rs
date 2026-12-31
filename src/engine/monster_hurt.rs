@@ -299,6 +299,25 @@ impl MonsterBrain {
         self.killed_by(Exposure::Fire);
     }
 
+    /// `0x40017`: a script kills it, by one of the original's list of causes.
+    pub fn perish(&mut self, of: u8) {
+        if self.defeated() {
+            return;
+        }
+        match of {
+            0 => self.killed_by(Exposure::Fire),
+            1 => self.killed_by(Exposure::Sun),
+            2 => self.killed_by(Exposure::Water),
+            _ => {
+                self.hurt.lost = self.combat().map_or(0, |combat| combat.health) << 12;
+                (self.hurt.blow, self.hurt.push) = (None, (0, 0, 0));
+                // Sound shakes it before it falls over.
+                self.hurt.dazed = (of == 3).then_some((DEAFENED, false));
+                self.switch(DYING);
+            }
+        }
+    }
+
     /// Lose the health of a blow and nothing else. Returns what is left.
     pub(super) fn wounds(&mut self, blow: Blow) -> i64 {
         self.lose(blow.damage);
@@ -905,6 +924,13 @@ impl MonsterBrain {
                     self.stand();
                 }
             }
+            DYING if self.hurt.dazed.is_some() => {
+                self.fight.play = None;
+                let shaken = self.hurt.dazed.take().is_some_and(|(clip, looping)| self.play_action(clip, looping));
+                if !shaken {
+                    self.react(position, false);
+                }
+            }
             SKEWERED => {
                 self.fight.play = None;
                 self.hurt.free_at = self.clock() + LET_GO;
@@ -1222,6 +1248,19 @@ pub(crate) mod tests {
         assert_eq!(brain.state(), HARMED, "a 1 only hurts");
         let mut brain = unhealing();
         assert!(!brain.exposed(Exposure::Water), "a 0 is safe");
+    }
+
+    #[test]
+    fn a_script_kills_it_by_sound_or_by_fire() {
+        for (of, burns) in [(3, false), (0, true)] {
+            let (mut brain, mut position) = (drownable(0x42), [0; 3]);
+            run(&mut brain, &mut position, 1);
+            brain.perish(of);
+            assert_eq!((run(&mut brain, &mut position, 600), brain.health()), (vec![DYING, DEAD], 0));
+            assert_eq!(brain.hurt.cause.is_some(), burns);
+            brain.perish(of);
+            assert_eq!(brain.state(), DEAD, "only once");
+        }
     }
 
     #[test]

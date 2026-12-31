@@ -45,7 +45,8 @@ standing, and a dead one lies dead.
   scripts then put the level as he left it, as the original's do
   ([event-runtime](event-runtime.md)).
 - `far <unit> <event> <five numbers>` has the same variables by the number of the unit
-  and of the event, for what others wrote for a unit that was not loaded.
+  and of the event, for what others wrote for a unit that was not loaded. They are newer than
+  the `event` lines of that unit, and win over them when it is loaded.
 - `in <record> <unit>` after a `thing` says that it is in another unit, and that the place is one of that
   unit. Only Dumah has it ([dumah.md](dumah.md) §2). His own unit makes him, and he is put there once both
   units are loaded (`Region::settle`).

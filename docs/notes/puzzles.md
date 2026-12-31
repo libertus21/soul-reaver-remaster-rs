@@ -105,10 +105,37 @@ him up to `cathy15`.
 **What was wrong.** A block could not be tipped up a wall, so `cathy13` had no solution and
 the south hatch never opened.
 
-## 6. Still to play
+## 6. The three airs (`cathy36`, `cathy33`, `cathy38`, `cathy42`, `cathy46`)
 
-- Cathedral: `cathy38`, `cathy36`,
-  `cathy22`, `cathy25`, `cathy40`, `cathy49`, `cathy69`, `cathy7`.
+Three pipes blow into the shaft of `cathy36`. Each one that is connected and open makes
+the wind there stronger. With one he rises some 1100, with two about 4500, and with the
+three he comes out at the top, in `cathy47`.
+
+| Air | Pipe that he turns | Valve that he opens |
+|---|---|---|
+| 1 | `cathy33`, at (490, -802) | `cathy38`, on the floor |
+| 2 | `cathy33`, at (-3230, 448) | `cathy42`, 640 up a wall |
+| 3 | `cathy46`, at (-1881, 19738) | `cathy46`, on its ledge |
+
+- The pipe is turned with the action button at its mark. Pipe and valve go in any order.
+- **`cathy42`**: the block in the south-east corner is the step to the valve. Moving it the
+  first time brings down the ceiling behind it. Then 6 rolls take it to (-4156, -318).
+- **`cathy38`**: three hatches on the top floor. With the three shut, the steam kills the
+  two monsters of the walls that are still alive, and a source of glyph energy appears.
+- **`cathy36`**: two switches in the floor, each opens a leaf of the door to `cathy37`.
+- **Played:** all of it, each place from the saved game of the one before, and he was put beside
+  each thing. The enemies were
+  taken out of `cathy36`, `cathy42` and `cathy46`, not of `cathy38`. The ways between the
+  rooms and the climb to the top floor of `cathy38` were not walked.
+
+**What was wrong.** The order that kills the monsters did nothing
+([struck-things](struck-things.md)). And after a saved game was loaded, the unit where
+he begins forgot what other units had written for it, so an air could count twice
+([saved-games](saved-games.md)).
+
+## 7. Still to play
+
+- Cathedral: `cathy22`, `cathy25`, `cathy40`, `cathy49`, `cathy69`, `cathy7`.
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,

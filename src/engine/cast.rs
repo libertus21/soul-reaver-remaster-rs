@@ -47,6 +47,8 @@ pub enum CastOrder {
     FireAt(usize),
     /// Be gone: 2 and 5 in pieces, 1 as its header says, 6 at once.
     End(u8),
+    /// A monster dies as if of this: 0 fire, 1 the sun, 2 water, 3 sound.
+    Perish(u8),
     /// It may come back: that it is gone is forgotten.
     Forgive,
     /// Appear, if it is not there and may.

@@ -3044,10 +3044,10 @@ fn boot_saved(frame: &mut FrameState, bigfile: &Path, memory: &Option<Memory>) -
     if let Some(memory) = memory {
         *frame.day_mut() = Daytime::after(memory.day);
         frame.recall_hero(&memory.hero);
-        frame.recall_far(&memory.far);
         if let Some(unit) = memory.units.get(&frame.world().level.name.to_ascii_lowercase()) {
             frame.recall(unit);
         }
+        frame.recall_far(&memory.far);
     }
     Ok(counts)
 }

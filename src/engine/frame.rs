@@ -3074,6 +3074,11 @@ impl FrameState {
                     self.despawn_queue.push(id);
                 }
             }
+            CastOrder::Perish(of) => {
+                if let Some(brain) = self.monsters.get_mut(&id) {
+                    brain.perish(of);
+                }
+            }
             CastOrder::Take(false) if self.monsters.contains_key(&id) => {
                 self.cast.release(id);
                 self.cast.obey(id, CastOrder::Take(false));

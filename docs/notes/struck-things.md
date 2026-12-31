@@ -35,7 +35,10 @@ The [force bolt](force.md) leaves marks of its own.
 | 2, 5 | it goes to pieces and is gone |
 | 3, 4 | it is gone |
 | 7 | it changes how it is drawn; not done |
-| 256 or more | a message to the object, `n - 256`; not done (`cathy38` sends 3 to a `wallcr`) |
+| 256 or more | a monster dies, by cause `n - 256`: 0 fire, 1 the sun, 2 water, 3 sound; 4 and more are other blows, done as a plain death |
+
+Only `cathy38` kills a monster so, by sound: it plays its action `0x2B` once, falls over and
+is dead. Its health does not count, and one that is dead already stays as it is.
 
 The pieces are those of a broken urn ([weapons](weapons.md) §10). How they fly is
 in the object's tuning (`+0x1C`): its second word points at the same 20 bytes. If
