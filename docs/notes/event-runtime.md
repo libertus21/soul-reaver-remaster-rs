@@ -111,7 +111,7 @@ scripts of all of them each frame, by the same rules as those of his own:
   doorways away; when the original finds it true is UNKNOWN.
 
 This engine keeps more units than the original. Those beyond the next ones still run,
-but they do not see him, their `-4` comes when they are next to his, and what they ask
+but they do not see him nor what he has near him, their `-4` comes when they are next to his, and what they ask
 of him or of the camera is dropped.
 
 - `pillars1` shuts the door of `pillars2` and opens it when he uses it
@@ -198,7 +198,8 @@ again every frame. The second only grows (`engine::frame::near`):
 | 16 | go [through bars](bars.md); he has gone through |
 | 14 | slow a glide: not answered yet |
 
-All CONFIRMED. The last one waits for that move.
+All CONFIRMED. The last one waits for that move. Bits 0 to 4 and 16 are for the ways he
+stands or walks, so they are off while a scene has him (CONFIRMED).
 
 Two levels at the start depend on this. In `under3` Raziel steps on the platform of
 the warp gate; its scene opens the invisible wall in front of the way out. In

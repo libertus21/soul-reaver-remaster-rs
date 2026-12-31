@@ -133,9 +133,33 @@ three he comes out at the top, in `cathy47`.
 he begins forgot what other units had written for it, so an air could count twice
 ([saved-games](saved-games.md)).
 
-## 7. Still to play
+## 7. The four floor switches (`cathy19`, `cathy22`, `cathy25`)
 
-- Cathedral: `cathy22`, `cathy25`, `cathy40`, `cathy49`, `cathy69`, `cathy7`.
+`cathy19` has four switches in the floor, each under a dome. A room solved breaks the dome
+of its switch, and the scene of the room shows it.
+
+| Room | Switch in `cathy19` | How it is solved |
+|---|---|---|
+| `cathy59` | (1516, 13026) | §4 |
+| `cathy60` | (1506, 12574) | §4 |
+| `cathy22` | (2629, 12311) | the hatches at x -3963 and -2654 shut, the one at -1350 open |
+| `cathy25` | (2621, 13299) | the hatches at x -1639 and -2926 shut, the one at -4240 open |
+
+- All the hatches begin open, with steam over them. One is shut or opened again with the
+  action button. Any order will do, and a wrong one can be undone.
+- With the four switches down the fan of `cathy19` starts, and its wind carries him up to
+  `cathy33`. With three it does nothing. A switch under its dome cannot be used.
+- **Played:** `cathy22` and `cathy25` whole, with a wrong try; then the four switches and the
+  flight. That `cathy59` and `cathy60` were solved was written into the saved game, and he
+  was put beside each thing, without the enemies.
+
+**What was wrong.** The puzzles worked. But the advice "to operate" came and went at the
+foot of the picture during the scene: `cathy19`, two doorways away, was told that he stood by
+a hatch ([event-runtime](event-runtime.md)).
+
+## 8. Still to play
+
+- Cathedral: `cathy40`, `cathy49`, `cathy69`, `cathy7`.
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,

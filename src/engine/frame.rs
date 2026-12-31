@@ -1675,8 +1675,8 @@ impl FrameState {
             ..prey
         });
         let view = main.player_view();
-        let (at, word) = if next { (view.at.map(moved), view.word) } else { (None, 0) };
-        (self.guest_view, self.hint) = (Some(PlayerView { at, word, ..view }), main.hint);
+        let (at, word, near) = if next { (view.at.map(moved), view.word, view.near) } else { (None, 0, 0) };
+        (self.guest_view, self.hint) = (Some(PlayerView { at, word, near, ..view }), main.hint);
         self.frozen = main.frozen || main.ring.is_some() || main.is_away();
         self.load_scripts(main, next);
         let stage = (!next).then(|| std::mem::take(&mut main.abroad.stage));
@@ -8700,6 +8700,14 @@ pub(crate) mod tests {
         tick(&mut frame, 1);
         tick(&mut frame, 2);
         assert_eq!(seen(&frame), (0, near::BLOCK));
+        let (mut frame, _) = with_block(500, 5000);
+        for (next, near) in [(true, near::BLOCK), (false, 0)] {
+            let mut beside = FrameState::without_player(World::default());
+            beside.tick_beside(&mut frame, [0; 3], next).expect("a tick");
+            assert_eq!(seen(&beside).0, near, "two doorways away it is not told");
+        }
+        frame.puppet = Some(crate::engine::scenes::Puppet::default());
+        assert_eq!(seen(&frame), (0, 0), "a scene has him");
         let (frame, _) = with_block(1500, 5000);
         assert_eq!(seen(&frame), (0, 0), "too far");
     }

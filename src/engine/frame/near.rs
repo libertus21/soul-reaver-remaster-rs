@@ -78,7 +78,8 @@ impl FrameState {
         let mut near = 0;
         let mut mark = |bit, there: bool| near |= if there { bit } else { 0 };
         let material = self.realm.player_plane() == Plane::Material;
-        let free = self.free();
+        // A scene that has him is no way of standing.
+        let free = self.free() && self.puppet.is_none();
         let stands = free && !self.player_crouching && !self.player_moving && self.player_toss.is_none();
         let block = |kind, reach, height| self.block_in_front(at, kind, reach, height).is_some();
         mark(BLOCK, stands && block(blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT));
