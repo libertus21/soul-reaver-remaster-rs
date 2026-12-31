@@ -86,8 +86,7 @@ bolts, and worshippers their knives ([notes](notes/monster-combat.md)).
 Doors, gates, hatches, cranks, valves and levers work as in the original, with Raziel's gesture,
 the scripts' conditions and their camera ([notes](notes/physical-objects.md)). Lifts, bridges
 and sliding doors move when the scripts say so, and carry him ([notes](notes/object-paths.md)).
-He pushes, pulls and rolls blocks ([notes](notes/push-blocks.md)); blocks that lock in a place
-do not work yet.
+He pushes, pulls and rolls blocks ([notes](notes/push-blocks.md)).
 
 ## Event scripts and puzzles
 
@@ -133,7 +132,8 @@ tutorial is written on the screen with the keys you chose, in the language of `-
 ([notes](notes/advice.md)), also when a door, a block, a weapon, a monster, a portal or a warp
 gate is near him.
 
-Many puzzles were not checked yet.
+The puzzles were played room by room with scripted input, and [their notes](notes/puzzles.md) say
+how each one is solved and what was done in parts. The whole game was not played in one go.
 
 ## Pushing blocks, climbing walls, swimming
 
@@ -153,12 +153,13 @@ does before Raziel can swim ([notes](notes/water.md)).
 
 With the ability (given by the script of `cathy55`, or by the Lost Levels and the demo;
 [abilities](notes/abilities.md)), a jump against a climbable wall takes hold of it; he climbs
-up, down and to the sides with the game's clips and lets go with the jump button
-([notes](notes/wall-climbing.md)).
+up, down and to the sides with the game's clips, goes over the top, and lets go with the jump
+button ([notes](notes/wall-climbing.md)).
 
 With the swim ability (from `aluka6`) he swims: the water damps his fall, he floats, kicks and
 strokes along his body with the jump button, the stick turns and tilts him, and at the surface
-he treads and swims along it until he can stand. The game's clips and speeds are used.
+he treads and swims along it until he can stand. The game's clips and speeds are used, and the
+two spheres of his body meet the walls, doors and blocks ([notes](notes/swimming.md)).
 
 The water shows light where somebody goes through it, with drops and a splash as they jump in,
 and he leaves bubbles that end in a ring on the surface ([notes](notes/water.md)). Forward with
@@ -227,8 +228,8 @@ A torch he takes or lights throws its flickering light on the room, on him and o
 ## Travelling by warp gate
 
 The action button in the middle of a gate looks through it, left and right choose one of the 14
-rooms, forward walks there when both gates are on ([notes](notes/warp-level-selection.md)). The
-surface that fades while the room changes is missing.
+rooms, forward walks there when both gates are on. A spiral covers the gate while its room
+changes ([notes](notes/warp-level-selection.md)).
 
 ## Coming back after dying, saving
 
@@ -254,8 +255,10 @@ text (`EN`, `ES`, `FR`, `DE`, `IT`, `PT`, `RU`, `JA`, `CN`), and `--no-subtitles
 
 `--cutscene <TOKEN>` still plays one scene by name, with subtitles
 ([camera](notes/cutscene-script-camera.md), [voices](notes/cutscene-script-voice.md),
-[clips](notes/cutscene-script-animation.md)). Kain in `chrono1` still uses the rules of common
-monsters.
+[clips](notes/cutscene-script-animation.md)).
+
+Kain in `chrono1` has his own fight, and the last scene leads to the verse, the credits and the
+title ([notes](notes/kain.md), [the end](notes/ending.md)).
 
 ## Sound, music, effects, health on screen, menus
 
@@ -273,7 +276,7 @@ reverb, bridges one track into the next and fades to the other realm's version o
 variables.
 
 Missing: the other sounds of the code (gliding, souls, monster voices when stunned or burning),
-the sound effects' reverb, the music variables that two of Raziel's mode bits set, saved games.
+the sound effects' reverb, the music variables that two of Raziel's mode bits set.
 
 Raziel's health (a spiral, round in the material realm and with corners in the spectral one,
 [notes](notes/player-health.md)), the compass ([notes](notes/compass.md)) the mark over what he

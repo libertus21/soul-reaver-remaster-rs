@@ -57,9 +57,11 @@ What is done and what is missing is in [state.md](state.md).
   object-container animation record; the root uses the object's live aim words.
   The staging array is not loadable at rest, and the per-slot producer split is
   still UNKNOWN; see `docs/notes/angle-array-source.md`.
-- **Some puzzles do not answer yet** (`docs/notes/event-runtime.md`).
+- **The puzzles were played room by room, not as one game**: some in parts, or without
+  their monsters (`docs/notes/puzzles.md`). Some orders of the scripts are not carried
+  out yet (`docs/notes/event-runtime.md`).
 - **The way is not always open.** In a random walk through 326 levels Raziel fell
-  out of 5 of them (`tools/py/roam_levels.py`); he is put back where he last stood
+  out of 2 of them (`tools/py/roam_levels.py`); he is put back where he last stood
   (`docs/notes/player-physics.md` §7).
 - **The realm shift moves geometry, collision, placed objects, the back
   colour, per-vertex colour and distance fog.** The original morph
