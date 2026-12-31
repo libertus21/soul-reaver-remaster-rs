@@ -48,9 +48,42 @@ from a saved game, so the block that he had pushed was at its start again. The r
 on moving only what is where the realm alone puts it; anything else keeps its saved place
 ([realm-morph](realm-morph.md) §5).
 
-## 3. Still to play
+## 3. The mosaic (`cathy48`)
 
-- Cathedral: `cathy48`, `cathy59`, `cathy60`, `cathy18`, `cathy8`, `cathy38`, `cathy36`,
+Eight blocks with a picture go into eight niches around the room, each one turned as its
+niche is.
+
+- **First half.** The three corner blocks (`pshscg`) and one `pshscf` can move; 27 moves.
+  With the four in place, four columns fall in the middle of the room and four more
+  blocks stand there. The first time that he comes near them, the script puts him at the
+  doorway in the south, once.
+- **Second half.** The three `pshsce` and the other `pshscf`; 22 moves. The shrine behind
+  the bars in the south opens, by its four corners, and in it is a health upgrade.
+- **Played:** both halves, one run a move, without the four enemies of the room. Then he
+  walked into the shrine by two of its corners and took the upgrade.
+
+**What was wrong.** The columns that fall are taken away by the script once the blocks
+show, but they still stopped the blocks, so none of the four could be moved. What a script
+takes away no longer stops a block, nor can he take hold of it.
+
+## 4. The two pipe rooms (`cathy59`, `cathy60`)
+
+Blocks with a piece of pipe that close the gaps of the pipes in the walls.
+
+- **`cathy59`**: four blocks in one pile. He pushes the pile to the east wall, under a
+  ledge as high as one block. From the ledge he pushes what is above the lowest block
+  off it, and so on, three times. Then each goes to its gap: 16 moves for the pile and
+  25 for the gaps.
+- **`cathy60`**: six blocks on the floor; 37 moves.
+- **Played:** all the moves of both, one run a move, without the enemies. The scripts
+  count both rooms as solved.
+
+**What was wrong.** A block pushed from under a pile left the others in the air. Now
+the pile goes along, also over an edge ([push-blocks](push-blocks.md) §6).
+
+## 5. Still to play
+
+- Cathedral: `cathy18`, `cathy8`, `cathy38`, `cathy36`,
   `cathy22`, `cathy25`, `cathy40`, `cathy49`, `cathy69`, `cathy7`.
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
@@ -61,4 +94,4 @@ on moving only what is where the realm alone puts it; anything else keeps its sa
 
 - Not compared side by side with the original running.
 - The run of the moves put Raziel beside the block before each one; the walks between
-  the blocks were not played.
+  the blocks were not played, nor the way up to the ledge of `cathy59`.
