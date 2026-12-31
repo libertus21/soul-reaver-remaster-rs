@@ -136,6 +136,10 @@ is true when it holds for one of the objects of that name in the unit, and `!=`
 when it holds for all of them (CONFIRMED). The usual 160 on each axis is near
 enough, whatever the mark says.
 
+The descriptor of the list has the number of a unit at `+4`, and only the objects of that unit
+count. 0 or `?` (`0x3F`) there means those of all units (CONFIRMED). Every list names its own
+unit, except that of `tower11`, whose block comes from `tower10`.
+
 Each comparison remembers the objects it found, by its number in the condition.
 `list n` in a later comparison or in the action means those: `list 0.0A = 1` hides
 the block that is on the mark.

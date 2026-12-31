@@ -306,6 +306,26 @@ plain doors. Eight levels have one that opens when he uses it (`sugate` or `suga
 `aluka38`, `aluka39`, `city7`, `city13`, `huba19`, `out3` and `out5`, `sudoor` in `train12`):
 each was tried from both sides, opens, and holds him until then.
 
+## 14. Rooms with blocks that the census left out
+
+The census looks for some answers of the scripts only, so it missed these.
+
+- **`conecta1`**: a block stands in the way into `boss2`. Pushed out it falls into the moat there.
+- **`stone1`**: the block at (12144, 3892) goes one square on, by hand or with the
+  [force bolt](force.md).
+- **`skinnr7`**, the upper block: over the step at (6407, 3630) and on to (6407, 1070), from
+  where it is a step for him.
+- **`skinnr7`**, the lower one: down into the pit at y -6632, north to its end, and up again by
+  blows, three steps of 640, to (5765, 1068). A lift of the level goes up.
+- **`tomb1`**: the first push of the plug begins the scene of the tomb.
+- **`tower10`, `tower11`**: the block of `tower10` goes over the edge, through the doorway into
+  `tower11`, and there into the hollow at (-932, -4142). The water rises 1830, and he leaps out of
+  it back into `tower10`.
+- **Played:** the blocks one move after another, with him put beside them. `tomb1` in one go.
+
+**What was wrong.** `tower11` did not count the block, because it came from `tower10`
+([event-runtime](event-runtime.md)).
+
 ## Limits
 
 - Not compared side by side with the original running.

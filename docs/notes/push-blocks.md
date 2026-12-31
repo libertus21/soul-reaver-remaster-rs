@@ -226,6 +226,7 @@ blow, not by a hold:
 - **Between units** is ours: how the original hands a block over was not read. A blow
   does not roll one through a doorway, and a script does not draw, hide or move one
   that came from another unit.
-- **Not done yet:** locked blocks (state bit `0x2000`, set by scripts).
+- **Not done, and not needed:** `object.26 = 1` locks a block and `object.27 = 1` unlocks it (state
+  bit `0x2000`). No script of the released levels, the cut ones or the demo does it to a block.
 - **Not read yet:** the record's two words, and the exact probe of the
   stacked blocks.
