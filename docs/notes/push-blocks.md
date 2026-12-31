@@ -180,6 +180,10 @@ blow, not by a hold:
 - A push where that floor is more than 160 down, however far, goes over the edge:
   he plays clip 23 and stays, and the block goes one square in 62 ticks
   (path 6), then falls to the floor. He lets go once it lands.
+- What is stacked on a block goes along as it moves, also over an edge and down. In the
+  original each thing remembers the object that it rests on and follows it. Every block of
+  the pile needs its way free, or none moves.
+- What a script took away stops no block, and he cannot take hold of it.
 - A blow of his attack, not the last of a combo, on a block that rolls (type
   bit `0x2`) between 525 and 640 ahead, at his height, rolls it a square
   away in 104 ticks (path 1), or over an edge and down (path 14). Nothing

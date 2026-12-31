@@ -199,7 +199,7 @@ impl FrameState {
     /// This unit as a side of the player's, `shift` away from it.
     pub fn side(&self, shift: [i32; 3]) -> Side {
         let vertices = self.room_vertices();
-        let of = |who: Who| self.solids.values().cloned().chain([self.world.walls_by_a_block(who, &vertices).into_owned()]).collect();
+        let of = |who: Who| self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.clone()).chain([self.world.walls_by_a_block(who, &vertices).into_owned()]).collect();
         Side { shift, block: of(Who::Block), him: of(Who::Mover) }
     }
 

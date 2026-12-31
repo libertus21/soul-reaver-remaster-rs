@@ -5382,6 +5382,7 @@ impl FrameState {
     /// with the one he holds. Over an edge he stays, and lets go once it
     /// lands.
     fn tick_blocks(&mut self) {
+        let stacks: Vec<(LiveId, Vec<LiveId>)> = self.blocks.iter().filter(|(_, block)| block.moving()).map(|(&id, _)| (id, self.stacked_on(id))).collect();
         let moved: Vec<(LiveId, [i32; 3], [i32; 3], bool)> = self
             .blocks
             .iter_mut()
@@ -5395,6 +5396,13 @@ impl FrameState {
             let Ok(object) = self.live.get_mut(id) else { continue };
             (object.position, object.rotation) = block.drawn();
             self.solids.insert(id, block.solid());
+            // What is stacked on it goes along, also over an edge and down.
+            for &above in stacks.iter().filter(|(under, _)| *under == id).flat_map(|(_, stack)| stack) {
+                let (Some(block), Ok(object)) = (self.blocks.get_mut(&above), self.live.get_mut(above)) else { continue };
+                block.carry([0, 1, 2].map(|axis| at[axis] - was[axis]));
+                object.position = block.drawn().0;
+                self.solids.insert(above, block.solid());
+            }
             let Some(hold) = self.player_hold.as_mut().filter(|hold| hold.block == id) else { continue };
             if hold.struck {
                 continue;
@@ -5415,15 +5423,35 @@ impl FrameState {
         }
     }
 
+    /// The blocks that stand on this one, from the lowest up.
+    fn stacked_on(&self, id: LiveId) -> Vec<LiveId> {
+        let on = |under: LiveId| {
+            let under = self.blocks.get(&under)?;
+            self.blocks.iter().find(|(id, block)| !self.cast.away(**id) && under.carries(block.base())).map(|(&id, _)| id)
+        };
+        std::iter::successors(on(id), |&under| on(under)).take(self.blocks.len()).collect()
+    }
+
+    /// What stands solid apart from `but`. What a script took away does not.
+    fn solids_but(&self, but: LiveId) -> impl Iterator<Item = &CollisionMesh> {
+        self.solids.iter().filter(move |(id, _)| **id != but && !self.cast.away(**id)).map(|(_, solid)| solid)
+    }
+
     /// Where a block at `at` can go along `axis`: the highest floor ahead, of
     /// the level or the top of another block, with nothing of either in the
     /// way. No block may move while another does.
     fn block_way(&self, id: LiveId, at: [i32; 3], axis: [i32; 2]) -> blocks::Way {
-        let others = || self.solids.iter().filter(move |(other, _)| **other != id).map(|(_, solid)| solid);
+        let others = || self.solids_but(id);
         let walls = self.world.walls_by_a_block(Who::Block, &self.room_vertices());
         let collision = walls.as_ref();
         let clear = blocks::clear_ahead(at, axis, collision) && others().all(|solid| blocks::clear_ahead(at, axis, solid));
-        if self.blocks.values().any(Block::moving) || !clear {
+        // What is stacked on it goes with it, and needs its way free too.
+        let stack = self.stacked_on(id);
+        let free = stack.iter().filter_map(|above| Some((above, self.blocks.get(above)?.base()))).all(|(&above, at)| {
+            let middle = [at[0], at[1], at[2] + blocks::SQUARE / 4];
+            std::iter::once(collision).chain(self.solids_but(above)).all(|solid| blocks::clear_ahead(middle, axis, solid))
+        });
+        if self.blocks.values().any(Block::moving) || !clear || !free {
             return blocks::Way::Shut;
         }
         let ground = others().chain([collision]).filter_map(|mesh| blocks::ground_ahead(at, axis, mesh)).max();
@@ -5464,8 +5492,7 @@ impl FrameState {
                     let his = [block_at[0] + hold.toward[0] * blocks::SQUARE, block_at[1] + hold.toward[1] * blocks::SQUARE, block_at[2]];
                     let walls = self.world.walls_by_a_block(Who::Mover, &self.room_vertices());
                     // The other blocks stop him too, and he can stand on them.
-                    let others = self.solids.iter().filter(|(id, _)| **id != hold.block).map(|(_, solid)| solid);
-                    let meshes: Vec<&CollisionMesh> = others.chain([walls.as_ref()]).collect();
+                    let meshes: Vec<&CollisionMesh> = self.solids_but(hold.block).chain([walls.as_ref()]).collect();
                     let clear = meshes.iter().all(|mesh| blocks::clear_ahead(his, axis, mesh));
                     match meshes.iter().filter_map(|mesh| blocks::ground_ahead(his, axis, mesh)).max() {
                         None => clear && self.steps_beyond(his, axis),
@@ -5510,7 +5537,7 @@ impl FrameState {
             let off = off.min(4096 - off);
             (distance < reach && (place[2] - at[2]).abs() <= height && off < blocks::GRAB_ANGLE).then_some((distance, id, place))
         };
-        self.blocks.iter().filter_map(near).min().map(|(_, id, place)| (id, place))
+        self.blocks.iter().filter(|(id, _)| !self.cast.away(**id)).filter_map(near).min().map(|(_, id, place)| (id, place))
     }
 
     /// Put Raziel at his distance from the side of a block he is at, facing
@@ -6647,9 +6674,9 @@ impl FrameState {
             return;
         };
         // A block that stands still has edges too, the level or not.
-        let blocks = self.blocks.iter().filter(|(_, block)| {
+        let blocks = self.blocks.iter().filter(|(id, block)| {
             let base = block.base();
-            !block.moving() && (0..2).all(|axis| (base[axis] - at[axis]).abs() < 2 * blocks::SQUARE)
+            !block.moving() && !self.cast.away(**id) && (0..2).all(|axis| (base[axis] - at[axis]).abs() < 2 * blocks::SQUARE)
         });
         let blocks = blocks.filter_map(|(id, _)| self.solids.get(id));
         let here = std::iter::once(&self.world.collision).chain(blocks).map(|mesh| (mesh, [0; 3]));
@@ -8803,6 +8830,53 @@ pub(crate) mod tests {
             frame.queue_input(InputEvent::press(InputButton::Back));
             run(&mut frame, 2, 30);
             assert_eq!(block_at(&frame, id)[1] < 500, goes, "{height:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_stacked_on_a_block_goes_with_it_when_nothing_stops_it() {
+        use crate::engine::blocks::{Block, SQUARE};
+        // A third block beside the upper one shuts the way of both.
+        for shut in [false, true] {
+            let (mut frame, id) = with_block(500, 5000);
+            let places = [[0, 500, SQUARE], [0, 500 + SQUARE, SQUARE]];
+            let above: Vec<_> = places.into_iter().take(1 + usize::from(shut)).map(|place| {
+                let mut object = frame.live.get(id).expect("live").clone();
+                object.position = place;
+                let other = frame.live.spawn(object);
+                let mut block = Block::new(0x0E, Vec::new().into());
+                block.place(place, [0; 3]);
+                frame.solids.insert(other, block.solid());
+                frame.blocks.insert(other, block);
+                other
+            }).collect();
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 1);
+            frame.queue_input(InputEvent::press(InputButton::Forward));
+            run(&mut frame, 2, 30);
+            assert_eq!(block_at(&frame, id)[1] > 500, !shut);
+            let (under, over) = (block_at(&frame, id), block_at(&frame, above[0]));
+            assert_eq!(over, [under[0], under[1], SQUARE], "it rides on it");
+        }
+    }
+
+    #[test]
+    fn a_block_goes_through_what_a_script_took_away() {
+        use crate::engine::blocks::SQUARE;
+        for away in [false, true] {
+            let (mut frame, id) = with_block(500, 5000);
+            let mut object = frame.live.get(id).expect("live").clone();
+            object.position = [0, 500 + SQUARE, 0];
+            let other = frame.live.spawn(object);
+            let mut stands = crate::engine::blocks::Block::new(0x0E, Vec::new().into());
+            stands.place([0, 500 + SQUARE, 0], [0; 3]);
+            frame.solids.insert(other, stands.solid());
+            frame.cast.join(Some(4), other, crate::engine::cast::Part { away, ..Default::default() });
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 1);
+            frame.queue_input(InputEvent::press(InputButton::Forward));
+            run(&mut frame, 2, 30);
+            assert_eq!(block_at(&frame, id)[1] > 500, away);
         }
     }
 
