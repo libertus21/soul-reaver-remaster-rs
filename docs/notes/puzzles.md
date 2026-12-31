@@ -157,9 +157,28 @@ of its switch, and the scene of the room shows it.
 foot of the picture during the scene: `cathy19`, two doorways away, was told that he stood by
 a hatch ([event-runtime](event-runtime.md)).
 
-## 8. Still to play
+## 8. The bells (`cathy40`, `cathy49`, `cathy68`)
 
-- Cathedral: `cathy40`, `cathy49`, `cathy69`, `cathy7`.
+- **`cathy40`**: the bell brings out the two monsters that hide in the eggs near it. Nothing
+  else depends on it.
+- **`cathy68` and `cathy49`**: a blow on the bell of `cathy68` starts a count of 420 in
+  `cathy49`, one each 1/30 s: 14 seconds. If he strikes the bell of `cathy49` before its end,
+  a scene breaks the window of `cathy69`, at (-2687, -4234), and leaves it open. If not, he
+  has to begin again.
+- **The way**: from the platform of the bell he runs west, leaps through the window at
+  (2750, 0), glides over the shaft in the middle and lands on the ledge at (-2200, 0). Then
+  straight on to the bell. He has to strike as he runs. The nearest side of the first bell is
+  the best to begin.
+- **Played:** `cathy40` with the blow and without it. The run from bell to bell in one go, with
+  the Soul Reaver; his last blow counted at each of the three moments that were tried, 866, 870
+  and 874 ticks after the start. A run where the count ends does nothing.
+
+**What was wrong.** The count took 21 seconds, for each wait lost a tick
+([event-runtime](event-runtime.md)). That was so in all the levels.
+
+## 9. Still to play
+
+- Cathedral: `cathy69`, `cathy7`.
 - Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,

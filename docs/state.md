@@ -141,7 +141,7 @@ python -B tools/py/progress.py --write
 - [x] Looking through a warp gate and walking to another ([notes](notes/warp-level-selection.md))
 - [~] The puzzles of the glyphs: solved in parts, not always in one go
 - [~] The puzzles of the machine rooms ([notes](notes/gas-and-steam-rooms.md))
-- [~] The other puzzles, checked one by one: Melchiah's machine and fourteen rooms of the cathedral are done ([notes](notes/puzzles.md))
+- [~] The other puzzles, checked one by one: Melchiah's machine and seventeen rooms of the cathedral are done ([notes](notes/puzzles.md))
 - [ ] The whole game, played from the start to the end
 
 ## Scenes and voices
