@@ -30,12 +30,14 @@ pub struct Home {
     pub seat: Option<usize>,
 }
 
+#[derive(Clone)]
 enum What {
     Block(Block),
     Monster(Box<MonsterBrain>),
 }
 
 /// A block or a monster on its way from one unit to another.
+#[derive(Clone)]
 pub struct Moved {
     object: LiveObject,
     what: What,
@@ -94,7 +96,7 @@ impl FrameState {
     /// The blocks that stand where this unit has no floor and `main` has one.
     /// This unit is `shift` away from it.
     pub fn strayed(&self, main: &Self, shift: [i32; 3]) -> Vec<LiveId> {
-        let floor = |unit: &Self, at: [i32; 3]| unit.world.collision.ground_height(at[0], at[1], at[2] + blocks::SQUARE / 4).is_some();
+        let floor = |unit: &Self, at: [i32; 3]| unit.world.collision.highest_floor(at[0], at[1], at[2] + blocks::SQUARE / 4).is_some();
         let away = |block: &Block| !block.moving() && !floor(self, block.base()) && floor(main, moved(block.base(), shift));
         self.blocks.iter().filter(|(_, block)| away(block)).map(|(id, _)| *id).collect()
     }

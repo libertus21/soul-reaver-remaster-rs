@@ -35,6 +35,7 @@ pub struct Place {
 }
 
 /// A monster of a saved game that was in another unit than its own.
+#[derive(Clone)]
 struct Roamer {
     home: String,
     slot: usize,
@@ -50,7 +51,7 @@ pub struct Change {
     pub to: (String, LiveId),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Region {
     units: BTreeMap<String, FrameState>,
     places: Vec<Place>,

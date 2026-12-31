@@ -395,10 +395,11 @@ impl Block {
 }
 
 /// The highest floor in `mesh` under the point 704 ahead of a block's base,
-/// no higher than 160 above it.
+/// no higher than 160 above it. A face that looks down is none: the lid of the walls that
+/// keep a block in lets one in from above.
 pub fn ground_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> Option<i32> {
     let ahead = [at[0] + axis[0] * PROBE_AHEAD, at[1] + axis[1] * PROBE_AHEAD];
-    mesh.ground_height(ahead[0], ahead[1], at[2] + PROBE_DOWN)
+    mesh.highest_floor(ahead[0], ahead[1], at[2] + PROBE_DOWN)
 }
 
 /// The axis of a path, from the side `toward` Raziel.
@@ -448,7 +449,7 @@ pub fn floor_up<'a>(at: [i32; 3], axis: [i32; 2], meshes: impl Iterator<Item = &
     let length = normal.map(|part| part as f64).iter().map(|part| part * part).sum::<f64>().sqrt();
     let upright = (normal[2] as f64 * 4096.0 / length) as i64;
     let wall = FLOORS.iter().all(|floor| (upright - floor).abs() > 3);
-    let floor = meshes.clone().filter_map(|mesh| mesh.ground_height(ahead[0], ahead[1], ahead[2] + ROLL_ROOM)).max()?;
+    let floor = meshes.clone().filter_map(|mesh| mesh.highest_floor(ahead[0], ahead[1], ahead[2] + ROLL_ROOM)).max()?;
     (wall && TIP_FLOOR.contains(&(floor - at[2])) && meshes.clone().all(|mesh| clear_above(at, axis, mesh))).then_some(floor)
 }
 
@@ -589,6 +590,14 @@ mod tests {
         assert!(clear_ahead([0, 0, 0], [-1, 0], &wall));
         assert!(clear_ahead([0, 0, 0], [0, 1], &wall));
         assert!(floor_ahead([0, 0, SQUARE], [1, 0], &wall), "the top of a block is a floor");
+    }
+
+    #[test]
+    fn a_lid_that_looks_down_is_no_floor() {
+        let lid = |faces: &[[u32; 3]]| CollisionMesh::from_room_triangles(&[[-900, -900, -400], [900, -900, -400], [900, 900, -400], [-900, 900, -400]], faces);
+        let probe = |mesh: &CollisionMesh| ground_ahead([0; 3], [1, 0], mesh);
+        assert_eq!(probe(&lid(&[[0, 1, 2], [0, 2, 3]])), Some(-400));
+        assert_eq!(probe(&lid(&[[0, 2, 1], [0, 3, 2]])), None, "it lets a block in from above");
     }
 
     #[test]

@@ -272,6 +272,34 @@ He needs to run around things ([constrict](constrict.md)) and to go through bars
   to `oracle20` in one go, without monsters. With the gears held the glide ends on the floor. The
   block back in its place stops the pendulum. Nothing was wrong.
 
+### The last rooms before Kain (`oracle18`, `oracle21`, `oracle22`)
+
+The census did not list these two puzzles.
+
+- **`oracle18`**: four pieces go to the four marks in the middle of the floor, each turned upright
+  again, and he is in the material realm. A scene opens the double door at y -4800 of `oracle21`.
+
+  | Piece | From | To | Moves |
+  |---|---|---|---|
+  | `orblkd` | (960, 320), at 5760 | (-319, 320) | pushed -x twice, over the edge |
+  | `orblkc` | (-961, 319), at 1920 | (-321, -320) | pushed -y, rolled -y, +x and +y |
+  | `orblka` | (-319, 960) | (320, 320) | rolled +y, pushed -y, rolled +x and -y |
+  | `orblkb` | (320, -960) | (318, -320) | pushed +y |
+
+- **`oracle22`**: three dials, two laps each time. They go back to their first places whenever he
+  comes in, so all three are for one visit.
+  1. `ordiala` at (2, 4612) once against the clock, `ordialb` at (5017, -4350) once with it and
+     `ordialc` at (-5006, -4348) twice with it. Then the platforms and the pendulums move.
+  2. Up on each arm is a switch: (24, 9072), (8254, -7406) and (-8262, -7400). With the three on, a
+     scene shows the door of `oracle21` that leads to `chrono2`, the last room before Kain.
+- **Played:** `oracle18` with one run a move and without its monsters; from the saved game of the
+  last one he walks into `oracle21`, and without it the door stops him. `oracle22` in one game from
+  the dials to `chrono2`, without its four monsters.
+
+**What was wrong.** The two high pieces of `oracle18` stayed in the air, at 1330. A wall for blocks
+is there a box that looks inward, and its lid counted as a floor. Now only what looks up does
+([push-blocks](push-blocks.md)). Without this the end of the game could not be reached.
+
 ## 13. Single rooms
 
 - **`mrlock2`**: two laps against the clock around the dial at (-6560, -14640), or six with it,
@@ -301,7 +329,8 @@ He needs to run around things ([constrict](constrict.md)) and to go through bars
   one turn only. `out15` whole in one go. In `nightb5` one
   enemy was marked as dead by hand. Nothing was wrong.
 
-With these, every puzzle of the list of `puzzle_census.py` has a note. What it also lists are
+With these, every puzzle of the list of `puzzle_census.py` has a note; those that it left out are in
+§12 and §14. What it also lists are
 plain doors. Eight levels have one that opens when he uses it (`sugate` or `sugatea` in
 `aluka38`, `aluka39`, `city7`, `city13`, `huba19`, `out3` and `out5`, `sudoor` in `train12`):
 each was tried from both sides, opens, and holds him until then.
@@ -339,6 +368,28 @@ The census looks for some answers of the scripts only, so it missed these.
 
 **What was wrong.** `tower11` did not count the block, because it came from `tower10`
 ([event-runtime](event-runtime.md)).
+
+## 15. The ways between the rooms
+
+Each stretch is one game, walked from doorway to doorway by the search of `--route`
+([play mode](../play-mode.md)), with the monsters there. Where a way needs a puzzle solved, it was not
+walked.
+
+| Zone | Stretches |
+|---|---|
+| Cathedral | `cathy52` to `cathy8`, `cathy10` to `cathy8`, `cathy11` to `cathy13`, `cathy31` to `cathy30`, `cathy65`, `cathy27` and `cathy28`, `cathy40` to `cathy42`, `cathy45` and `cathy46` |
+| Cathedral, one room each | `cathy1` to `cathy3`, `cathy4` to `cathy5`, `cathy6` to `cathy7`, `cathy67` to `cathy75`, `cathy75` to `cathy59`, `cathy76` to `cathy60`, `cathy21` to `cathy22`, `cathy24` to `cathy25`, `cathy54` to `cathy55` |
+| Oracle's caves | `oracle23` to `oracle2` and `oracle3`, `oracle14` to `oracle24` and `oracle15`, `oracle22` to `oracle21` and `chrono2` |
+| Oracle's caves, one room each | `oracle1` to `oracle23`, `oracle3` to `oracle5`, `oracle7` to `oracle6`, `oracle19` to `oracle18`, `oracle18` to `oracle21` |
+| Tower | `tower12` to `tower7`, `tower8`, `tower9`, `tower10` and `tower11`; `tower5` to `tower6` |
+
+**What was wrong.** Bars that belong to the next unit did not let him through, only those of his own.
+So he could not come into `oracle18` from `oracle19` or `oracle20` ([bars](bars.md)).
+
+**Not found by the search:** `cathy3` to `cathy4`, `cathy5` to `cathy6` and `cathy53`, `cathy53` to
+`cathy52`, `cathy8` to `cathy51`, `cathy17` to `cathy31`, `cathy65` to `cathy19`, `cathy37` to
+`cathy38`, `cathy39` to `cathy40`, `cathy69` to `cathy76`, `oracle9` to `oracle8`, `oracle11` to `oracle10`, `oracle16` to `oracle17` and `oracle20` to
+`oracle19`. Whether each only wants a solved puzzle or a longer search was not looked into.
 
 ## Limits
 

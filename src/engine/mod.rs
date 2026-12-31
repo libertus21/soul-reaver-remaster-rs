@@ -149,6 +149,7 @@ pub mod player_physics;
 #[allow(dead_code)]
 pub mod realm;
 pub mod region;
+pub mod route;
 #[allow(dead_code)]
 pub mod render_backend;
 #[allow(dead_code)]

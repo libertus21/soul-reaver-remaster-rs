@@ -201,7 +201,7 @@ fn spline_of(target: &Val) -> Option<(Id, Vec<(u16, &[i16])>)> {
 
 /// The camera objects of the levels behind the doorways, read when a script
 /// first names one that its own level does not have.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct NextLevels {
     doorways: Vec<Doorway>,
     experience: Option<Arc<Experience>>,
@@ -304,7 +304,7 @@ struct Pending {
 }
 
 /// Per-unit event monitor/arm state.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EventRuntime {
     data: Vec<u8>,
     /// The number and the name of its unit, and where the zero of it is for the

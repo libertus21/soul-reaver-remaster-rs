@@ -14,7 +14,7 @@ use super::{EventRuntime, Id, Kind, Val, read_i16, read_u32};
 /// The variables of events, by the number of their unit and their own.
 pub type Far = BTreeMap<(i16, i16), [i16; 5]>;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Abroad {
     units: BTreeMap<i16, EventRuntime>,
     /// The ones that are kept but too far away to live.
