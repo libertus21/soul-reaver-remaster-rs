@@ -1425,7 +1425,7 @@ pub fn run(options: &PlayOptions) -> Result<(), RunError> {
     if let Some(position) = options.player_pos {
         // Test aid: override the authored record before the first tick. The
         // result is still a pure function of the same argv.
-        let _placed = frame.place_player(position);
+        frame.start_player(position);
     }
     let animation = if windowless {
         None

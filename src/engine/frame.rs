@@ -1281,7 +1281,11 @@ impl FrameState {
             i32::from(record.position[1]),
             i32::from(record.position[2]),
         ];
-        let object = LiveObject {
+        self.spawn_player(position);
+    }
+
+    fn spawn_player(&mut self, position: [i32; 3]) {
+        self.player = Some(self.live.spawn(LiveObject {
             name: PLAYER_NAME.to_string(),
             class: RenderClass::Raziel,
             position,
@@ -1291,8 +1295,7 @@ impl FrameState {
             anim_index: 0,
             form: Default::default(),
             actor: None,
-        };
-        self.player = Some(self.live.spawn(object));
+        }));
     }
 
     pub fn world(&self) -> &World {
@@ -1321,9 +1324,17 @@ impl FrameState {
             .map(|object| object.position)
     }
 
+    /// The `--player-pos` test aid: he begins there, also in a unit that has no
+    /// record for him because he only comes to it through a doorway.
+    pub fn start_player(&mut self, position: [i32; 3]) {
+        if !self.place_player(position) {
+            self.spawn_player(position);
+        }
+    }
+
     /// Move the bound player to an explicit position.
     ///
-    /// This is the `--player-pos` test aid: it overrides the authored record
+    /// It overrides the authored record
     /// position before the first tick and changes nothing else. It is a pure
     /// function of its argument, so the same position replays identically.
     /// Returns `false` when no player is bound.
@@ -1759,18 +1770,7 @@ impl FrameState {
             }
             None => {
                 self.live = LiveArena::new();
-                let object = LiveObject {
-                    name: PLAYER_NAME.to_string(),
-                    class: RenderClass::Raziel,
-                    position: player_position,
-                    rotation: [0; 3],
-                    visible: true,
-                    slot: None,
-                    anim_index: 0,
-                    form: Default::default(),
-                    actor: None,
-                };
-                self.player = Some(self.live.spawn(object));
+                self.spawn_player(player_position);
             }
         }
         self.tracker = ObjectTracker::new();
@@ -12188,6 +12188,16 @@ pub(crate) mod tests {
             .find(|(_, object)| object.name == name)
             .map(|(id, _)| id)
             .unwrap_or_else(|| panic!("no live object named '{name}'"))
+    }
+
+    #[test]
+    fn he_can_begin_where_no_record_puts_him() {
+        let mut frame = FrameState::new(empty_world());
+        assert!(!frame.place_player([1, 2, 3]));
+        frame.start_player([1, 2, 3]);
+        assert_eq!(frame.player_position(), Some([1, 2, 3]));
+        frame.start_player([4, 5, 6]);
+        assert_eq!((frame.player_position(), frame.live().len()), (Some([4, 5, 6]), 1));
     }
 
     #[test]
