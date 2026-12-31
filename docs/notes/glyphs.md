@@ -146,6 +146,11 @@ fire of `fire6` answers the Soul Reaver; one that burns still burns in the next 
 the brazier plays its scene (variables 1 and 2 of event 1 are 1); he climbs to the middle,
 takes the glyph and has the ability bit 22 (`0x400000`).
 
+**In one go**, headless, with the door open from a saved game and without the two `ronin` of
+`fire8`: he lights the Soul Reaver in `fire6`, goes down into the pit, climbs the wall in the
+north to `fire7`, and through `fire8` and `fire3` to the brazier, which he uses from (0, -10979).
+Then he takes the glyph. A blow on the way puts the fire out, as in the original.
+
 The way in is the timed door of `fire5`. Its crank opens a door 8,100 units away for some
 5 seconds, and its clip holds him for more than half of them: nobody gets there on foot. He
 works the crank, shifts, and the open door stays where it is
@@ -167,6 +172,19 @@ from the crank to the portal.
 Tried in the game, in parts: he takes the mallet; the bolt breaks the window; with the mallet
 in his hand, put before the window, he climbs in, goes through `soundg4`, strikes the bell and
 takes the glyph, and has the ability bit 20 (`0x100000`).
+
+**In one go**, headless, 160 steps of a script without a saved game:
+
+1. He climbs the wall in the west of `soundg3` to the ledge at 2609, shifts, glides to the first
+   pillar, which leans to him in that realm, and comes back at the portal on it. The next two are
+   within a glide.
+2. From the third the force bolt breaks the window.
+3. On the floor he takes the mallet and throws it from (4200, 1500) through the window, aimed up. He
+   cannot keep it through the shift.
+4. The same way up again. On the third pillar he shifts, which makes it higher, and glides through
+   the window into `soundg4`.
+5. At the portal there he comes back, and the mallet lies beside it. With it he strikes the bell of
+   `soundg5` and takes the glyph.
 
 ### `stone11`, step by step
 
@@ -215,9 +233,7 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - The remaster also has a shortcut for each power while the button of the glyphs is
   held. The names of those buttons are not known yet.
 - A wave does not go into the next unit.
-- The whole way from `fire6` to the brazier was not walked in one go.
 - Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
   window and comes to lie in the next unit, `soundg4`
-  ([unit-doorways](unit-doorways.md)). The way was checked in parts, not in one go: this throw;
-  and from beside the window, a mallet thrown into `soundg5`, picked up there and struck on the bell.
+  ([unit-doorways](unit-doorways.md)).
 - In `stone11` he was put beside each block: that he can walk to every side was not checked.

@@ -27,6 +27,17 @@ pub const ABOVE: i32 = 160;
 pub const SIDE: i32 = 128;
 pub const SIDE_HEIGHTS: [i32; 2] = [192, 0];
 pub const BELOW: i32 = 320;
+/// On a wall the original has his root this much higher, and his body where it was. The
+/// lines on the wall go from there; the ones that take hold of it do not.
+pub const RAISED: i32 = 318;
+/// It holds him this far off the wall that a line from this far behind him to this far
+/// ahead meets.
+pub const OFF_WALL: i32 = 186;
+const BEHIND: i32 = 64;
+const FOLLOW_REACH: i32 = 448;
+/// The top of a wall: looked for this far into it, and at most this far over the line.
+const TOP_INTO: i32 = 32;
+const TOP_OVER: i32 = 64;
 /// Letting go plays clip 35, once, without a blend.
 pub const DROP_CLIP: usize = 35;
 
@@ -63,14 +74,25 @@ impl Climb {
     }
 }
 
+/// The faces around him, of the level and of the levels next to it.
+#[derive(Clone, Copy)]
+pub struct Walls<'a> {
+    pub solid: [&'a CollisionMesh; 2],
+    pub climbable: [&'a CollisionMesh; 2],
+}
+
+fn first(meshes: [&CollisionMesh; 2], from: [i32; 3], to: [i32; 3]) -> Option<(f64, [i64; 3])> {
+    meshes.into_iter().filter_map(|mesh| mesh.line_face(from, to)).min_by(|one, other| one.0.total_cmp(&other.0))
+}
+
 /// The face a line from `from` to `to` meets first, and whether it is one
 /// Raziel can climb.
-pub fn touch(world: &CollisionMesh, climbable: &CollisionMesh, from: [i32; 3], to: [i32; 3]) -> Touch {
-    let Some((first, _)) = world.line_face(from, to) else {
+pub fn touch(walls: Walls, from: [i32; 3], to: [i32; 3]) -> Touch {
+    let Some((nearest, _)) = first(walls.solid, from, to) else {
         return Touch::Nothing;
     };
-    match climbable.line_face(from, to) {
-        Some((at, normal)) if at <= first + 1e-9 => Touch::Climbable(normal),
+    match first(walls.climbable, from, to) {
+        Some((at, normal)) if at <= nearest + 1e-9 => Touch::Climbable(normal),
         _ => Touch::Plain,
     }
 }
@@ -97,10 +119,10 @@ fn steep(normal: [i64; 3]) -> bool {
 }
 
 /// Both lines of a side move, `side` to one side, meet climbable faces.
-pub fn side_clear(world: &CollisionMesh, climbable: &CollisionMesh, at: [i32; 3], facing: i64, side: i32) -> bool {
+pub fn side_clear(walls: Walls, at: [i32; 3], facing: i64, side: i32) -> bool {
     SIDE_HEIGHTS.iter().all(|&height| {
         let (from, to) = ahead(at, facing, [side, 0, height], WALL_REACH);
-        matches!(touch(world, climbable, from, to), Touch::Climbable(_))
+        matches!(touch(walls, from, to), Touch::Climbable(_))
     })
 }
 
@@ -108,21 +130,21 @@ pub fn side_clear(world: &CollisionMesh, climbable: &CollisionMesh, at: [i32; 3]
 /// (`starting`) and on every tick of it. `Err(())` going down means ground
 /// under him: he steps off the wall.
 pub fn goes_on(
-    world: &CollisionMesh,
-    climbable: &CollisionMesh,
+    walls: Walls,
     at: [i32; 3],
     facing: i64,
     way: usize,
     starting: bool,
 ) -> Result<bool, ()> {
+    let at = raised(at);
     let line = |local, reach| {
         let (from, to) = ahead(at, facing, local, reach);
-        touch(world, climbable, from, to)
+        touch(walls, from, to)
     };
     Ok(match way {
         UP_WAY => matches!(line([0, 0, ABOVE], WALL_REACH), Touch::Climbable(_)),
         DOWN_WAY => {
-            if !starting && world.line_hit(at, point(at, facing, [0, 0, -BELOW])).is_some() {
+            if !starting && first(walls.solid, at, point(at, facing, [0, 0, -BELOW])).is_some() {
                 return Err(());
             }
             match line([0, 0, -BELOW], WALL_REACH) {
@@ -131,25 +153,52 @@ pub fn goes_on(
                 Touch::Plain => false,
             }
         }
-        LEFT_WAY => side_clear(world, climbable, at, facing, SIDE),
-        _ => side_clear(world, climbable, at, facing, -SIDE),
+        LEFT_WAY => side_clear(walls, at, facing, SIDE),
+        _ => side_clear(walls, at, facing, -SIDE),
     })
+}
+
+/// His root on a wall, for his feet at `at`.
+fn raised(at: [i32; 3]) -> [i32; 3] {
+    [at[0], at[1], at[2] + RAISED]
+}
+
+/// Where a wall holds him, [`OFF_WALL`] out from it, for his feet at `at`.
+pub fn follow(walls: Walls, at: [i32; 3], facing: i64) -> [i32; 3] {
+    let root = raised(at);
+    let (from, to) = (point(root, facing, [0, BEHIND, 0]), point(root, facing, [0, -FOLLOW_REACH, 0]));
+    let Some((part, _)) = first(walls.solid, from, to) else { return at };
+    let off = (part * f64::from(BEHIND + FOLLOW_REACH)).round() as i32 - BEHIND;
+    point(at, facing, [0, OFF_WALL - off, 0])
+}
+
+/// Whether he has come to the top of the wall, from where he hangs on: the line
+/// at [`ABOVE`] still meets it, its top is less than [`TOP_OVER`] over that, and
+/// nothing is in the way there.
+pub fn at_top(walls: Walls, at: [i32; 3], facing: i64) -> bool {
+    let root = raised(at);
+    let (from, to) = (point(root, facing, [0, BEHIND, ABOVE]), point(root, facing, [0, -(FOLLOW_REACH + OFF_WALL / 2), ABOVE]));
+    let Some((part, _)) = first(walls.solid, from, to) else { return false };
+    let hit = [0, 1, 2].map(|axis| from[axis] + (f64::from(to[axis] - from[axis]) * part).round() as i32);
+    let inside = point(hit, facing, [0, -TOP_INTO, 0]);
+    let over = point(inside, facing, [0, 0, TOP_OVER]);
+    first(walls.solid, over, inside).is_some() && first(walls.solid, point(root, facing, [0, 0, TOP_OVER]), over).is_none()
 }
 
 /// The facing that holds a wall ahead of Raziel at `at`, or `None`: both
 /// grab lines meet climbable faces, the lower one steep, and both side moves
 /// are free.
-pub fn grab(world: &CollisionMesh, climbable: &CollisionMesh, at: [i32; 3], facing: i64) -> Option<i64> {
+pub fn grab(walls: Walls, at: [i32; 3], facing: i64) -> Option<i64> {
     let mut normal = None;
     for height in GRAB_HEIGHTS {
         let (from, to) = ahead(at, facing, [0, 0, height], GRAB_REACH);
-        let Touch::Climbable(face) = touch(world, climbable, from, to) else {
+        let Touch::Climbable(face) = touch(walls, from, to) else {
             return None;
         };
         normal = Some(face);
     }
     let normal = normal.filter(|&normal| steep(normal))?;
-    if !side_clear(world, climbable, at, facing, SIDE) || !side_clear(world, climbable, at, facing, -SIDE) {
+    if !side_clear(walls, at, facing, SIDE) || !side_clear(walls, at, facing, -SIDE) {
         return None;
     }
     // He faces into the wall: against the normal's side that looks at him.
@@ -272,6 +321,12 @@ mod tests {
         (CollisionMesh::from_room_triangles(&vertices, &all), CollisionMesh::from_room_triangles(&vertices, &wall))
     }
 
+    static NONE: std::sync::LazyLock<CollisionMesh> = std::sync::LazyLock::new(CollisionMesh::default);
+
+    fn walls<'a>(world: &'a CollisionMesh, climbable: &'a CollisionMesh) -> Walls<'a> {
+        Walls { solid: [world, &NONE], climbable: [climbable, &NONE] }
+    }
+
     /// Facing `-y`: binary angle `3072`.
     const TO_WALL: i64 = 3072;
 
@@ -279,12 +334,12 @@ mod tests {
     fn a_climbable_wall_ahead_is_taken_hold_of_facing_it() {
         let (world, climbable) = wall(3000);
         assert_eq!(point([0; 3], TO_WALL, [0, -100, 50]), [0, -100, 50]);
-        assert_eq!(grab(&world, &climbable, [0, -100, 600], TO_WALL - 300), Some(TO_WALL));
-        assert_eq!(grab(&world, &climbable, [0, -100, 600], 1024), None, "facing away");
-        assert_eq!(grab(&world, &climbable, [0, -100, 2800], TO_WALL), None, "over its top");
-        assert_eq!(grab(&world, &climbable, [0, 200, 600], TO_WALL), None, "out of reach");
+        assert_eq!(grab(walls(&world, &climbable), [0, -100, 600], TO_WALL - 300), Some(TO_WALL));
+        assert_eq!(grab(walls(&world, &climbable), [0, -100, 600], 1024), None, "facing away");
+        assert_eq!(grab(walls(&world, &climbable), [0, -100, 2800], TO_WALL), None, "over its top");
+        assert_eq!(grab(walls(&world, &climbable), [0, 200, 600], TO_WALL), None, "out of reach");
         let plain = CollisionMesh::default();
-        assert_eq!(grab(&world, &plain, [0, -100, 600], TO_WALL), None, "not climbable");
+        assert_eq!(grab(walls(&world, &plain), [0, -100, 600], TO_WALL), None, "not climbable");
     }
 
     /// A block whose face is across `y = -300` and whose top is at `top`.
@@ -310,13 +365,24 @@ mod tests {
     }
 
     #[test]
+    fn at_the_top_of_a_wall_with_a_floor_behind_it_he_can_hang() {
+        let (block, bare) = (block(3000), wall(3000).0);
+        let there = |world: &CollisionMesh, up: i32| at_top(walls(world, world), [0, -114, up], TO_WALL);
+        // The line at 478 over his feet, and the top up to 64 over it.
+        assert_eq!([2400, 2490, 2500, 2530].map(|up| there(&block, up)), [false, true, true, false]);
+        assert!(!there(&bare, 2500), "nothing to stand on behind it");
+        assert_eq!(follow(walls(&bare, &bare), [0, -60, 1000], TO_WALL), [0, -114, 1000], "its distance");
+        assert_eq!(follow(walls(&bare, &bare), [0, -60, 2900], TO_WALL), [0, -60, 2900], "no wall there");
+    }
+
+    #[test]
     fn the_wall_goes_on_up_down_and_to_the_sides_while_it_is_there() {
         let (world, climbable) = wall(3000);
-        let on = |at, way| goes_on(&world, &climbable, at, TO_WALL, way, false);
+        let on = |at, way| goes_on(walls(&world, &climbable), at, TO_WALL, way, false);
         assert_eq!(on([0, 0, 1000], UP_WAY), Ok(true));
-        assert_eq!(on([0, 0, 2900], UP_WAY), Ok(false), "the top");
+        assert_eq!(on([0, 0, 2600], UP_WAY), Ok(false), "the top");
         assert_eq!(on([0, 0, 1000], DOWN_WAY), Ok(true));
-        assert_eq!(on([0, 0, 200], DOWN_WAY), Err(()), "the ground");
+        assert_eq!(on([0, 0, 1], DOWN_WAY), Err(()), "the ground");
         assert_eq!(on([0, 0, 1000], LEFT_WAY), Ok(true));
         assert_eq!(on([950, 0, 1000], RIGHT_WAY), Ok(true), "his right is -x facing -y");
         assert_eq!(on([950, 0, 1000], LEFT_WAY), Ok(false), "the edge");

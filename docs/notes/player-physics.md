@@ -436,7 +436,8 @@ Without the clips on disk the resting cylinder (`engine::collision::Body`) stops
 
 **Falls out of a level.** Nothing lies under the floors of a unit. When he is
 2000 units under the lowest point of its walls and floors, the engine puts him
-back where he last stood. This is ours: what the original does is UNKNOWN. A
+back where he last stood, unless a floor of the next unit lies under him: that of `fire6` is 3800
+under `fire7`. This is ours: what the original does is UNKNOWN. A
 headless run prints `raziel fell out=N`.
 
 It has to be the lowest point and not the lowest floor. In `cathy15` a scene
@@ -454,7 +455,6 @@ places. With seeds 1 and 2 and 900 ticks these are left, and none is reached so 
 |---|---|
 | `huba14` | `huba10` hides the whole unit until its bridge is down, and the walk starts inside it |
 | `skinnr11` | its doorway leads to the lower storey of `skinnr1`, which is hidden until its switch is pulled; there is no other way to `skinnr11` |
-| `city10`, `city11` | no level leads to these two. The doorway of `city10` to `city11` is 639 before and 1073 over the opening it belongs to, so he walks out of the opening |
 | `chrono19` | the stage of the scene with Moebius: a flat floor without walls |
 
 With the bridge down and the switch pulled, the same walks in `huba14` and `skinnr11` have none.

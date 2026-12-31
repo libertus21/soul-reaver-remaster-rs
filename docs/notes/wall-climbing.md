@@ -67,9 +67,26 @@ every tick of it, lines check that the wall goes on:
   `(s, -320, 192)` and `(s, 0, 0)` to `(s, -320, 0)` both meet climbable
   faces.
 
+The heights of these lines are over his **raised root**: on a wall the original puts his root 318
+higher and his bone 1 as much lower, so his body stays (CONFIRMED). The line of `up` is so 478
+over his feet, and that of `down` ends 2 under them. Those of §3 count from his feet.
+
 When a check fails, or the stick is let go, he plays **clip 106** (3 blend
 frames, once), then holds with clip 76. A side clip that ends goes back to
 the hold as well.
+
+**The distance.** In each frame a line `(0, 64, 0)` to `(0, -448, 0)`, from the raised root, finds
+the wall, and he is put 186 off it (CONFIRMED).
+
+**The top.** Also in each frame, but not while clip 75 plays (CONFIRMED):
+
+1. `(0, 64, 160)` to `(0, -541, 160)` meets any face;
+2. from 32 past that point into the wall, a line from 64 over it down to it meets something: the
+   top is there;
+3. the line from 64 over the raised root to the upper end of that one meets nothing.
+
+Then he hangs from the edge: the state of [ledges](ledges.md) §3, with its clip 7, and the stick
+ahead pulls him up. So he needs no button to come over the top.
 
 **Letting go.** The jump button lets go of the wall: clip 35, no blend,
 once, and the fall state. The original also turns his velocity back
@@ -101,9 +118,8 @@ go, also when he is hit (`player-health.md` §3c).
   - letting go does not push him off; he cannot take hold again until he
     stands;
   - the same applies after stepping off at the bottom;
-  - he keeps the distance from the wall he had when he took hold, and does
-    not follow a wall that bends.
-- The top of a wall is a stop. The original's climb over the edge (the
-  ledge hang state) is not reproduced.
+  - he does not turn with a wall that bends or leans.
+- He also climbs the walls of the units next to his (CONFIRMED that the lines ask every loaded
+  unit).
 - In the released levels he climbs once `cathy55`'s script has given the
   ability; a [saved game](saved-games.md) keeps it.
