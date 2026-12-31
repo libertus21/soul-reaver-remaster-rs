@@ -224,6 +224,7 @@ pub(crate) mod tests {
             fidget_ticks: 0,
             grab_ticks: 0,
             flip_ticks: 0,
+            tip_ticks: 0,
             gaits: None,
             climbs: None,
             ledges: None,

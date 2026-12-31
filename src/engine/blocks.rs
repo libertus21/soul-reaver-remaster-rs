@@ -2,11 +2,15 @@
 //! record, the square they move by, the checks before a move, the move itself
 //! the fall over an edge and the roll of a block Raziel strikes.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use crate::engine::collision::CollisionMesh;
 use crate::engine::live::LiveId;
 use crate::engine::movers::Shape;
 use crate::object;
 use crate::pose::{self, Mat3};
+use crate::sra::SraAnimation;
 
 const TUNING: usize = 0x1C;
 const PHYSICAL: u16 = 0xB00B;
@@ -21,9 +25,16 @@ pub const SQUARE: i32 = 640;
 const PROBE_AHEAD: i32 = 0x2C0;
 const PROBE_DOWN: i32 = 0xA0;
 /// How a block falls: ours, Raziel's gravity of 16 a frame² at 60 ticks a
-/// second, and his top speed.
+/// second, and his top speed. One that rolled over an edge starts at 50 a frame.
 const FALL_PULL: i32 = 4;
 const FALL_SPEED: i32 = 128;
+const FLIP_FALL: i32 = 25;
+/// How far over its middle a block needs room to roll.
+const ROLL_ROOM: i32 = 0x280;
+/// The floor that it may be tipped up to: 640 higher, 9 more or less.
+const TIP_FLOOR: std::ops::RangeInclusive<i32> = SQUARE - 9..=SQUARE + 9;
+/// The height of a face's normal, of 4096, that makes it a floor or a slope.
+const FLOORS: [i64; 2] = [0x1000, 0xE4F];
 /// How far from its centre Raziel stands to hold it: 320 and 141.
 pub const HOLD_AT: i32 = 0x140 + 0x8D;
 /// Where Raziel can take hold of one: nearer than 525, at most 255 above or
@@ -47,6 +58,11 @@ pub const EDGE_PATH: u8 = 6;
 /// A roll of a quarter turn onto the next square, and the same over an edge.
 pub const FLIP_PATH: u8 = 1;
 pub const FLIP_FALL_PATH: u8 = 14;
+/// A roll up the wall ahead, onto the floor a square higher.
+pub const TIP_PATH: u8 = 7;
+const QUARTER: i32 = 1024;
+/// The bones of the body that they are for.
+const BONES: usize = 3;
 
 /// The ticks of a path: its keys, 50 time units each, 50 units a tick.
 fn path_ticks(path: u8) -> u32 {
@@ -54,9 +70,56 @@ fn path_ticks(path: u8) -> u32 {
         RIGHT_PATH | LEFT_PATH => 102,
         PULL_PATH => 82,
         EDGE_PATH => 62,
-        FLIP_PATH => 104,
+        FLIP_PATH | TIP_PATH => 104,
         FLIP_FALL_PATH => 80,
         _ => 92,
+    }
+}
+
+/// How a block goes along each path: at every key how far ahead, how far up and
+/// how far turned it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Paths(Vec<Track>);
+
+type Track = Arc<[[i32; 3]]>;
+
+impl Paths {
+    /// The clips of `PATHS.SRA`, beside the archive. All blocks borrow them.
+    pub fn load(dat: &Path) -> Option<Self> {
+        let clips = SraAnimation::load(std::fs::read(dat.with_file_name("OBJECT").join("PATHS.SRA")).ok()?, BONES).ok()?;
+        Some(Self((0..clips.clip_count()).map(|clip| Self::track(&clips, clip).unwrap_or_default()).collect()))
+    }
+
+    /// The first bone goes along (−y is ahead) and up a little in each key; the
+    /// second, the block's middle, turns about x.
+    fn track(clips: &SraAnimation, clip: usize) -> Option<Track> {
+        let mut gone = [0.0; 2];
+        let keys = 0..clips.frame_count_of(clip).ok()?;
+        keys.map(|key| {
+            let lanes = clips.decode_clip_lanes(clip, key).ok()?;
+            gone = [gone[0] - lanes[0][9], gone[1] + lanes[0][10]];
+            Some([gone[0], gone[1], lanes[1][0]].map(|part| part.round() as i32))
+        })
+        .collect()
+    }
+
+    /// The track of `path`; an even one where there are no clips.
+    fn of(&self, path: u8) -> Track {
+        let length = path_ticks(path);
+        let read = self.0.get(usize::from(path)).filter(|track| track.len() == length as usize);
+        read.cloned().unwrap_or_else(|| (1..=length).map(|tick| even(path, tick as f32 / length as f32)).collect())
+    }
+}
+
+/// A path without its clip: at one pace, a roll about its bottom edge.
+fn even(path: u8, part: f32) -> [i32; 3] {
+    let gone = (SQUARE as f32 * part).round() as i32;
+    let (sin, cos) = (part * std::f32::consts::FRAC_PI_2).sin_cos();
+    let turned = (QUARTER as f32 * part).round() as i32;
+    match path {
+        FLIP_PATH | FLIP_FALL_PATH => [(MIDDLE * (1.0 + sin - cos)).round() as i32, (MIDDLE * (sin + cos - 1.0)).round() as i32, turned],
+        TIP_PATH => [gone, gone, turned],
+        _ => [gone, 0, 0],
     }
 }
 
@@ -71,8 +134,9 @@ pub const PULL_CLIP: usize = 31;
 pub const RIGHT_CLIP: usize = 30;
 pub const LEFT_CLIP: usize = 45;
 pub const EDGE_CLIP: usize = 23;
-/// His clip after a blow rolled one over.
+/// His clip after a blow rolled one over, and after it tipped one up a wall.
 pub const FLIP_CLIP: usize = 5;
+pub const TIP_CLIP: usize = 85;
 
 /// What the floor ahead of a block allows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,14 +191,14 @@ fn kind_in(data: &[u8]) -> Option<u16> {
 }
 
 /// One move of a block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slide {
     pub path: u8,
     from: [i32; 3],
     /// One square along an axis.
     step: [i32; 2],
     ticks: u32,
-    length: u32,
+    track: Track,
     /// Its height, the floor it falls to after the path, and how fast.
     height: i32,
     floor: i32,
@@ -142,25 +206,59 @@ pub struct Slide {
 }
 
 impl Slide {
-    /// Where the block is after this many ticks. The clip that carries it is
-    /// not decoded yet, so it moves evenly.
+    /// How far ahead, up and turned it is after this many ticks. What a fall
+    /// began before its square was done goes on at the same pace.
+    fn gone(&self) -> [i32; 3] {
+        let ticks = self.ticks as usize;
+        if ticks == 0 {
+            return [0; 3];
+        }
+        let last = self.track.len() - 1;
+        let at = self.track[last.min(ticks - 1)];
+        let pace = |axis: usize| self.track[last][axis] - self.track[last - 1][axis];
+        let on = |axis: usize, whole: i32| if ticks > last { (at[axis] + pace(axis) * (ticks - 1 - last) as i32).min(whole) } else { at[axis] };
+        [on(0, SQUARE), at[1], on(2, QUARTER)]
+    }
+
+    /// Where the block is after this many ticks.
     fn at(&self) -> [i32; 3] {
-        let part = |step: i32| step * self.ticks.min(self.length) as i32 / self.length as i32;
-        [self.from[0] + part(self.step[0]), self.from[1] + part(self.step[1]), self.height]
+        if self.over() {
+            return [self.from[0] + self.step[0], self.from[1] + self.step[1], self.floor];
+        }
+        let ahead = self.gone()[0];
+        [self.from[0] + self.step[0].signum() * ahead, self.from[1] + self.step[1].signum() * ahead, self.height]
+    }
+
+    fn done(&self) -> bool {
+        self.ticks as usize >= self.track.len()
+    }
+
+    /// One tick on: along the path, then down to its floor.
+    fn tick(&mut self) {
+        self.ticks += 1;
+        if self.ticks as usize <= self.track.len() {
+            self.height = self.from[2] + self.gone()[1];
+            if self.done() && !matches!(self.path, EDGE_PATH | FLIP_FALL_PATH) {
+                self.height = self.floor;
+            }
+        } else if self.height > self.floor {
+            self.speed = (self.speed + FALL_PULL).min(FALL_SPEED);
+            self.height = (self.height - self.speed).max(self.floor);
+        }
     }
 
     /// Whether the path is done and the block is not falling.
     fn over(&self) -> bool {
-        self.ticks >= self.length && self.height == self.floor
+        self.done() && self.height == self.floor
     }
 
     fn rolls(&self) -> bool {
-        matches!(self.path, FLIP_PATH | FLIP_FALL_PATH)
+        matches!(self.path, FLIP_PATH | FLIP_FALL_PATH | TIP_PATH)
     }
 
     /// How far the roll has turned, as a part of its quarter turn.
     fn rolled(&self) -> f32 {
-        if self.rolls() { self.ticks.min(self.length) as f32 / self.length as f32 } else { 0.0 }
+        if self.rolls() { self.gone()[2] as f32 / QUARTER as f32 } else { 0.0 }
     }
 
     /// The quarter turn of the roll, so far: about the horizontal axis
@@ -184,13 +282,19 @@ pub struct Block {
     base: [i32; 3],
     /// How it is turned, as a placed record says it.
     turned: [i16; 3],
+    paths: Arc<Paths>,
 }
 
 impl Block {
     /// A block with its solid triangles, or the cube of its side without them.
     pub fn new(kind: u16, shape: Shape) -> Self {
         let shape = if shape.is_empty() { cube() } else { shape };
-        Self { kind, shape, slide: None, base: [0; 3], turned: [0; 3] }
+        Self { kind, shape, slide: None, base: [0; 3], turned: [0; 3], paths: Arc::default() }
+    }
+
+    /// It moves with these clips.
+    pub fn with_paths(self, paths: Arc<Paths>) -> Self {
+        Self { paths, ..self }
     }
 
     /// Put it where its record places it.
@@ -227,17 +331,10 @@ impl Block {
     pub fn drawn(&self) -> ([i32; 3], [i16; 3]) {
         let mut turn = pose::placed_turn(self.turned);
         let base = self.base();
-        let mut middle = [base[0] as f32, base[1] as f32, base[2] as f32 + MIDDLE];
+        let middle = [base[0] as f32, base[1] as f32, base[2] as f32 + MIDDLE];
         if let Some(slide) = self.slide.as_ref().filter(|slide| slide.rolls()) {
             let roll = slide.roll(slide.rolled());
             turn = pose::mat3_mul(roll, turn);
-            let from = slide.from.map(|part| part as f32);
-            let way = slide.step.map(|part| part.signum() as f32);
-            // It rolls over its bottom edge on the side it goes to.
-            let pivot = [from[0] + way[0] * MIDDLE, from[1] + way[1] * MIDDLE, from[2]];
-            let arm = [-way[0] * MIDDLE, -way[1] * MIDDLE, MIDDLE];
-            middle = std::array::from_fn(|row| pivot[row] + (0..3).map(|column| roll[row][column] * arm[column]).sum::<f32>());
-            middle[2] += (slide.height - slide.from[2]) as f32;
         }
         let origin: [i32; 3] = std::array::from_fn(|row| (middle[row] - turn[row][2] * MIDDLE).round() as i32);
         (origin, pose::placed_angles(turn))
@@ -277,7 +374,7 @@ impl Block {
             return false;
         }
         let step = axis.map(|part| part * SQUARE);
-        self.slide = Some(Slide { path, from: at, step, ticks: 0, length: path_ticks(path), height: at[2], floor, speed: 0 });
+        self.slide = Some(Slide { path, from: at, step, ticks: 0, track: self.paths.of(path), height: at[2], floor, speed: if path == FLIP_FALL_PATH { FLIP_FALL } else { 0 } });
         true
     }
 
@@ -285,11 +382,7 @@ impl Block {
     /// path it falls to its floor.
     pub fn tick(&mut self) -> Option<([i32; 3], bool)> {
         let slide = self.slide.as_mut()?;
-        slide.ticks += 1;
-        if slide.ticks > slide.length && slide.height > slide.floor {
-            slide.speed = (slide.speed + FALL_PULL).min(FALL_SPEED);
-            slide.height = (slide.height - slide.speed).max(slide.floor);
-        }
+        slide.tick();
         let (at, over) = (slide.at(), slide.over());
         if over {
             if slide.rolls() {
@@ -311,7 +404,7 @@ pub fn ground_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> Optio
 /// The axis of a path, from the side `toward` Raziel.
 pub fn path_axis(path: u8, toward: [i32; 2]) -> [i32; 2] {
     match path {
-        PUSH_PATH | EDGE_PATH | FLIP_PATH | FLIP_FALL_PATH => toward.map(|part| -part),
+        PUSH_PATH | EDGE_PATH | FLIP_PATH | FLIP_FALL_PATH | TIP_PATH => toward.map(|part| -part),
         RIGHT_PATH => [-toward[1], toward[0]],
         LEFT_PATH => [toward[1], -toward[0]],
         _ => toward,
@@ -324,6 +417,32 @@ pub fn path_axis(path: u8, toward: [i32; 2]) -> [i32; 2] {
 pub fn clear_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
     let from = [at[0], at[1], at[2] + PROBE_DOWN];
     mesh.line_clear(from, [from[0] + axis[0] * PROBE_AHEAD, from[1] + axis[1] * PROBE_AHEAD, from[2]])
+}
+
+/// Whether a block has room to roll: over its middle, and unless it goes over an
+/// edge also ahead up there.
+pub fn room_to_roll(at: [i32; 3], axis: [i32; 2], over_edge: bool, mesh: &CollisionMesh) -> bool {
+    let middle = [at[0], at[1], at[2] + SQUARE / 2];
+    mesh.line_clear(middle, [middle[0], middle[1], middle[2] + ROLL_ROOM]) && (over_edge || clear_above(at, axis, mesh))
+}
+
+/// Nothing in the way 704 ahead, 640 over a block's middle.
+fn clear_above(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
+    let over = [at[0], at[1], at[2] + SQUARE / 2 + ROLL_ROOM];
+    mesh.line_clear(over, [over[0] + axis[0] * PROBE_AHEAD, over[1] + axis[1] * PROBE_AHEAD, over[2]])
+}
+
+/// The floor that a rolling block tips up to when the wall ahead stops it: a
+/// square higher, with the way there clear.
+pub fn floor_up<'a>(at: [i32; 3], axis: [i32; 2], meshes: impl Iterator<Item = &'a CollisionMesh> + Clone) -> Option<i32> {
+    let ahead = [at[0] + axis[0] * PROBE_AHEAD, at[1] + axis[1] * PROBE_AHEAD, at[2] + PROBE_DOWN];
+    let hits = meshes.clone().filter_map(|mesh| mesh.line_face([at[0], at[1], at[2] + PROBE_DOWN], ahead));
+    let (_, normal) = hits.min_by(|one, other| one.0.total_cmp(&other.0))?;
+    let length = normal.map(|part| part as f64).iter().map(|part| part * part).sum::<f64>().sqrt();
+    let upright = (normal[2] as f64 * 4096.0 / length) as i64;
+    let wall = FLOORS.iter().all(|floor| (upright - floor).abs() > 3);
+    let floor = meshes.clone().filter_map(|mesh| mesh.ground_height(ahead[0], ahead[1], ahead[2] + ROLL_ROOM)).max()?;
+    (wall && TIP_FLOOR.contains(&(floor - at[2])) && meshes.clone().all(|mesh| clear_above(at, axis, mesh))).then_some(floor)
 }
 
 /// The direction from a block to Raziel, cut to the nearest axis.
@@ -411,6 +530,34 @@ mod tests {
         let solid = block.solid();
         assert_eq!(solid.ground_height(0, SQUARE, 10_000), Some(SQUARE), "it fills the next square");
         assert_eq!(solid.ground_height(0, 0, 10_000), None, "and not this one");
+    }
+
+    #[test]
+    fn a_wall_with_a_floor_a_square_up_tips_a_block_onto_it() {
+        let step = |height: i32| {
+            let mut step = Block::new(0x0E, Shape::from(Vec::new()));
+            step.place([0, SQUARE, height - SQUARE], [0; 3]);
+            step.solid()
+        };
+        let up = |meshes: &[CollisionMesh]| floor_up([0; 3], [0, 1], meshes.iter());
+        assert_eq!(up(&[step(SQUARE)]), Some(SQUARE));
+        assert_eq!(up(&[step(SQUARE + 20)]), None, "too high");
+        assert_eq!(up(&[step(SQUARE), step(2 * SQUARE)]), None, "something stands up there");
+        assert_eq!(up(&[floor(2000)]), None, "nothing to tip against");
+
+        let mut block = Block::new(0x0E, Shape::from(Vec::new()));
+        block.place([0; 3], [0; 3]);
+        assert!(block.start([0; 3], [0, 1], TIP_PATH, SQUARE));
+        while block.tick().is_some_and(|(_, over)| !over) {}
+        assert_eq!((block.base(), block.turned()), ([0, SQUARE, SQUARE], [3072, 0, 0]));
+    }
+
+    #[test]
+    fn a_low_ceiling_stops_a_roll_and_not_a_push() {
+        let ceiling = CollisionMesh::from_room_triangles(&[[-900, -900, 700], [900, -900, 700], [0, 900, 700]], &[[0, 1, 2]]);
+        assert!(!room_to_roll([0; 3], [1, 0], false, &ceiling) && !room_to_roll([0; 3], [1, 0], true, &ceiling));
+        assert!(room_to_roll([0; 3], [1, 0], false, &floor(2000)));
+        assert!(clear_ahead([0; 3], [1, 0], &ceiling));
     }
 
     #[test]
