@@ -161,7 +161,8 @@ sequence and prints one parseable line. `SPEC` is a comma-free sequence of
 `button:ticks` pairs applied from tick 0, where `button` is `forward`, `back`,
 `left`, `right`, `jump`, `action`, `crouch`, `shift` and so on, `wait` for none,
 or a place of the level as `x/y`: the stick then points there whatever the camera
-does (`-9000/-15200+jump:20` jumps that way), and `enemy` steers him to the nearest
+does (`-9000/-15200+jump:20` jumps that way). `x/y/r` runs around it at the distance `r`,
+against the clock, or with it when `r` is negative. And `enemy` steers him to the nearest
 monster. The end of each step prints a line
 `step=N unit=... at=x,y,z grounded=...`, and the nearest monster with `left=`, how many are not beaten yet. Each step presses at its first tick and
 releases at the boundary tick, so the run length is exact. A script always runs

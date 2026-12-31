@@ -140,7 +140,7 @@ Each comparison remembers the objects it found, by its number in the condition.
 `list n` in a later comparison or in the action means those: `list 0.0A = 1` hides
 the block that is on the mark.
 
-In `oracle5` the door opens when a block is pulled off its mark (tried headless).
+In `oracle5` a door shuts when a block is pulled off its mark (tried headless).
 
 ## What scripts ask about a monster
 

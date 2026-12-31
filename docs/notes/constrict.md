@@ -48,7 +48,8 @@ Twelve levels use it (`tools/py/script_gaps.py <DAT> "\.39" if`): `oracle4`,
 
 ## Tried in the levels
 
-Headless, with `--abilities 20` and an input script that runs in circles: the dials
+Headless, with `--abilities 20` and an input script that runs in circles (`x/y/r`,
+[engine-render](engine-render.md); 310 is a good distance): the dials
 of `huba10`, `mrlock2` and `oracle5` turn both ways. Without the ability `huba10`'s
 does not.
 
@@ -62,4 +63,5 @@ Window, `huba10`: the light follows him on the second lap and winds into the dia
 - While the light winds in, the original does not let the player save. Not done.
 - A lap that crosses into the next level starts over; the original moves his places
   with him.
-- The whole puzzles of these levels were not solved from start to end.
+- `oracle4`, `oracle5` and `oracle6` are solved ([puzzles](puzzles.md) §10). The whole
+  puzzles of the others were not played from start to end.

@@ -194,9 +194,40 @@ a hatch ([event-runtime](event-runtime.md)).
 **What was wrong.** For the scripts he was still in the material realm until the change was
 over ([event-runtime](event-runtime.md)). That left 0.6 seconds for the shift.
 
-## 10. Still to play
+## 10. The first of the Oracle's caves (`oracle5`, `oracle6`, `oracle3`, `oracle4`)
 
-- Oracle's caves: `oracle4`, `oracle5`, `oracle6`, `oracle8`, `oracle9`, `oracle10`,
+He needs to run around things ([constrict](constrict.md)) and to go through bars
+([bars](bars.md)).
+
+- **`oracle5`, the dial** at (-7361, 284): two laps close the way west to the pit and open
+  the two side ways, or the other way round.
+- **`oracle5`, the blocks.** Both start in the north. The north door of the pit is open while a
+  block is on (-14396, 4154) or (-14396, -3516); the south one while a block is on
+  (-11841, 4154) or (-11873, -3516). The great door wants a block on (-14396, 6080) and one
+  on (-14396, -5441).
+  1. The east block goes two squares west and two south, into the pit. The west one keeps
+     the north door open.
+  2. The west block goes to where the east one was, which opens the south door. The north
+     one shuts.
+  3. The one in the pit goes south, and a blow tips it up the step. Then to its place.
+  4. The other goes to its place, and the way to `oracle9` opens.
+- **`oracle5`, the platforms.** The side ways end at bars: he goes through in the spectral
+  realm, eats a soul and comes back at a portal, one on each platform.
+- **`oracle6`**: two laps turn a pillar a quarter. Against the clock adds one, with it takes one
+  away. They want 1, 2, 1 and 3, in the order (-2239, 1586), (1603, 1586), (1603, -2232),
+  (-2239, -2232), and him in the material realm. That opens the door of `oracle3`.
+- **`oracle3`**: he walks to the door, and the scene of the Oracle's cave takes him into
+  `oracle4`.
+- **`oracle4`**: two laps around the fire (-262, 6719) turn the wall, and the way to `oracle11`
+  is open; two more turn it back.
+- **Played:** the four pillars of `oracle6` in one go, and its door from the saved game of that. The blocks of `oracle5` with 30 moves one after another, with
+  him put beside the block before each.
+  The dial and the bars as far as the pit, on both sides. The great door as far as `oracle9`, and
+  shut before. `oracle4` before and after. Nothing was wrong.
+
+## 11. Still to play
+
+- Oracle's caves: `oracle8`, `oracle9`, `oracle10`,
   `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,
   `aluka6`, `out15`, `city2`, `cityout1`.

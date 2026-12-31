@@ -124,6 +124,8 @@ impl CameraMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Goal {
     Place([i32; 2]),
+    /// Around a place at this distance, with the clock when it is negative.
+    Around([i32; 2], i32),
     /// The nearest monster that is awake.
     Enemy,
 }
@@ -164,7 +166,9 @@ pub const MAX_SCRIPT_TOTAL_TICKS: u64 = 1_000_000;
 impl InputScript {
     /// Parse `button:ticks[,button:ticks...]`. Buttons held together are joined
     /// with a `+`, as in `forward+jump:20`. A place `x/y` of the level among them
-    /// steers him there, `enemy` to the nearest monster, and `wait` is no button.
+    /// steers him there, `x/y/r` around it at the distance `r` (against the clock, or
+    /// with it when `r` is negative), `enemy` to the nearest monster, and `wait` is
+    /// no button.
     /// While `look` is held, `up`, `down`, `lookleft` and `lookright` turn it.
     ///
     /// Buttons are `forward`, `back`, `left`, `right`, `jump`, `action` and `shift`.
@@ -178,7 +182,10 @@ impl InputScript {
             let (mut buttons, mut toward, mut look) = (Vec::new(), None, [0; 2]);
             for raw in raw_button.split('+').map(str::trim) {
                 if let Some((x, y)) = raw.split_once('/') {
-                    toward = Some(Goal::Place([x.parse().ok()?, y.parse().ok()?]));
+                    toward = Some(match y.split_once('/') {
+                        Some((y, far)) => Goal::Around([x.parse().ok()?, y.parse().ok()?], far.parse().ok()?),
+                        None => Goal::Place([x.parse().ok()?, y.parse().ok()?]),
+                    });
                 } else if raw == "enemy" {
                     toward = Some(Goal::Enemy);
                 } else if let Some((axis, turn)) = parse_script_look(raw) {
@@ -2819,6 +2826,14 @@ impl MovementReport {
     }
 }
 
+/// The place an eighth of a lap ahead of him on the circle around `place`.
+fn ahead_around(place: [i32; 2], far: i32, at: [i32; 3]) -> [i32; 2] {
+    let turn = std::f64::consts::FRAC_PI_4.copysign(f64::from(far));
+    let way = f64::from(at[1] - place[1]).atan2(f64::from(at[0] - place[0])) + turn;
+    let far = f64::from(far).abs();
+    [place[0] + (far * way.cos()) as i32, place[1] + (far * way.sin()) as i32]
+}
+
 /// Queue one scripted tick's key events before the tick runs.
 fn apply_script_tick(frame: &mut FrameState, script: &InputScript, tick: u64) {
     for event in script.events_at(tick) {
@@ -2830,6 +2845,7 @@ fn apply_script_tick(frame: &mut FrameState, script: &InputScript, tick: u64) {
     let toward = script.step_at(tick).and_then(|(_, step, _)| step.toward);
     let place = toward.and_then(|goal| match goal {
         Goal::Place(place) => Some(place),
+        Goal::Around(place, far) => frame.player_position().map(|at| ahead_around(place, far, at)),
         Goal::Enemy => frame.nearest_monster().map(|(at, _)| [at[0], at[1]]),
     });
     let stick = place.map_or([0; 2], |place| frame.stick_to(place));
@@ -6875,6 +6891,14 @@ mod tests {
             assert_eq!(looks, [i64::from(right) << 12, i64::from(forward) << 12]);
         }
         assert_eq!(super::player_model_yaw(None), 2048.0, "away from the camera");
+    }
+
+    #[test]
+    fn he_is_steered_around_a_place() {
+        let script = InputScript::parse("-10/20/-300:5").unwrap();
+        assert_eq!(script.step_at(0).unwrap().1.toward, Some(super::Goal::Around([-10, 20], -300)));
+        assert_eq!(super::ahead_around([0, 0], 1000, [500, 0, 0]), [707, 707]);
+        assert_eq!(super::ahead_around([0, 0], -1000, [500, 0, 0]), [707, -707]);
     }
 
     #[test]
