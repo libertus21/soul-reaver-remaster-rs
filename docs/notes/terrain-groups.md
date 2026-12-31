@@ -33,7 +33,7 @@ in no group: they are drawn and they block.
 | `1` | not drawn | CONFIRMED |
 | `2` | open: nothing collides with it | CONFIRMED |
 | `0x40` | the light of a torch does not reach it (`torch-light.md`); some bodies treat it in another way (partly read, not used) | CONFIRMED |
-| `0x100` | only pushed blocks collide with it: the walls that keep a block in its puzzle | CONFIRMED |
+| `0x100` | only pushed blocks collide with it: the walls that keep a block in its puzzle. From behind they let it through | CONFIRMED |
 | `0x4000` | it stops only Raziel's own way while he moves a block | CONFIRMED |
 | `0x100` and `0x4000` | only the camera collides with it, and the lines of the monsters' paths (`path-planner.md`) | CONFIRMED |
 | `0x2000` | only monsters collide with it | CONFIRMED |

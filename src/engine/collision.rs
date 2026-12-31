@@ -1600,7 +1600,7 @@ fn pushed_off(face: &[[i32; 3]; 3], before: [f64; 3], at: [f64; 3], radius: f64)
     Some((along(nearest, away, radius), normal))
 }
 
-fn face_normal(a: [i32; 3], b: [i32; 3], c: [i32; 3]) -> [i64; 3] {
+pub(crate) fn face_normal(a: [i32; 3], b: [i32; 3], c: [i32; 3]) -> [i64; 3] {
     let ab = [
         i64::from(b[0]) - i64::from(a[0]),
         i64::from(b[1]) - i64::from(a[1]),

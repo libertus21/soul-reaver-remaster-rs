@@ -225,10 +225,30 @@ He needs to run around things ([constrict](constrict.md)) and to go through bars
   The dial and the bars as far as the pit, on both sides. The great door as far as `oracle9`, and
   shut before. `oracle4` before and after. Nothing was wrong.
 
-## 11. Still to play
+## 11. More of the Oracle's caves (`oracle9`, `oracle8`, `oracle10`)
 
-- Oracle's caves: `oracle8`, `oracle9`, `oracle10`,
-  `oracle13`, `oracle15`, `oracle17`.
+- **`oracle9`**: two laps against the clock around the pillar at (-20797, 6088) open the door
+  at (-19040, 6080). Behind it is what fills his energy (`eaggotr`).
+- **`oracle8`**: a block goes into each niche beside the door, at (-9282, 1592) and
+  (-9282, -2246), and he is in the material realm.
+  1. On the ledge he pulls each block one square, until it stands before its niche.
+  2. There is a pit behind them and no place to push from. From the other side of the pit,
+     which he glides over, the [force bolt](force.md) pushes each one in.
+- **`oracle10`**: from the clock, each pull of a lever moves a hand and a beam by 30. The left
+  one wants 3 pulls and the right one 2, or 7 and 6. The hole at (2874, 0) opens, down to
+  `oracle13`.
+- **Played:** `oracle8` whole in one go, from the ledge to the open door, and the way into
+  `oracle7` from a saved game. `oracle9` both ways round. `oracle10` from the end of its first
+  scene, with him put beside the first lever: both answers, a wrong one, and the hole before and
+  after.
+
+**What was wrong.** A wall that keeps the blocks in (`0x100`) stood before the niches of
+`oracle8` and stopped them from both sides. The line of a block meets a face only from its front
+([push-blocks](push-blocks.md)): they go in and do not come out.
+
+## 12. Still to play
+
+- Oracle's caves: `oracle13`, `oracle15`, `oracle17`.
 - Others: `mrlock2`, `mrlock7`, `huba10`, `nighta3`, `nighta5`, `nightb5`, `nightb8`,
   `aluka6`, `out15`, `city2`, `cityout1`.
 

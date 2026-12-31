@@ -411,33 +411,40 @@ pub fn path_axis(path: u8, toward: [i32; 2]) -> [i32; 2] {
     }
 }
 
+/// Whether nothing stops a block's line. A wall seen from behind does not: some
+/// let a block into its place and not out again.
+fn open(mesh: &CollisionMesh, from: [i32; 3], to: [i32; 3]) -> bool {
+    mesh.line_meets(from, to, false).is_none()
+}
+
 /// Nothing of `mesh` in the way ahead: one line from the block's middle, 160
 /// above its base, to 704 ahead. A wall a little nearer than the far side of
 /// the next square lets it in: many stand 11 short of the grid.
 pub fn clear_ahead(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
     let from = [at[0], at[1], at[2] + PROBE_DOWN];
-    mesh.line_clear(from, [from[0] + axis[0] * PROBE_AHEAD, from[1] + axis[1] * PROBE_AHEAD, from[2]])
+    open(mesh, from, [from[0] + axis[0] * PROBE_AHEAD, from[1] + axis[1] * PROBE_AHEAD, from[2]])
 }
 
 /// Whether a block has room to roll: over its middle, and unless it goes over an
 /// edge also ahead up there.
 pub fn room_to_roll(at: [i32; 3], axis: [i32; 2], over_edge: bool, mesh: &CollisionMesh) -> bool {
     let middle = [at[0], at[1], at[2] + SQUARE / 2];
-    mesh.line_clear(middle, [middle[0], middle[1], middle[2] + ROLL_ROOM]) && (over_edge || clear_above(at, axis, mesh))
+    open(mesh, middle, [middle[0], middle[1], middle[2] + ROLL_ROOM]) && (over_edge || clear_above(at, axis, mesh))
 }
 
 /// Nothing in the way 704 ahead, 640 over a block's middle.
 fn clear_above(at: [i32; 3], axis: [i32; 2], mesh: &CollisionMesh) -> bool {
     let over = [at[0], at[1], at[2] + SQUARE / 2 + ROLL_ROOM];
-    mesh.line_clear(over, [over[0] + axis[0] * PROBE_AHEAD, over[1] + axis[1] * PROBE_AHEAD, over[2]])
+    open(mesh, over, [over[0] + axis[0] * PROBE_AHEAD, over[1] + axis[1] * PROBE_AHEAD, over[2]])
 }
 
 /// The floor that a rolling block tips up to when the wall ahead stops it: a
 /// square higher, with the way there clear.
 pub fn floor_up<'a>(at: [i32; 3], axis: [i32; 2], meshes: impl Iterator<Item = &'a CollisionMesh> + Clone) -> Option<i32> {
     let ahead = [at[0] + axis[0] * PROBE_AHEAD, at[1] + axis[1] * PROBE_AHEAD, at[2] + PROBE_DOWN];
-    let hits = meshes.clone().filter_map(|mesh| mesh.line_face([at[0], at[1], at[2] + PROBE_DOWN], ahead));
-    let (_, normal) = hits.min_by(|one, other| one.0.total_cmp(&other.0))?;
+    let hits = meshes.clone().filter_map(|mesh| mesh.line_meets([at[0], at[1], at[2] + PROBE_DOWN], ahead, false));
+    let (_, [a, b, c], _) = hits.min_by(|one, other| one.0.total_cmp(&other.0))?;
+    let normal = crate::engine::collision::face_normal(a, b, c);
     let length = normal.map(|part| part as f64).iter().map(|part| part * part).sum::<f64>().sqrt();
     let upright = (normal[2] as f64 * 4096.0 / length) as i64;
     let wall = FLOORS.iter().all(|floor| (upright - floor).abs() > 3);
@@ -451,12 +458,12 @@ pub fn face_toward(block: [i32; 3], player: [i32; 3]) -> [i32; 2] {
     if dx.abs() >= dy.abs() { [dx.signum(), 0] } else { [0, dy.signum()] }
 }
 
-/// The 12 triangles of the block's cube, its base at the origin.
+/// The 12 triangles of the block's cube, looking out, its base at the origin.
 fn cube() -> Shape {
     let (low, high) = ([-SQUARE / 2, -SQUARE / 2, 0], [SQUARE / 2, SQUARE / 2, SQUARE]);
     let corner = |bits: usize| [0, 1, 2].map(|axis| if bits >> axis & 1 == 0 { low[axis] } else { high[axis] });
     let faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
-    faces.iter().flat_map(|&[a, b, c, d]| [[corner(a), corner(b), corner(c)], [corner(a), corner(c), corner(d)]]).collect()
+    faces.iter().flat_map(|&[a, b, c, d]| [[corner(a), corner(c), corner(b)], [corner(a), corner(d), corner(c)]]).collect()
 }
 
 #[cfg(test)]
@@ -554,7 +561,7 @@ mod tests {
 
     #[test]
     fn a_low_ceiling_stops_a_roll_and_not_a_push() {
-        let ceiling = CollisionMesh::from_room_triangles(&[[-900, -900, 700], [900, -900, 700], [0, 900, 700]], &[[0, 1, 2]]);
+        let ceiling = CollisionMesh::from_room_triangles(&[[-900, -900, 700], [900, -900, 700], [0, 900, 700]], &[[0, 2, 1]]);
         assert!(!room_to_roll([0; 3], [1, 0], false, &ceiling) && !room_to_roll([0; 3], [1, 0], true, &ceiling));
         assert!(room_to_roll([0; 3], [1, 0], false, &floor(2000)));
         assert!(clear_ahead([0; 3], [1, 0], &ceiling));
@@ -586,9 +593,11 @@ mod tests {
 
     #[test]
     fn a_wall_a_little_short_of_the_grid_lets_the_block_in() {
-        let wall = |x: i32| CollisionMesh::from_room_triangles(&[[x, -500, -100], [x, 500, -100], [x, 0, 2000]], &[[0, 1, 2]]);
+        let wall = |x: i32| CollisionMesh::from_room_triangles(&[[x, -500, -100], [x, 500, -100], [x, 0, 2000]], &[[0, 2, 1]]);
         assert!(clear_ahead([0, 0, 0], [1, 0], &wall(SQUARE * 3 / 2 - 11)));
         assert!(!clear_ahead([0, 0, 0], [1, 0], &wall(PROBE_AHEAD - 1)));
+        assert!(clear_ahead([SQUARE, 0, 0], [-1, 0], &wall(SQUARE / 2)), "from behind it lets the block through");
+        assert!(!clear_ahead([0, 0, 0], [1, 0], &wall(SQUARE / 2)), "and not back");
     }
 
     #[test]
