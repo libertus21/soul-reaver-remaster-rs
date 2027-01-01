@@ -50,7 +50,7 @@ python -B tools/py/progress.py --write
 - [x] Sliding down steep ground, with his gestures
 - [x] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
 - [x] Climbing walls, and over their top ([notes](notes/wall-climbing.md))
-- [~] Swimming, diving and darting out of the water ([notes](notes/swimming.md))
+- [x] Swimming, diving and darting out of the water, and what he throws and sucks there ([notes](notes/swimming.md))
 - [~] Pushing, pulling and rolling blocks ([notes](notes/push-blocks.md))
 - [x] Going through bars in the spectral realm ([notes](notes/bars.md))
 - [x] Looking round from his shoulder and aiming by hand ([notes](notes/look.md))

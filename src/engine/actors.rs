@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::engine::cast::{Cast, Playing};
 use crate::engine::class::RenderClass;
-use crate::engine::frame::{FrameState, PlayerClip};
+use crate::engine::frame::{Chest, FrameState, PlayerClip};
 use crate::engine::live::{LiveArena, LiveId};
 use crate::engine::switches::Switch;
 use crate::engine::monster::MonsterBrain;
@@ -886,6 +886,8 @@ pub struct StateClip {
     /// The time units it has gone, its blend with them, when it does not go at
     /// the speed of the ticks.
     pub clock: Option<u64>,
+    /// What his chest plays by itself over the sections.
+    pub chest: Option<Chest>,
 }
 
 impl From<PlayerClip> for StateClip {
@@ -901,8 +903,17 @@ impl From<PlayerClip> for StateClip {
             torso: clip.torso,
             sections: clip.sections,
             kept: clip.kept,
+            chest: clip.chest,
         }
     }
+}
+
+/// A clip that his chest plays by itself, and the pose that it comes from.
+#[derive(Debug, Clone)]
+struct Apart {
+    chest: Chest,
+    start: u64,
+    from: Option<Vec<SlotPose>>,
 }
 
 /// One resolved live actor with its own animation, selector and observed pose.
@@ -938,6 +949,7 @@ pub struct ActorAnimation {
     /// legs went on.
     chest: Option<usize>,
     chest_blend: Option<(Vec<SlotPose>, u64)>,
+    apart: Option<Apart>,
     /// The `(clip, start)` the event clock follows and its last section time.
     event_clock: Option<((usize, u64), u64)>,
     /// Events crossed by the last `poses` call.
@@ -970,7 +982,7 @@ impl ActorAnimation {
         });
         self.forced = match (self.forced, clip) {
             // Taking or losing a weapon changes his chest, and his legs go on.
-            (Some((current, start)), Some(next)) if (StateClip { clock: next.clock, sections: next.sections, ..current }) == next => Some((next, start)),
+            (Some((current, start)), Some(next)) if (StateClip { clock: next.clock, sections: next.sections, chest: next.chest, ..current }) == next => Some((next, start)),
             (_, Some(next)) => Some((next, tick)),
             (_, None) => None,
         };
@@ -1152,6 +1164,7 @@ impl ActorAnimation {
             armed: None,
             chest: None,
             chest_blend: None,
+            apart: None,
             rotation: None,
             seed: id.index,
             forced: None,
@@ -1356,16 +1369,27 @@ impl ActorAnimation {
         &mut self,
         tick: u64,
         fps: u32,
-        clips: [usize; 3],
+        mut clips: [usize; 3],
         record: Option<MonsterAnim>,
         start: u64,
         policy: PlaybackLoop,
         first: u64,
     ) -> Option<Vec<SlotPose>> {
         let clip = clips[0];
+        let apart = self.forced.filter(|(state, at)| (state.clip, *at) == (clip, start)).and_then(|(state, _)| state.chest);
+        self.apart = match (self.apart.take(), apart) {
+            (Some(apart), Some(chest)) if apart.chest == chest => Some(apart),
+            (_, Some(chest)) => Some(Apart { chest, start: tick, from: self.shown.clone() }),
+            (_, None) => None,
+        };
+        if let Some(chest) = apart {
+            clips[1] = chest.clip;
+        }
         let chest = self.chest.replace(clips[1]);
         if self.playing == Some((clip, start)) {
-            if chest.is_some_and(|chest| chest != clips[1]) {
+            if self.apart.is_some() {
+                self.chest_blend = None;
+            } else if chest.is_some_and(|chest| chest != clips[1]) {
                 self.chest_blend = self.shown.clone().map(|from| (from, tick));
             }
         } else {
@@ -1404,7 +1428,7 @@ impl ActorAnimation {
         if let Some(plan) = &self.sections {
             let kept = self.forced.is_some_and(|(state, at)| state.kept && (state.clip, at) == (clip, start));
             for (section, (range, &section_clip)) in plan.ranges.iter().zip(clips.iter()).enumerate().skip(1) {
-                if section_clip == clip {
+                if section_clip == clip || section == 1 && self.apart.is_some() {
                     continue;
                 }
                 let (time, policy) = if kept && section == 1 { (u64::MAX, PlaybackLoop::Once) } else { (time, policy) };
@@ -1427,6 +1451,19 @@ impl ActorAnimation {
                 }
             } else {
                 self.blend = None;
+            }
+        }
+        if let (Some(apart), Some(range)) = (&self.apart, self.sections.as_ref().and_then(|plan| plan.ranges.get(1))) {
+            let (gone, units) = (tick.saturating_sub(apart.start) * per_tick(fps, None), u64::from(apart.chest.blend) * 100);
+            let policy = if apart.chest.looping { PlaybackLoop::Loop } else { PlaybackLoop::Once };
+            if let Some(own) = self.clip_poses(apart.chest.clip, gone.saturating_sub(units), policy) {
+                for slot in range.clone() {
+                    let (Some(pose), Some(own)) = (poses.get_mut(slot), own.get(slot)) else { continue };
+                    *pose = match apart.from.as_ref().and_then(|from| from.get(slot)).filter(|_| gone < units) {
+                        Some(from) => slerp_pose(from, own, gone as f32 / units as f32),
+                        None => *own,
+                    };
+                }
             }
         }
         if let (Some((from, at)), Some(range)) = (&self.chest_blend, self.sections.as_ref().and_then(|plan| plan.ranges.get(1))) {
@@ -2838,7 +2875,7 @@ mod tests {
         assert_eq!(actor.playing.map(|(clip, _)| clip), Some(0));
 
         let once = crate::sra::PlaybackLoop::Once;
-        let state = |clip, interp_frames| super::StateClip { clip, interp_frames, first: 0, mode: once, leave_frames: 0, serial: 0, torso: false, sections: None, kept: false, clock: None };
+        let state = |clip, interp_frames| super::StateClip { clip, interp_frames, first: 0, mode: once, leave_frames: 0, serial: 0, torso: false, sections: None, kept: false, clock: None, chest: None };
         actor.force_clip(3, Some(state(34, 2)));
         actor.poses(3, fps, loop_);
         assert!(actor.blend.is_some(), "the switch interpolates from the idle pose");
@@ -2876,10 +2913,20 @@ mod tests {
         actor.poses(26, fps, loop_);
         assert!(actor.chest_blend.is_none(), "3 frames");
         // The same with a clip of its own.
-        let crouch = |sections| super::StateClip { clip: 4, interp_frames: 8, first: 0, mode: loop_, leave_frames: 0, serial: 0, torso: false, sections, kept: false, clock: None };
+        let crouch = |sections| super::StateClip { clip: 4, interp_frames: 8, first: 0, mode: loop_, leave_frames: 0, serial: 0, torso: false, sections, kept: false, clock: None, chest: None };
         actor.force_clip(30, Some(crouch(None)));
         actor.force_clip(40, Some(crouch(Some([4, 17, 0]))));
         assert_eq!(actor.forced.map(|(clip, start)| (clip.sections, start)), Some((Some([4, 17, 0]), 30)));
+        // A clip that his chest has for itself goes by its own clock.
+        let own = |serial| Some(super::Chest { clip: 78, blend: 4, looping: false, serial });
+        actor.force_clip(50, Some(super::StateClip { chest: own(1), ..crouch(None) }));
+        actor.poses(50, fps, loop_);
+        actor.force_clip(60, Some(super::StateClip { chest: own(2), ..crouch(None) }));
+        actor.poses(60, fps, loop_);
+        assert_eq!((actor.forced.map(|(_, start)| start), actor.apart.as_ref().map(|apart| apart.start)), (Some(30), Some(60)));
+        actor.force_clip(70, Some(crouch(None)));
+        actor.poses(70, fps, loop_);
+        assert!(actor.apart.is_none() && actor.chest_blend.is_some(), "and then it goes back");
     }
 
     #[test]
@@ -2908,6 +2955,7 @@ mod tests {
             sections: None,
             kept: false,
             clock: None,
+            chest: None,
         };
         assert!(actors.force_clip_by_name("UNDHOST", 5, Some(clip)));
         assert_eq!(actors.resolved()[0].forced, Some((clip, 5)));

@@ -235,6 +235,17 @@ pub struct PlayerClip {
     pub kept: bool,
     /// The walk's, which goes at the speed of the stick.
     pub paced: Option<Paced>,
+    /// What his chest plays by itself over the sections.
+    pub chest: Option<Chest>,
+}
+
+/// A clip of his chest that goes on or changes whatever his legs do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chest {
+    pub clip: usize,
+    pub blend: u8,
+    pub looping: bool,
+    pub serial: u64,
 }
 
 /// Where a clip of the walk began and how much of it has gone, in time units
@@ -247,7 +258,7 @@ pub struct Paced {
 
 impl PlayerClip {
     const fn once(clip: usize, interp_frames: u8) -> Self {
-        Self { clip, interp_frames, looping: false, leave_frames: 0, serial: 0, torso: false, sections: None, kept: false, paced: None }
+        Self { clip, interp_frames, looping: false, leave_frames: 0, serial: 0, torso: false, sections: None, kept: false, paced: None, chest: None }
     }
 
     const fn looped(clip: usize, interp_frames: u8) -> Self {
@@ -2230,7 +2241,7 @@ impl FrameState {
         }
         if let Some(used) = self.player_use.as_ref().filter(|used| !used.stands()) {
             let (clip, interp_frames, looping) = used.clip();
-            return Some(PlayerClip { clip, interp_frames, looping, leave_frames: 3, serial: used.serial(), torso: false, sections: None, kept: false, paced: None });
+            return Some(PlayerClip { clip, interp_frames, looping, leave_frames: 3, serial: used.serial(), torso: false, sections: None, kept: false, paced: None, chest: None });
         }
         if let Some(swing) = &self.player_swing {
             return swing.clip(&self.player_moves);
@@ -4023,13 +4034,31 @@ impl FrameState {
         self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Put)
     }
 
+    /// His body lies so in the water.
+    fn lean(&self) -> pose::PoseMatrix {
+        let lean = self.player_swim.as_ref().map_or(0, |swim| swim.pitch);
+        pose::PoseMatrix { rotation: pose::rotation_from_binary_angles(lean as f32, 0.0, 0.0), ..pose::PoseMatrix::identity() }
+    }
+
+    /// A point of his body at rest, as he lies in the water.
+    fn leaned(&self, point: [i32; 3]) -> [i32; 3] {
+        let turn = self.lean().rotation;
+        [0, 1, 2].map(|row| (0..3).map(|axis| turn[row][axis] * point[axis] as f32).sum::<f32>().round() as i32)
+    }
+
+    /// The point inside his body as high as `at`, or the middle of it as he swims.
+    fn inside(&self, feet: [i32; 3], at: [i32; 3]) -> [i32; 3] {
+        self.player_swim.as_ref().map_or([feet[0], feet[1], at[UP]], |swim| swim.pelvis())
+    }
+
     /// The weapon he holds stays at his hand.
     fn carry_weapon(&mut self) {
         let Some((held, feet)) = self.player_held.zip(self.player_position()) else { return };
         let facing = self.player_facing.unwrap_or(1024);
         let lies = self.weapons.get(&held).is_some_and(crate::engine::weapons::Weapon::lies);
+        let hand = self.leaned(self.player_moves.hand);
         if let Ok(object) = self.live.get_mut(held) {
-            object.position = crate::engine::weapons::in_hand(feet, facing, self.player_moves.hand);
+            object.position = crate::engine::weapons::in_hand(feet, facing, hand);
             object.rotation = if lies { crate::engine::weapons::lying(facing) } else { [0, 0, ((facing + 0x400) & 0xfff) as i16] };
         }
     }
@@ -4201,8 +4230,8 @@ impl FrameState {
         }
         if let Some(mut toss) = self.player_toss.take() {
             if toss.stage != TossStage::Throw {
-                if self.current_input.is_pressed(InputButton::Crouch) {
-                    self.player_force = None;
+                // A bolt he cannot give up.
+                if self.player_force.is_none() && self.current_input.is_pressed(InputButton::Crouch) {
                     return true;
                 }
                 // While he looks around by hand he stands as he is (INFERRED).
@@ -4228,7 +4257,8 @@ impl FrameState {
             && self.player_use.is_none()
             && self.player_hold.is_none()
             && self.player_lift.is_none()
-            && self.player_devour.is_none();
+            && self.player_devour.is_none()
+            || self.floats();
         if !ready || !self.current_input.is_pressed(InputButton::Throw) {
             return false;
         }
@@ -4282,6 +4312,7 @@ impl FrameState {
     fn launch(&mut self, moves: &crate::player_moves::TossMoves) {
         use crate::engine::weapons::{grasped, hand_matrix, Missile};
         let Some(feet) = self.player_position() else { return };
+        let hand = self.lean().then(&hand_matrix(&moves.hand));
         if let Some(age) = self.player_force.take() {
             let facing = self.player_facing.unwrap_or(1024);
             let kind = self.blade().filter(|_| self.player_shot);
@@ -4289,10 +4320,11 @@ impl FrameState {
                 return;
             }
             let from = [0, 0, if kind.is_some() { -reaver::LEAVES } else { 0 }];
-            let (at, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand_matrix(&moves.hand), from);
+            let (at, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand, from);
             // What his hand is already beyond is the first thing it meets.
-            let blocked = self.world.collision.line_face([feet[0], feet[1], at[UP]], at).is_some();
-            let start = if blocked { [feet[0], feet[1], at[UP]] } else { at };
+            let inside = self.inside(feet, at);
+            let blocked = self.world.collision.line_face(inside, at).is_some();
+            let start = if blocked { inside } else { at };
             let missile = match self.look_way() {
                 Some(way) => Missile::aimed(way, moves.speed),
                 None => Missile::thrown(start, facing, self.throw_target(), moves.speed),
@@ -4308,16 +4340,17 @@ impl FrameState {
             None => Missile::thrown(at, facing, frame.throw_target(), moves.speed),
         };
         let grip = self.weapons.get(&held).map_or([0; 3], |weapon| weapon.grip);
-        let (hand, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand_matrix(&moves.hand), [0; 3]);
-        let (whole, rotation) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand_matrix(&moves.hand), grip);
+        let (palm, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand, [0; 3]);
+        let (whole, rotation) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand, grip);
         // His hand may be beyond a wall he stands at: then it just drops. Only
         // the foot of a long one may be in the wall behind him: then it leaves
         // from his hand.
-        let clear = |at: [i32; 3]| self.world.collision.line_clear([feet[0], feet[1], at[UP]], at);
-        let free = clear(hand);
-        let at = if clear(whole) { whole } else { hand };
+        let clear = |at: [i32; 3]| self.world.collision.line_clear(self.inside(feet, at), at);
+        let free = clear(palm);
+        let at = if clear(whole) { whole } else { palm };
+        let inside = self.inside(feet, at);
         if let Ok(object) = self.live.get_mut(held) {
-            (object.position, object.rotation) = if free { (at, rotation) } else { ([feet[0], feet[1], at[UP]], object.rotation) };
+            (object.position, object.rotation) = if free { (at, rotation) } else { (inside, object.rotation) };
         }
         if free {
             self.happens(held, Happening::Thrown);
@@ -4753,7 +4786,7 @@ impl FrameState {
     fn mouth(&self) -> Option<[i32; 3]> {
         let (devours, devour) = (self.player_moves.devours.as_ref()?, self.player_devour.as_ref()?);
         let feet = self.player_position().filter(|_| devour.sucking())?;
-        Some([feet[0], feet[1], feet[2] + devours.height])
+        Some(crate::engine::weapons::in_hand(feet, self.player_facing.unwrap_or(1024), self.leaned([0, 0, devours.height])))
     }
 
     /// What he sucked in feeds him.
@@ -4782,7 +4815,8 @@ impl FrameState {
             && self.player_jump.is_none()
             && self.player_swing.is_none()
             && self.player_use.is_none()
-            && self.player_hold.is_none();
+            && self.player_hold.is_none()
+            || self.floats();
         if free && self.current_input.is_pressed(InputButton::Devour) {
             self.player_crouching = false;
             self.climb_plays += 1;
@@ -6019,12 +6053,54 @@ impl FrameState {
             && at[UP] + self.player_moves.pelvis - water < -SWIM_DEPTH
     }
 
+    fn floats(&self) -> bool {
+        self.player_swim.as_ref().is_some_and(crate::engine::swim::Swim::floats)
+    }
+
+    /// He uses his hands no more.
+    fn drops_his_hands(&mut self) {
+        (self.player_toss, self.player_force, self.player_look, self.player_devour) = (None, None, None, None);
+    }
+
+    /// Under water the throw button aims what he has, as on the ground. He hangs there
+    /// while it lasts, and his body lies as his camera looks. Returns whether he does it.
+    fn tick_swim_toss(&mut self, player: LiveId, swims: &crate::player_moves::Swims) -> bool {
+        let (aimed, down) = (self.player_toss.is_some(), self.view_down());
+        if !self.tick_toss() {
+            return false;
+        }
+        if !aimed {
+            (self.player_look, self.player_devour) = (None, None);
+            self.player_swim.iter_mut().for_each(|swim| swim.aims(swims, down));
+        } else if self.player_toss.is_none() {
+            self.player_swim.iter_mut().for_each(|swim| swim.aimed(swims));
+        }
+        self.player_swim.iter_mut().for_each(|swim| swim.goes_on(swims));
+        self.tick_look();
+        self.place_swimmer(player);
+        true
+    }
+
+    fn place_swimmer(&mut self, player: LiveId) {
+        let Some((root, pitch, yaw)) = self.player_swim.as_ref().map(|swim| (swim.root(self.player_moves.pelvis), swim.pitch as f32, swim.facing as f32)) else { return };
+        self.set_player_at(player, root);
+        self.player_yaw = Some(pose::rotation_from_binary_angles(pitch, 0.0, yaw));
+    }
+
     /// The swim clip playing (`swim.rs`).
     fn swim_clip(&self) -> Option<PlayerClip> {
         let (swims, swim) = (self.player_moves.swims.as_ref()?, self.player_swim.as_ref()?);
         let gait = swim.stroke.gait(swims);
         let clip = PlayerClip::looped(gait.clips[0], gait.blend);
-        Some(PlayerClip { serial: swim.play.serial(), sections: Some(gait.clips), ..clip })
+        // His hands do something else meanwhile.
+        let throws = self.player_toss.as_ref().map(|toss| (toss.gait(), toss.gait().blend, toss.play.serial()));
+        let hands = throws.or_else(|| {
+            let (devours, devour) = self.player_moves.devours.as_ref().zip(self.player_devour.as_ref())?;
+            Some((devour.stage.gait(devours), devour.blend, devour.play.serial()))
+        });
+        let chest = hands.map(|(gait, blend, serial)| Chest { clip: gait.clips[1], blend, looping: gait.looping, serial });
+        let paced = Some(Paced { first: 0, clock: swim.clock() });
+        Some(PlayerClip { serial: swim.play.serial(), sections: Some(gait.clips), chest, paced, ..clip })
     }
 
     /// How deep his bone 1 is, for the scripts.
@@ -6049,9 +6125,14 @@ impl FrameState {
             return false;
         };
         let facing = self.player_facing.unwrap_or(1024);
+        let goes_on = plane == crate::engine::realm::Plane::Material && !self.player_health.dying();
+        if goes_on && self.floats() && self.tick_swim_toss(player, swims) {
+            return true;
+        }
         let mut swim = match self.player_swim.take() {
-            Some(swim) if plane == crate::engine::realm::Plane::Material && !self.player_health.dying() => swim,
+            Some(swim) if goes_on => swim,
             Some(_) => {
+                self.drops_his_hands();
                 self.player_jump = Some(PlayerJump::Air { speed: 0, angle: facing, control: 0 });
                 return false;
             }
@@ -6065,6 +6146,7 @@ impl FrameState {
                 };
                 let pelvis = [at[0], at[1], at[UP] + moves.pelvis];
                 (self.player_jump, self.player_crouching, self.player_air_clip) = (None, false, None);
+                self.drops_his_hands();
                 Swim::sink(swims, pelvis, facing, speed, self.player_vertical_velocity)
             }
             None => return false,
@@ -6075,6 +6157,8 @@ impl FrameState {
             jump_held: self.current_input.is_held(InputButton::Jump),
             crouch_pressed: self.current_input.is_pressed(InputButton::Crouch),
             crouch_held: self.current_input.is_held(InputButton::Crouch),
+            sneak_pressed: self.current_input.is_pressed(InputButton::Sneak),
+            sneak_held: self.current_input.is_held(InputButton::Sneak),
         };
         let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
         let walls: Vec<_> = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).collect();
@@ -6104,6 +6188,11 @@ impl FrameState {
             // The idle state: he stands on the floor.
             Out::Stands => self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, yaw)),
         }
+        // His legs swim on while he sucks souls. He stops where he leaves the deep.
+        if !self.floats() || !self.tick_devour() {
+            self.player_devour = None;
+        }
+        self.tick_look();
         true
     }
 
@@ -6129,6 +6218,8 @@ impl FrameState {
         let magnitude = stick_magnitude(self.current_input.stick());
         let part_way = magnitude < KEYBOARD_MAGNITUDE;
         let facing = self.player_facing.or(target).unwrap_or(1024);
+        // With something heavy he walks on the bottom.
+        let drags = self.player_abilities & climb::SWIM != 0 && self.deep_water(self.realm.player_plane());
         let mut play = |gait: &crate::player_moves::Gait| {
             self.strides += 1;
             Play::new(gait.clips[0], &gait.motion, gait.looping, self.strides)
@@ -6189,6 +6280,7 @@ impl FrameState {
                 Some(self.carry(travel))
             }
             (Stride::Pace(pace), Some(target)) => {
+                pace.drags = drags;
                 let forward = pace.tick(magnitude, gaits, &mut self.strides);
                 Some(self.walk_toward(target, forward))
             }
@@ -10104,6 +10196,100 @@ pub(crate) mod tests {
         assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pelvis()[2]), Some(-SURFACE_DEPTH));
     }
 
+    /// Afloat in deep water, with what he needs to throw a bolt and to suck souls.
+    fn afloat() -> FrameState {
+        let mut frame = wading(0);
+        let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] };
+        let upper = |clip: usize, looping: bool| crate::player_moves::Gait { clips: [0, clip, 0], blend: 4, looping, motion: motion.clone() };
+        let devours = crate::player_moves::Devours { draw: upper(78, false), armed: upper(94, false), hold: upper(79, true), gulp: upper(80, false), close: upper(47, false), height: 500 };
+        frame.set_player_moves(super::PlayerMoves { pelvis: 317, swims: Some(crate::engine::swim::tests::swims()), force: Some(toss_moves()), devours: Some(devours), ..Default::default() });
+        frame.obey_scene(crate::engine::scenes::PlayerOrder::Ability(4));
+        frame.player_abilities |= crate::engine::force::FORCE;
+        frame.player_facing = Some(1024);
+        run(&mut frame, 0, 2);
+        assert!(frame.floats());
+        frame
+    }
+
+    #[test]
+    fn under_water_he_aims_as_his_camera_looks_and_throws_from_where_he_hangs() {
+        let mut frame = afloat();
+        frame.follow_player(2250, 57);
+        run(&mut frame, 2, 10);
+        frame.player_swim.as_mut().expect("he swims").pitch = 0x600;
+        let down = frame.view_down();
+        frame.queue_input(InputEvent::press(InputButton::Throw));
+        run(&mut frame, 12, 1);
+        let at = frame.player_swim.as_ref().expect("he swims").pelvis();
+        let clip = frame.player_clip().expect("a clip");
+        assert_eq!((clip.sections, clip.chest.map(|chest| chest.clip)), (Some([63; 3]), Some(10)), "only his chest throws");
+        assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pitch), Some(down));
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        frame.turn_look(0, 0x100);
+        run(&mut frame, 13, 20);
+        assert!(frame.aims(), "a bolt is not given up");
+        assert_eq!(frame.player_swim.as_ref().map(|swim| (swim.pelvis(), swim.pitch)), Some((at, down)), "he hangs there");
+        assert_eq!(frame.look().map(|look| look.up), Some(0x100), "without the button to look");
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        frame.queue_input(InputEvent::release(InputButton::Throw));
+        run(&mut frame, 33, 10);
+        let from = frame.bolts()[0].at;
+        run(&mut frame, 43, 4);
+        let way = [0, 1, 2].map(|axis| f64::from(frame.bolts()[0].at[axis] - from[axis]));
+        let up = way[2].atan2(way[0].hypot(way[1])) * 4096.0 / std::f64::consts::TAU;
+        assert!((up - (0x100 - down) as f64).abs() < 8.0, "{up} {down}");
+        run(&mut frame, 47, 20);
+        assert!(!frame.aims() && frame.look().is_none());
+        assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pitch), Some(0x600), "he lies as he did before");
+    }
+
+    #[test]
+    fn his_legs_swim_on_while_he_sucks_souls() {
+        let mut frame = afloat();
+        frame.queue_input(InputEvent::press(InputButton::Devour));
+        run(&mut frame, 2, 30);
+        let chest = |frame: &FrameState| frame.player_clip().and_then(|clip| clip.chest).map(|chest| chest.clip);
+        assert_eq!(chest(&frame), Some(79));
+        frame.player_swim.as_mut().expect("he swims").pitch = 0x400;
+        frame.tick_look();
+        let (at, feet) = (frame.mouth().expect("he sucks"), frame.player_position().expect("player"));
+        assert_eq!([0, 1, 2].map(|axis| at[axis] - feet[axis]), [0, 500, 0], "before him, as he lies level: {at:?} {feet:?}");
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        run(&mut frame, 32, 3);
+        assert_eq!((clip_of(&frame), chest(&frame)), (Some(68), Some(79)));
+        let ring = |frame: &mut FrameState, at| {
+            frame.queue_input(InputEvent::press(InputButton::Glyphs));
+            frame.queue_input(InputEvent::release(InputButton::Glyphs));
+            tick(frame, at);
+            frame.ring().is_some()
+        };
+        assert!(!ring(&mut frame, 35), "his hands are busy");
+        // A coil takes his whole body.
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        run(&mut frame, 36, 12);
+        assert_eq!((clip_of(&frame), chest(&frame)), (Some(65), None));
+        assert!(!ring(&mut frame, 48));
+    }
+
+    #[test]
+    fn he_looks_around_as_he_swims() {
+        let mut frame = afloat();
+        frame.queue_input(InputEvent::press(InputButton::Look));
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        run(&mut frame, 2, 2);
+        let at = frame.player_position();
+        run(&mut frame, 4, 20);
+        assert!(frame.look().is_some() && frame.player_position() != at, "he swims on");
+        frame.queue_input(InputEvent::release(InputButton::Look));
+        run(&mut frame, 24, 1);
+        assert!(frame.look().is_none());
+        // The ring of the glyphs leaves him floating.
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        tick(&mut frame, 25);
+        assert!(frame.ring().is_some() && clip_of(&frame) == Some(63));
+    }
+
     #[test]
     fn a_weapon_changes_the_clips_of_his_chest_and_not_of_his_legs() {
         let row = |rows: &[(usize, [usize; 2])]| std::sync::Arc::new(rows.iter().copied().collect());
@@ -11244,7 +11430,7 @@ pub(crate) mod tests {
         let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 11] };
         let gait = |clip: usize, blend: u8| crate::player_moves::Gait { clips: [clip; 3], blend, looping: false, motion: motion.clone() };
         let hand = [[0x1000, 0, 0, 0], [0, 0, -0x1000, -200], [0, 0x1000, 0, 300]];
-        crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, reach: [[-0x200, 0x200], [-0x300, 0x300]], hand }
+        crate::player_moves::TossMoves { lift: None, aim: gait(10, 20), throw: gait(9, 2), release: 400, leave_blend: 10, speed: 344, reach: [[-0x200, 0x200], [-0x300, 0x300]], higher: 0, hand }
     }
 
     /// A unit with Dumah as its record 9, free, `at` a place.

@@ -26,6 +26,8 @@ const STEP: f32 = 0.25;
 pub struct Look {
     pub up: i64,
     pub left: i64,
+    /// How far the way that it goes up and down from is turned down, as he swims.
+    down: i64,
     view: SceneView,
 }
 
@@ -33,6 +35,10 @@ impl Look {
     fn turn(&mut self, left: i64, up: i64, [ups, lefts]: [[i64; 2]; 2]) {
         self.up = (self.up + up).clamp(ups[0], ups[1]);
         self.left = (self.left + left).clamp(lefts[0], lefts[1]);
+    }
+
+    fn way(&self, facing: i64) -> [f64; 3] {
+        way(facing + self.left, self.up - self.down)
     }
 
     pub(super) fn shift(&mut self, by: [i32; 3]) {
@@ -44,7 +50,7 @@ impl Look {
 
     /// The camera goes on toward its place behind `target`.
     fn follow(&mut self, target: [i32; 3], facing: i64, walls: &CollisionMesh) {
-        let way = way(facing + self.left, self.up);
+        let way = self.way(facing);
         let behind = |far: f64| [0, 1, 2].map(|axis| (f64::from(target[axis]) - way[axis] * far).round() as i32);
         let free = walls.line_hit(target, behind(DISTANCE + WALL_GAP)).map_or(DISTANCE, |part| ((DISTANCE + WALL_GAP) * part - WALL_GAP).max(0.0));
         let eye = behind(free);
@@ -84,6 +90,13 @@ impl FrameState {
         }
     }
 
+    /// How far down his camera looks, 4096 per turn.
+    pub(super) fn view_down(&self) -> i64 {
+        let Some(view) = self.camera.as_ref().map(crate::engine::follow_camera::FollowCamera::view) else { return 0 };
+        let [x, y, z] = [0, 1, 2].map(|axis| f64::from(view.target[axis] - view.eye[axis]));
+        ((-z).atan2(x.hypot(y)) * 4096.0 / std::f64::consts::TAU).round() as i64
+    }
+
     pub(super) fn look_view(&self) -> Option<SceneView> {
         self.player_look.map(|look| look.view)
     }
@@ -91,21 +104,25 @@ impl FrameState {
     /// Where a throw goes that he aims by hand.
     pub(super) fn look_way(&self) -> Option<[f64; 3]> {
         let look = self.player_look?;
-        Some(way(self.player_facing.unwrap_or(1024) + look.left, look.up))
+        Some(look.way(self.player_facing.unwrap_or(1024)))
     }
 
-    /// He begins to look, or ends. He has to stand still for it, or to aim.
+    /// He begins to look, or ends. He has to stand still for it, to aim, or to swim: then
+    /// he swims on, and what he throws there is always aimed by hand.
     pub(super) fn tick_look(&mut self) {
         let aiming = self.player_toss.is_some();
         let still = self.stride == Stride::Still && !self.player_moving && !self.player_crouching && self.free();
-        let can = self.current_input.is_held(InputButton::Look) && self.player_grounded && self.puppet.is_none() && !self.player_health.dying();
+        let swims = self.player_swim.as_ref().filter(|swim| swim.is_free());
+        let down = swims.zip(self.player_toss.as_ref()).map(|(swim, toss)| swim.pitch - toss.moves.higher);
+        let asks = self.current_input.is_held(InputButton::Look) && (self.player_grounded || swims.is_some());
+        let can = (asks || down.is_some()) && self.puppet.is_none() && !self.player_health.dying();
         // What he has begun to throw goes where he aimed it.
         let throwing = self.player_toss.as_ref().is_some_and(|toss| toss.stage == TossStage::Throw);
-        if !can || !(aiming || still) || throwing && self.player_look.is_none() {
+        if !can || !(aiming || still || swims.is_some()) || throwing && self.player_look.is_none() {
             self.player_look = None;
         } else if self.player_look.is_none() {
             let view = self.camera.as_ref().map(crate::engine::follow_camera::FollowCamera::view).unwrap_or_default();
-            self.player_look = Some(Look { up: 0, left: 0, view });
+            self.player_look = Some(Look { up: 0, left: 0, down: down.unwrap_or(0), view });
         }
         // The limits of what he aims with may be nearer.
         self.turn_look(0, 0);
@@ -115,6 +132,11 @@ impl FrameState {
     pub(super) fn tick_look_camera(&mut self) -> bool {
         let (Some(mut look), Some(feet)) = (self.player_look, self.player_position()) else { return false };
         let ready = self.player_toss.is_some().then(|| self.live.get(self.player_held?).ok().map(|weapon| weapon.position)).flatten();
+        // Swimming, over where his feet are when he is upright.
+        let feet = self.player_swim.as_ref().map_or(feet, |swim| {
+            let [x, y, z] = swim.pelvis();
+            [x, y, z - self.player_moves.pelvis]
+        });
         let target = ready.unwrap_or([feet[0], feet[1], feet[2] + HEIGHT]);
         look.follow(target, self.player_facing.unwrap_or(1024), self.world.camera_walls());
         self.player_look = Some(look);
