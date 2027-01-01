@@ -46,7 +46,7 @@ python -B tools/py/progress.py --write
 
 - [~] Walking, running, sneaking and turning, by key or stick ([notes](notes/player-physics.md))
 - [x] Jump, high jump and running jump
-- [~] Gliding, and rising air
+- [x] Gliding, and rising air
 - [~] Sliding down steep ground, with his gestures
 - [x] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
 - [x] Climbing walls, and over their top ([notes](notes/wall-climbing.md))

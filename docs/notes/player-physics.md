@@ -157,8 +157,13 @@ In the engine:
   glides, and the camera takes it all the while. Ledges and walls are looked for where he goes.
 - **The leap out of the water** is of the second kind, with `40` forward from the stick.
 
-In the engine: `FrameState::turn_in_jump` and `flies_to`. The turning in a fall without a
-jump, or after a glide, is not done.
+In the engine: `FrameState::turn_in_jump` and `flies_to`. In the fall after a glide he goes on turning
+as in the glide. The turning in a fall without a jump is not done.
+
+### The short jump (CONFIRMED)
+
+When the button is let go before a standing jump takes off, its speed up is two thirds: `102` in
+place of `154`. The high and the running jump have no such thing.
 
 ## 5c. Gliding (CONFIRMED, entry timing INFERRED)
 
@@ -189,15 +194,19 @@ toward the last target.
 **Exit.**
 - **Release:** the jump button's release message returns to the fall state
   with vertical acceleration `-16` (gravity), forward `0` and vertical speed
-  `0`. The release is deferred while the opening clip (`16`) is in its first
-  13 frames (not reproduced).
+  `0`. The release waits until the opening clip (`16`) has played 13 frames
+  after its 5 of blend, and does nothing if the button is held again by then.
 - **Landing:** the floor-contact message hands over to the fall state, which
   lands.
 
 **Animation.**
 - Entry plays clip `16`. When it ends, clip `18` loops.
-- Clips `43` / `44` lean right / left while the turn difference is non-zero.
-- The animation is not reproduced: the engine has no player clip switch yet.
+- Clips `43` / `44` lean right / left while the turn difference is non-zero, and then `18` again.
+
+**The sneak button** slows the glide (CONFIRMED), once the opening clip is over: in 4 frames the
+forward speed goes to `24`, and back to `52` when it is let go. He sinks as before. Clip `17`
+loops meanwhile. Not done: as he leaves a glide the six bones of his wings follow the next clip late, over 3, 6
+and 9 frames.
 
 **Air control (standing jump).** Physics mode 4 sets the facing to the stick
 target directly; there is no turn rate. The engine's instant air-control turn
@@ -390,13 +399,8 @@ not checked. Its dust (`dusta`) is an object of its own.
   keyframed root motion of the button gaits (§5) is not reproduced. A large
   reversal may enter a turn-around state in the original (not traced); the
   engine just turns while walking.
-- **Gliding extras.** The glide's opening-clip release delay, its animation,
-  and wall hits during a glide (a message that ramps the speeds over 10
-  frames) are not reproduced.
-- **Other jumps and moves.** Swimming, the crouch state's own animation, and
-  the short hop (a two-thirds vertical velocity in one branch) are not
-  reproduced. Hanging from ledges is in `ledges.md` and climbing walls in
-  `wall-climbing.md`.
+- **Other moves.** Swimming is in `swimming.md`, hanging from ledges in `ledges.md` and climbing
+  walls in `wall-climbing.md`.
 - **Body against walls.** His two body spheres meet them where the clip of his legs has
   them (§7). On the ground only the part of the push along the ground counts.
 - **Message order.** Whether take-off lands on the 16th or the 17th tick
