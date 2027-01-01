@@ -156,7 +156,7 @@ impl MonsterBrain {
     }
 
     /// State 20: it waits under the ground. Where that is hard it walks about.
-    pub(super) fn hides_under(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, noticed: bool) {
+    pub(super) fn hides_under(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
         if std::mem::take(&mut self.burrow.begins) && self.burrow.ground.soft {
             return self.sinks();
         }
@@ -164,9 +164,6 @@ impl MonsterBrain {
             Some(Phase::Sinks { .. }) => {
                 if self.has_sunk() {
                     self.burrow.phase = Some(Phase::Under);
-                }
-                if noticed {
-                    self.setup.behaviour = self.setup.triggered_behaviour;
                 }
             }
             Some(_) => match (self.setup.behaviour, enemy) {

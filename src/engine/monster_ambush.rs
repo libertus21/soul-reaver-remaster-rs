@@ -13,7 +13,7 @@ pub const WAITS: u8 = 4;
 pub const SPRINGS: u8 = 8;
 const ROAMS: u8 = 2;
 /// No behaviour is set.
-const NONE: u8 = 0xff;
+pub(super) const NONE: u8 = 0xff;
 /// The clips it can come out with instead of its attack.
 const COMES_OUT: [usize; 2] = [0x28, 0x29];
 const FULL_TURN: i64 = 0x2000;
@@ -90,6 +90,8 @@ impl MonsterBrain {
         let variant = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index));
         self.fight.attack = variant.and_then(|variant| variant.combat.as_ref()?.spring);
         self.start_attack();
+        // Its time to follow him has passed from the start.
+        self.fight.began = 0;
         self.breaks_out();
         if self.setup.behaviour == SPRINGS {
             self.setup.behaviour = self.setup.after_spring.unwrap_or(self.setup.initial_behaviour);
@@ -171,6 +173,45 @@ mod tests {
         let mut brain = hidden(0);
         brain.setup.triggered_behaviour = 11;
         assert_eq!(stands_at(&mut brain, -900, 10)[..2], [HIDING, 1]);
+    }
+
+    #[test]
+    fn it_springs_without_following_one_in_the_stance() {
+        let follows = |state: i32| {
+            let mut brain = hidden(0);
+            Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).attacks[0].follows = 30;
+            let (walls, mut aside) = (CollisionMesh::default(), prey(-900));
+            brain.refresh_senses([0; 3], &aside, &walls);
+            (0..200).for_each(|_| brain.pass_time());
+            brain.fight.attack = Some(0);
+            brain.switch(state);
+            brain.run_pending_entry();
+            (aside.position[0], aside.guard.stance) = (900, true);
+            brain.think([0; 3], &aside, None, &walls);
+            assert_eq!(brain.state(), state);
+            brain.facing() != 0
+        };
+        assert!(follows(6) && !follows(SPRINGING));
+    }
+
+    #[test]
+    fn only_raziel_calls_up_what_it_was_placed_for() {
+        let behaviour = |state: i32, his: bool, triggered: u8| {
+            let mut brain = hidden(0);
+            (brain.setup.behaviour, brain.setup.triggered_behaviour) = (1, triggered);
+            brain.switch(state);
+            brain.run_pending_entry();
+            brain.refresh_senses([0; 3], &prey(-900), &CollisionMesh::default());
+            if !his {
+                brain.setup.variant.enemies = 0;
+            }
+            brain.think([0; 3], &prey(-900), None, &CollisionMesh::default());
+            brain.setup.behaviour
+        };
+        assert_eq!(behaviour(2, true, SPRINGS), SPRINGS);
+        assert_eq!(behaviour(13, true, SPRINGS), SPRINGS, "as it fights too");
+        assert_eq!(behaviour(2, true, NONE), 1);
+        assert_eq!(behaviour(2, false, SPRINGS), 1);
     }
 
     #[test]
