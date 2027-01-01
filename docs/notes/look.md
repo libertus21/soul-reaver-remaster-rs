@@ -8,6 +8,8 @@
 - He stands on the floor, in his idle clip, or he aims something he throws.
   Swimming he can too, under water and at the surface, and then he swims on. What he throws
   there is always aimed this way ([swimming](swimming.md) §3b).
+- When he cannot look, the button puts the camera behind him
+  ([follow-camera](follow-camera.md) §5).
 - While he looks he does not walk. The aim button takes him straight to aiming, and
   he goes on looking.
 
@@ -19,7 +21,7 @@
 | that point | `0x200` over his feet; with a weapon ready, the weapon |
 | its angles | his own angle and the look's, added |
 | a wall behind him | the eye comes nearer |
-| when he lets go | the distance and the tilt it had before, and behind him |
+| when he lets go | the distance and the tilt it had before, and behind him ([follow-camera](follow-camera.md) §5) |
 
 So it is no view through his eyes: he stays in the picture, from the back.
 Our camera goes a quarter of the way to its place in each tick (INFERRED). The

@@ -128,9 +128,9 @@ impl FrameState {
         self.turn_look(0, 0);
     }
 
-    /// The camera at his shoulder. Returns whether it is there.
-    pub(super) fn tick_look_camera(&mut self) -> bool {
-        let (Some(mut look), Some(feet)) = (self.player_look, self.player_position()) else { return false };
+    /// The camera at his shoulder. Returns its eye and the point that it goes round.
+    pub(super) fn tick_look_camera(&mut self) -> Option<SceneView> {
+        let (mut look, feet) = (self.player_look?, self.player_position()?);
         let ready = self.player_toss.is_some().then(|| self.live.get(self.player_held?).ok().map(|weapon| weapon.position)).flatten();
         // Swimming, over where his feet are when he is upright.
         let feet = self.player_swim.as_ref().map_or(feet, |swim| {
@@ -140,7 +140,7 @@ impl FrameState {
         let target = ready.unwrap_or([feet[0], feet[1], feet[2] + HEIGHT]);
         look.follow(target, self.player_facing.unwrap_or(1024), self.world.camera_walls());
         self.player_look = Some(look);
-        true
+        Some(SceneView { target: target.map(|axis| axis as f32), ..look.view })
     }
 }
 

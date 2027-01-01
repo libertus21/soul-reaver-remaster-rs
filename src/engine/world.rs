@@ -73,6 +73,8 @@ pub struct World {
     pub gratings: Option<CollisionMesh>,
     /// The faces in the shade, alone.
     pub shades: Option<CollisionMesh>,
+    /// The floors that tilt the camera.
+    pub slopes: Option<CollisionMesh>,
     /// The faces that a monster can come out of, alone.
     pub soft: Option<CollisionMesh>,
     /// The faces Raziel can climb, alone (`docs/notes/wall-climbing.md`).
@@ -137,7 +139,7 @@ impl World {
             let (vertices, faces) = self.room.moved(vertices, faces);
             CollisionMesh::of_room(&vertices, &faces, &flags)
         });
-        [self.shades, self.soft] = [&self.room.shaded, &self.room.stings].map(|which| {
+        [self.shades, self.soft, self.slopes] = [&self.room.shaded, &self.room.stings, &self.room.slopes].map(|which| {
             which.contains(&true).then(|| {
                 let faces = self.room.faces_for(Who::Raziel).filter(|(face, _)| which.get(*face).copied().unwrap_or(false));
                 let (vertices, faces) = self.room.moved(vertices, faces.collect());
@@ -234,6 +236,7 @@ impl World {
             bars: None,
             gratings: None,
             shades: None,
+            slopes: None,
             soft: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),
@@ -314,6 +317,7 @@ impl World {
             bars: None,
             gratings: None,
             shades: None,
+            slopes: None,
             soft: None,
             climbable: CollisionMesh::default(),
             room: RoomTriangles::default(),

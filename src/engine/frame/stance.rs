@@ -110,14 +110,23 @@ impl FrameState {
         near
     }
 
+    /// Where the enemy is that he faces.
+    pub(super) fn foe_at(&self) -> Option<[i32; 3]> {
+        self.place_of(self.foe.target?)
+    }
+
+    fn place_of(&self, who: Who) -> Option<[i32; 3]> {
+        let there = self.afar.iter().find(|afar| afar.who == who).map(|afar| afar.at);
+        there.or_else(|| Some(self.live.get(who.id).ok()?.position).filter(|_| who == self.who(who.id)))
+    }
+
     /// The angle to the enemy he faces.
     fn toward_foe(&self) -> Option<i64> {
         self.toward(self.foe.target?)
     }
 
     fn toward(&self, who: Who) -> Option<i64> {
-        let there = self.afar.iter().find(|afar| afar.who == who).map(|afar| afar.at);
-        let there = there.or_else(|| Some(self.live.get(who.id).ok()?.position).filter(|_| who == self.who(who.id)))?;
+        let there = self.place_of(who)?;
         Some((perception::facing_toward(self.player_position()?, there) - 0x400) & 0xfff)
     }
 

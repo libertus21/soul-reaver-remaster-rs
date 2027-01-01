@@ -864,6 +864,7 @@ pub struct FrameState {
     /// is read in the axes of the world.
     follows: Option<[i32; 2]>,
     camera: Option<FollowCamera>,
+    camera_mouse: bool,
     view: CullView,
     stats: FrameStats,
     scratch: FrameScratch,
@@ -1188,6 +1189,7 @@ impl FrameState {
             player_fell: 0,
             follows: None,
             camera: None,
+            camera_mouse: false,
             view: CullView::default(),
             stats: FrameStats::default(),
             scratch: FrameScratch::default(),
@@ -1437,6 +1439,11 @@ impl FrameState {
         self.look_view().or_else(|| self.camera.as_ref().map(FollowCamera::view))
     }
 
+    /// Whether the player turns it with a mouse: then it tilts faster.
+    pub fn camera_by_mouse(&mut self, mouse: bool) {
+        self.camera_mouse = mouse;
+    }
+
     /// The player turns that camera.
     pub fn turn_camera(&mut self, yaw: i64, tilt: i32) {
         if let Some(camera) = &mut self.camera {
@@ -1447,12 +1454,25 @@ impl FrameState {
     /// Put that camera behind him when there is none, or when it has lost him.
     fn meet_camera(&mut self) -> Option<Followed> {
         let ([distance, tilt], feet) = (self.follows?, self.player_position()?);
+        let gliding = matches!(self.player_jump, Some(PlayerJump::Glide { .. }));
+        let holds_on = self.player_climb.is_some() || self.player_ledge.is_some() || self.player_swim.is_some();
+        let airborne = !self.player_grounded && !gliding && !holds_on;
         let who = Followed {
             feet,
             facing: self.player_facing.unwrap_or(1024),
-            in_the_air: !self.player_grounded,
+            in_the_air: airborne,
+            ground: airborne.then(|| self.floor_near(self.player?, feet, i32::MAX / 2)).flatten(),
+            gliding,
+            hanging: self.player_ledge.is_some(),
+            sneaking: matches!(self.stride, Stride::Creep { low: false, .. }),
+            holds: self.player_hold.as_ref().is_some_and(|hold| !hold.struck()),
+            foe: self.player_stance.and_then(|_| self.foe_at()),
+            gate: self.gate().is_some(),
+            slope: self.player_grounded.then(|| self.slope_under(feet)).flatten(),
+            looks: self.current_input.is_held(InputButton::Look) && self.player_look.is_none(),
+            mouse: self.camera_mouse,
             pushing: self.current_input.stick()[1] > 0,
-            slow: self.player_crouching || matches!(self.stride, Stride::Creep { .. }) || self.player_swim.is_some(),
+            slow: self.player_crouching || gliding || self.player_stance.is_some() || matches!(self.stride, Stride::Creep { .. }) || self.player_swim.is_some(),
             swimming: self.player_swim.as_ref().and_then(|swim| {
                 let at_surface = swim.phase == crate::engine::swim::Phase::Surface;
                 Some(crate::engine::follow_camera::Swimming { pelvis: swim.pelvis(), pitch: swim.pitch, at_surface, water: self.world.level.water? })
@@ -1469,16 +1489,21 @@ impl FrameState {
     fn tick_camera(&mut self) {
         let Some(who) = self.meet_camera() else { return };
         let Some(mut camera) = self.camera.take() else { return };
-        let looks = self.tick_look_camera();
-        match self.scene_camera() {
-            Some(view) => camera.lend(view, who),
-            None if looks => {
-                camera.lend(self.look_view().unwrap_or_default(), who);
-                camera.go_behind(who.facing);
-            }
-            None => camera.tick(who, &[self.world.camera_walls(), &self.sight_beyond]),
+        let look = self.tick_look_camera();
+        match (self.scene_camera(), look) {
+            (Some(view), _) => camera.lend(view, who),
+            (None, Some(view)) => camera.lend_to_look(view, who),
+            (None, None) => camera.tick(who, &[self.world.camera_walls(), &self.sight_beyond]),
         }
         self.camera = Some(camera);
+    }
+
+    /// The ground that he stands on, if it is one that tilts the camera: its normal.
+    fn slope_under(&self, feet: [i32; 3]) -> Option<[i32; 3]> {
+        let most = feet[UP].saturating_add(shadows::ABOVE);
+        let (height, normal) = self.world.slopes.as_ref()?.highest_normal(feet[HORIZONTAL_A], feet[HORIZONTAL_B], most)?;
+        let steep = normal[UP] < crate::engine::follow_camera::LEVEL_GROUND;
+        (steep && self.floor_near(self.player?, feet, shadows::BELOW) == Some(height)).then_some(normal)
     }
 
     /// Where a stick `[right, forward]` points, as a movement angle: up is away
@@ -12814,6 +12839,27 @@ pub(crate) mod tests {
         }
         let turned = frame.player_position().expect("the player is bound");
         assert!(turned[1] > on[1] + 500, "and the mouse turns that too: {turned:?}");
+    }
+
+    #[test]
+    fn the_look_button_puts_the_camera_behind_him_as_he_runs() {
+        let mut frame = frame();
+        frame.follow_player(1600, 57);
+        frame.face_player(0.0);
+        tick(&mut frame, 0);
+        frame.turn_camera(1500, 0);
+        let yaw = |frame: &FrameState| frame.camera.as_ref().expect("a camera").yaw();
+        assert_eq!(yaw(&frame), 1500);
+        frame.queue_input(InputEvent::press(InputButton::Right));
+        (1..30).for_each(|index| tick(&mut frame, index));
+        frame.queue_input(InputEvent::press(InputButton::Look));
+        (30..34).for_each(|index| tick(&mut frame, index));
+        assert!(frame.look().is_none(), "he runs");
+        let (facing, before) = (frame.player_facing.expect("he faces somewhere"), yaw(&frame));
+        frame.queue_input(InputEvent::release(InputButton::Look));
+        (34..60).for_each(|index| tick(&mut frame, index));
+        let [was, is] = [before, yaw(&frame)].map(|yaw| crate::engine::player_physics::angle_diff(yaw, facing).abs());
+        assert!(was > 700 && is < 250, "{was} {is}");
     }
 
     #[test]
