@@ -267,9 +267,9 @@ impl MonsterBrain {
         self.is_free() || !self.is_a_lord()
     }
 
-    /// Whether Raziel meets it in this realm. Dumah and Melchiah are in both.
+    /// Whether Raziel meets it in this realm. Dumah, Melchiah and Zephon are in both.
     pub fn is_in(&self, spectral: bool) -> bool {
-        self.dumah.is_some() || self.melchiah.is_some() || self.setup.spectral == spectral
+        self.dumah.is_some() || self.melchiah.is_some() || self.zephon.is_some() || self.setup.spectral == spectral
     }
 
     /// Which realm Raziel is in, and whether he is in the same unit. In a change of

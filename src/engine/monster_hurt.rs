@@ -674,7 +674,7 @@ impl MonsterBrain {
 
     /// Whether blows leave marks on it. Those of the bosses and the ghosts do not.
     pub fn is_marked(&self) -> bool {
-        self.blood() == Blood::Red && self.zephon.is_none() && self.melchiah.is_none()
+        self.blood() == Blood::Red && self.melchiah.is_none()
     }
 
     /// What it loses in this frame.

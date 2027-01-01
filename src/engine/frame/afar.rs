@@ -174,10 +174,13 @@ impl FrameState {
     pub(super) fn foes(&self) -> impl Iterator<Item = (Who, [i32; 3], i32)> + '_ {
         let own = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !brain.defeated() && !self.cast.away(**id));
         let own = own.filter_map(|(&id, brain)| {
-            let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
-            Some((self.who(id), self.live.get(id).ok()?.position, pelvis))
+            let at = self.live.get(id).ok()?.position;
+            let faced = brain.faced(at)?;
+            // Of a leg of Zephon it is the place itself.
+            let pelvis = brain.setup.moves.as_ref().filter(|_| faced == at).map_or(0, |moves| moves.pelvis);
+            Some((self.who(id), faced, pelvis))
         });
-        own.chain(self.afar.iter().filter(|afar| afar.reachable && !afar.down).map(|afar| (afar.who, afar.at, afar.pelvis)))
+        own.chain(self.afar.iter().filter(|afar| afar.reachable && !afar.down && afar.kind != crate::engine::zephon::LEG).map(|afar| (afar.who, afar.at, afar.pelvis)))
     }
 
     /// Those that he can touch, of any unit, where they are and what he can do to them.

@@ -115,10 +115,8 @@ impl MonsterBrain {
     fn both_realms(&self) -> Option<[i32; 2]> {
         if self.is_dumah() {
             Some([0; 2])
-        } else if self.is_leg() {
+        } else if self.zephon.is_some() {
             Some([self.peek.shows(), fading::ALL - self.peek.shows()])
-        } else if self.is_zephon() {
-            Some([0, fading::ALL])
         } else {
             self.haze_of_melchiah()
         }
@@ -151,8 +149,9 @@ impl MonsterBrain {
         if frame {
             self.fading.frame();
         }
-        if self.is_leg() {
+        if self.zephon.is_some() {
             self.peek.tick(realm);
+            self.zephon_sees(realm);
         }
     }
 

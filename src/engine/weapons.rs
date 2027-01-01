@@ -443,6 +443,10 @@ pub struct Missile {
     rest: [i64; 3],
     /// It hit something, or was let go: it only falls.
     pub falls: bool,
+    /// What it gains each frame as it falls.
+    pull: i64,
+    /// It points the way that it falls.
+    pub turns: bool,
     age: u32,
 }
 
@@ -458,23 +462,23 @@ impl Missile {
         } else {
             gap.map(|part| part / across)
         };
-        Self { velocity: ahead.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, age: 0 }
+        Self { velocity: ahead.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, age: 0 }
     }
 
     /// Thrown the way that he looks.
     pub fn aimed(way: [f64; 3], speed: i64) -> Self {
-        Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, age: 0 }
+        Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, age: 0 }
     }
 
     /// It leaves something that looks along `facing`, 0 along `-y`: so fast
-    /// ahead and up in a frame, and then it falls.
-    pub fn tossed(facing: i64, [ahead, up]: [i64; 2]) -> Self {
+    /// ahead and up in a frame, and then it falls, this much faster each frame.
+    pub fn tossed(facing: i64, [ahead, up, pull]: [i64; 3]) -> Self {
         let [x, y] = crate::engine::perception::turned([0, -(ahead as i32), 0], facing);
-        Self { velocity: [x, y, up << 12], ..Self::dropped() }
+        Self { velocity: [x, y, up << 12], pull, turns: true, ..Self::dropped() }
     }
 
     pub fn dropped() -> Self {
-        Self { velocity: [0; 3], rest: [0; 3], falls: true, age: 0 }
+        Self { velocity: [0; 3], rest: [0; 3], falls: true, pull: FALL, turns: false, age: 0 }
     }
 
     /// The angles of a thing that looks where it flies.
@@ -497,7 +501,7 @@ impl Missile {
         if self.age > FLIGHT_TICKS {
             return None;
         }
-        let gained = if self.falls { FALL * T } else { 0 };
+        let gained = if self.falls { self.pull * T } else { 0 };
         let travel = [0, 1, 2].map(|axis| {
             let extra = if axis == 2 { gained * T / 8192 } else { 0 };
             let total = self.velocity[axis] * T / 4096 + extra + self.rest[axis];
