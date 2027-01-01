@@ -84,14 +84,14 @@ impl FrameState {
         self.arms.iter().find(|(_, arm)| **arm == Arm { holder, hand }).map(|(&id, _)| id)
     }
 
-    /// The knife in its right hand leaves it.
-    pub(super) fn throw_knife(&mut self, holder: LiveId) -> Option<Weapon> {
+    /// The knife in its right hand leaves it, from where and as it holds it.
+    pub(super) fn throw_knife(&mut self, holder: LiveId) -> Option<(Weapon, LiveObject)> {
         let id = self.armed(holder, RIGHT)?;
         self.arms.remove(&id);
-        self.live.despawn(id).ok()?;
+        let held = self.live.despawn(id).ok()?;
         let knife = self.weapons.remove(&id)?;
         self.spare_knife = Some(knife.clone());
-        Some(knife)
+        Some((knife, held))
     }
 
     /// It needs a knife in its right hand: the one in its left, or else a new one.

@@ -82,13 +82,15 @@ impl MonsterBrain {
             }
             return None;
         }
+        // What it throws leaves it as it stands, before it turns on.
+        let facing = self.facing();
         self.turn_toward(position, prey.position);
         let frame = self.setup.moves.as_ref().and_then(|moves| moves.clip(play.anim)).map_or(0, |clip| clip.frame_at(play.time()));
         if self.throw.gone || self.throw.clip != opens.0 || frame < opens.1 {
             return None;
         }
         (self.throw.gone, self.throw.empty) = (true, once);
-        Some(Shot { from: perception::body_point(position, from, self.facing()), at: prey.position, speed, what })
+        Some(Shot { from: perception::body_point(position, from, facing), at: prey.position, speed, what })
     }
 
     /// State 28's entry.
@@ -105,7 +107,7 @@ impl Ranged {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::engine::collision::CollisionMesh;
     use crate::engine::monster_fight::tests::fighter;
@@ -121,7 +123,7 @@ mod tests {
         shots.collect()
     }
 
-    fn thrower(once: bool) -> MonsterBrain {
+    pub fn thrower(once: bool) -> MonsterBrain {
         let mut brain = fighter(2);
         let mut moves = brain.setup.moves.as_deref().expect("moves").clone();
         moves.variants[0].combat.as_mut().expect("combat").ranged = Some(0);

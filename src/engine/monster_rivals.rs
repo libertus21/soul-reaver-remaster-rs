@@ -14,7 +14,7 @@ const MOST: usize = 5;
 const NOTICED: u32 = 0xB;
 /// The sense of one of its allies that is not far.
 const KIN: u8 = 0x02;
-/// One this near to the line on which it throws stands in the way.
+/// It throws nothing with one behind it that is not this far to its side.
 const IN_THE_WAY: i64 = 200;
 
 /// A monster that another one knows of.
@@ -145,13 +145,14 @@ impl MonsterBrain {
         self.blamed = who;
     }
 
-    /// Somebody that it knows of stands nearer than its enemy, in front of it.
+    /// Somebody that it knows of stands nearer than its enemy and behind it. That is what
+    /// the original asks, with a side that has a sign: in front of it nobody is in the way.
     pub(super) fn line_is_taken(&self, enemy: &Sensed) -> bool {
         let him = self.sensed().filter(|_| self.rival.is_some());
         let others = self.rivals.iter().filter(|rival| Some(rival.who) != self.rival).map(|rival| &rival.record);
         others.chain(him).any(|record| {
             let [aside, behind, _] = record.local;
-            record.distance < enemy.distance && behind < 0 && aside.abs() < IN_THE_WAY
+            record.distance < enemy.distance && behind > 0 && aside < IN_THE_WAY
         })
     }
 
@@ -298,9 +299,9 @@ mod tests {
     }
 
     #[test]
-    fn a_nearer_one_in_front_is_in_the_way() {
+    fn a_nearer_one_behind_it_keeps_it_from_throwing() {
         let record = |aside: i64, ahead: i64| Sensed { distance: ahead.abs(), local: [aside, -ahead, 0], senses: SEEN, fresh: false, expires: 0 };
-        for (aside, ahead, taken) in [(0, 500, true), (250, 500, false), (0, -500, false), (0, 1500, false)] {
+        for (aside, ahead, taken) in [(0, 500, false), (0, -500, true), (250, -500, false), (-250, -500, true), (0, -1500, false)] {
             let mut brain = hunter();
             let [enemy, other] = [1, 2].map(somebody);
             brain.rivals = vec![Rival { who: enemy, record: record(0, 1000), enemy: true }, Rival { who: other, record: record(aside, ahead), enemy: false }];

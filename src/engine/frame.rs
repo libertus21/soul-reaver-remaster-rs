@@ -3492,7 +3492,7 @@ impl FrameState {
                 }
             }
             let pelvis_there = foe.map_or(self.player_moves.pelvis, |foe| foe.pelvis);
-            shots.extend(act.shot.map(|shot| (*id, brain.facing(), Shot { at: [shot.at[0], shot.at[1], shot.at[UP] + pelvis_there], ..shot }, object.position)));
+            shots.extend(act.shot.map(|shot| (*id, Shot { at: [shot.at[0], shot.at[1], shot.at[UP] + pelvis_there], ..shot }, object.position)));
             draws.extend(act.draws.then_some(*id));
             drains += act.drains.filter(|_| foe.is_none()).unwrap_or(0);
             shakes |= act.shakes;
@@ -3593,7 +3593,7 @@ impl FrameState {
         for id in draws {
             self.draw_knife(id);
         }
-        for (id, facing, shot, feet) in shots {
+        for (id, shot, feet) in shots {
             // It flies at the middle of its enemy.
             let at = shot.at;
             self.bolts_thrown += 1;
@@ -3604,14 +3604,16 @@ impl FrameState {
                 Flies::Bolt(kind) => hostile(kind),
                 Flies::Arrow => Bolt { thing: Some(Thing::Arrow), ..hostile(None) },
                 Flies::Knife => {
-                    let bolt = hostile(None);
-                    let Some(knife) = self.throw_knife(id) else { continue };
+                    let Some((knife, held)) = self.throw_knife(id) else { continue };
+                    let bolt = Bolt { by, ..Bolt::hostile(held.position, at, shot.speed, number, None) };
                     let radius = knife.edges.iter().map(|edge| edge.radius).max().unwrap_or(0);
-                    Bolt { thing: Some(Thing::Knife(radius, facing)), foe: Some(knife.damage), ..bolt }
+                    Bolt { thing: Some(Thing::Knife(radius, held.rotation)), foe: Some(knife.damage), ..bolt }
                 }
             };
-            // With a wall between it and its hand nothing flies.
-            if self.world.collision.line_face([feet[0], feet[1], shot.from[UP]], shot.from).is_none() {
+            // With a wall between it and its knife that one is lost. What is new in its
+            // hand is not asked about.
+            let held = matches!(shot.what, Flies::Knife);
+            if !held || self.world.collision.line_face([feet[0], feet[1], bolt.at[UP]], bolt.at).is_none() {
                 self.bolts.push(bolt);
             }
         }
