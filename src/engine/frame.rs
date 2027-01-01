@@ -1097,6 +1097,7 @@ pub struct FrameState {
     gate_seen: bool,
     guest_blow: Option<(i64, [i32; 3])>,
     guest_holds: u64,
+    guest_stuns: u64,
     guest_burned: Option<i64>,
     guest_drains: i64,
     /// What Zephon makes in his fight.
@@ -1108,6 +1109,9 @@ pub struct FrameState {
     player_held_for: u64,
     /// The light of Kain burns him: its clip, and the ticks since it began.
     player_burned: Option<(u64, u64)>,
+    /// Dumah stopped him: the same of that clip, and a stop that waits for his hands.
+    player_stunned: Option<(u64, u64)>,
+    stun_waits: Option<u64>,
 }
 
 impl FrameState {
@@ -1327,6 +1331,7 @@ impl FrameState {
             gate_seen: false,
             guest_blow: None,
             guest_holds: 0,
+            guest_stuns: 0,
             guest_burned: None,
             guest_drains: 0,
             brood: brood::Brood::default(),
@@ -1334,6 +1339,8 @@ impl FrameState {
             visitor_sight: 0,
             player_held_for: 0,
             player_burned: None,
+            player_stunned: None,
+            stun_waits: None,
         };
         if Realm::is_underworld_unit(&state.world.level.name) {
             state.realm = Realm::settled_spectral();
@@ -1811,6 +1818,7 @@ impl FrameState {
             main.script_place = main.script_place.or(used);
         }
         main.hold_him(std::mem::take(&mut self.guest_holds));
+        main.stun_him(std::mem::take(&mut self.guest_stuns));
         main.burn_him(self.guest_burned.take());
         main.shocks.append(&mut self.shocks);
         main.drain_him(std::mem::take(&mut self.guest_drains));
@@ -2218,7 +2226,7 @@ impl FrameState {
             // The dying state: clip 214 with 3 interpolation frames, once.
             return Some(PlayerClip::once(214, 3));
         }
-        if let Some(clip) = self.burned_clip().or_else(|| self.egg_clip()).or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()).or_else(|| self.shove_clip()) {
+        if let Some(clip) = self.burned_clip().or_else(|| self.stunned_clip()).or_else(|| self.egg_clip()).or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()).or_else(|| self.shove_clip()) {
             return Some(clip);
         }
         if let (Some(ledges), Some(hang)) = (self.player_moves.ledges.as_ref(), self.player_ledge.as_ref()) {
@@ -3359,7 +3367,7 @@ impl FrameState {
         self.ready_arms();
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
-        let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
+        let (mut stuns, mut holds, mut drains, mut shakes, mut bursts) = (0, 0, 0, false, false);
         let (mut burned, mut jolts) = (None, Vec::new());
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
@@ -3409,7 +3417,8 @@ impl FrameState {
                 }
             }
             wounds.extend(brain.take_flow(*id));
-            holds = holds.max(act.holds.unwrap_or(0));
+            let stops = if brain.is_dumah() { &mut stuns } else { &mut holds };
+            *stops = act.holds.unwrap_or(0).max(*stops);
             let spheres = brain.setup.moves.as_ref().map(|moves| Body::of(&moves.body));
             let body = spheres.flatten().unwrap_or_default();
             let bars = self.world.bars.as_ref().filter(|_| brain.is_ghost().is_some());
@@ -3544,8 +3553,10 @@ impl FrameState {
         self.part_from_player(&stood, &prey);
         if self.guest.is_some() {
             self.guest_holds = self.guest_holds.max(holds);
+            self.guest_stuns = self.guest_stuns.max(stuns);
         } else {
             self.hold_him(holds);
+            self.stun_him(stuns);
         }
         self.burn_him(burned);
         jolts.into_iter().for_each(|jolt| self.shake_pad(jolt));
@@ -4703,7 +4714,8 @@ impl FrameState {
             } else {
                 let [push_distance, push_frames] = weapon.push;
                 let damage = weapon.damage(0x1000);
-                self.player_hits += u64::from(brain.take_blow(at, Blow { from, damage, push_distance, push_frames, fire: false }));
+                let pelted = brain.dumah_pelted();
+                self.player_hits += u64::from(pelted.unwrap_or_else(|| brain.take_blow(at, Blow { from, damage, push_distance, push_frames, fire: false })));
             }
             self.missiles.insert(id, crate::engine::weapons::Missile::dropped());
         }
@@ -5393,6 +5405,7 @@ impl FrameState {
         let held = self.puppet.is_some() || self.player_held_for > 0;
         self.player_held_for = self.player_held_for.saturating_sub(1);
         self.player_burned = self.player_burned.filter(|_| self.player_held_for > 0).map(|(serial, ticks)| (serial, ticks + 1));
+        self.player_stunned = self.player_stunned.filter(|_| self.player_held_for > 0 && self.puppet.is_none()).map(|(serial, ticks)| (serial, ticks + 1));
         self.current_input = if held { InputFrame::NONE } else { self.pad };
     }
 
@@ -6553,6 +6566,7 @@ impl FrameState {
         // Down a face too steep to stand on he hears no button either.
         let skids = slide.filter(|_| !slides);
         self.tick_blow_that_waits();
+        self.tick_stun_that_waits();
         let reels = self.player_flinch.is_some();
         if !slides && !reels {
             self.tick_look();

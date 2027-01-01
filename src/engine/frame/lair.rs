@@ -2,13 +2,17 @@
 //! a ghost ([`crate::engine::melchiah`]), and what Kain needs of the level of his
 //! fight and does to Raziel in it ([`crate::engine::kain`]).
 
-use super::{FrameState, Paced, PlayerClip};
+use super::{FrameState, Paced, PlayerClip, PlayerJump, FALL_CLIP};
 use crate::engine::collision::{face_normal, Body, CollisionMesh};
 use crate::engine::dissolve::Sieve;
 use crate::engine::live::LiveId;
 use crate::engine::kain::{BURNED_CLIP, WEAPON};
 use crate::engine::melchiah::GATE;
 use crate::engine::monster::MonsterBrain;
+
+/// His clip while Dumah holds him, at half its speed, and the frames into and out of it.
+const STUNNED_CLIP: usize = 128;
+const STUNNED_BLENDS: [u8; 2] = [3, 12];
 
 impl FrameState {
     /// The gates as they stand now, when he is here.
@@ -31,6 +35,51 @@ impl FrameState {
     /// Raziel can do nothing for so many ticks.
     pub(super) fn hold_him(&mut self, ticks: u64) {
         self.player_held_for = self.player_held_for.max(ticks);
+    }
+
+    /// A stamp or a blow of Dumah stops him for so many ticks. One who is held already
+    /// is not held longer, and in the air it does nothing, but for a ghost that falls:
+    /// he stops there and falls on. With his hands on something it waits.
+    pub(super) fn stun_him(&mut self, ticks: u64) {
+        let climbs = self.player_climb.is_some() || self.player_ledge.is_some() || self.player_swim.is_some();
+        let busy = self.player_rite.is_some() || self.player_stab.is_some() || self.puppet.is_some() || self.gate().is_some();
+        if ticks == 0 || self.player.is_none() || self.player_held_for > 0 || self.player_health.dying() || climbs || busy {
+            return;
+        }
+        if self.puts_off_blows() || self.player_grip.is_some() {
+            self.stun_waits = Some(ticks);
+            return;
+        }
+        if self.player_jump.is_some() {
+            let falls = matches!(self.player_jump, Some(PlayerJump::Air { .. })) && self.player_air_clip.is_some_and(|clip| clip.clip == FALL_CLIP.clip);
+            if falls && self.player_health.value() < crate::engine::player_health::BAR {
+                let angle = self.player_facing.unwrap_or(1024);
+                self.drops_everything();
+                self.player_jump = Some(PlayerJump::Air { speed: 0, angle, control: 0 });
+                self.player_air_clip = Some(FALL_CLIP);
+            }
+            return;
+        }
+        self.drops_everything();
+        self.climb_plays += 1;
+        (self.player_held_for, self.player_stunned) = (ticks, Some((self.climb_plays, 0)));
+    }
+
+    /// The stop that waited, once his hands are free.
+    pub(super) fn tick_stun_that_waits(&mut self) {
+        if !self.puts_off_blows()
+            && self.player_grip.is_none()
+            && let Some(ticks) = self.stun_waits.take()
+        {
+            self.stun_him(ticks);
+        }
+    }
+
+    pub(super) fn stunned_clip(&self) -> Option<PlayerClip> {
+        let (serial, ticks) = self.player_stunned?;
+        let paced = Some(Paced { first: 0, clock: ticks * 25 });
+        let [enter, leave_frames] = STUNNED_BLENDS;
+        Some(PlayerClip { leave_frames, serial, paced, ..PlayerClip::looped(STUNNED_CLIP, enter) })
     }
 
     /// The light of Kain is on him: he loses that, drops what he does and shakes in it
