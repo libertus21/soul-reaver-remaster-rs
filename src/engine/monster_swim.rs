@@ -3,14 +3,16 @@
 use crate::engine::collision::CollisionMesh;
 use crate::engine::drinking::DRINKING;
 use crate::engine::flame_thrower::FIRING;
+use crate::engine::live::LiveId;
 use crate::engine::monster::{MonsterBrain, SWIMMER};
 use crate::engine::monster_ambush::HIDING;
 use crate::engine::monster_fight::{angle_off, MonsterAct, Shot};
 use crate::engine::monster_hurt::{DYING, FALLING, GRABBED, REELING, STUNNED, SWIMMING};
 use crate::engine::monster_lurk::LURKING;
 use crate::engine::monster_wander::WANDERING;
-use crate::engine::perception::{self, Prey, Sensed, SEEN};
-use crate::engine::planner::Lead;
+use crate::engine::perception::{self, Prey, Sensed, NEAR, SEEN, SENSE_LIMIT};
+use crate::engine::planner::{Lead, Underfoot};
+use crate::engine::zephon::far;
 
 /// A frame of the original is two ticks.
 const T: f64 = 0.5;
@@ -19,7 +21,9 @@ const FLOATS: usize = 0;
 const PADDLES: usize = 1;
 const SWIMS: usize = 2;
 const BITES: usize = 3;
+pub(super) const LEAPS_OUT: usize = 4;
 const PLUNGES: usize = 5;
+pub(super) const LEAPS_IN: usize = 6;
 const DAZED: usize = 7;
 const COMES_TO: usize = 8;
 const SPITS: usize = 9;
@@ -52,6 +56,10 @@ const BESIDE: i64 = 0x200;
 const STRAIGHT: f64 = 0.984;
 /// It spits this many ticks before its patience ends.
 const SPITS_BEFORE: u64 = 297;
+/// It turns away from one of its kind that comes nearer than this.
+const APART: i64 = 0x280;
+/// What a bolt does to it in the water.
+pub const BOLT_DAMAGE: i64 = 0x4000;
 
 /// What only the model of a swimmer has: the numbers at `+4` and the clips at `+8`.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +81,10 @@ pub struct SwimTraits {
     lies: f64,
     gains: [f64; 3],
     spits: u64,
+    /// How long its clip goes on before it leaps off the shore, in ticks.
+    springs: u64,
+    /// It feels who is this near in the water.
+    feels: i64,
     /// What it bites with, empty without its clips.
     pub jaws: crate::monster_moves::Strike,
 }
@@ -105,18 +117,28 @@ impl SwimTraits {
             lies: own(0x16)?,
             gains: [own(0x18)?, own(0x1A)?, own(0x1C)?],
             spits: 2 * u64::from(*data.get(tune + 0x32)?),
+            springs: 2 * u64::from(*data.get(tune + 0x33)?),
+            feels: 4 * own(0x36)? as i64,
             jaws: Default::default(),
         })
     }
 
     /// The clip in which it bites.
     pub fn bites_with(&self) -> Option<usize> {
-        usize::try_from(self.clips[BITES]).ok()
+        self.clip(BITES)
+    }
+
+    pub(super) fn clip(&self, which: usize) -> Option<usize> {
+        usize::try_from(*self.clips.get(which)?).ok()
+    }
+
+    pub(super) fn springs(&self) -> u64 {
+        self.springs
     }
 }
 
 /// How it swims now.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Swim {
     /// How high its middle is over its place.
     middle: i32,
@@ -124,6 +146,8 @@ pub struct Swim {
     top: f64,
     /// It is day, and the sun comes in.
     day: bool,
+    /// It is over that.
+    over: bool,
     /// Where between a unit it was left by the last tick, and between two angles.
     rest: [f64; 3],
     rest_turn: f64,
@@ -143,6 +167,10 @@ pub struct Swim {
     patience: u64,
     landed: bool,
     round: bool,
+    /// Those of its kind that are near, and how near.
+    kin: Vec<(LiveId, i64)>,
+    /// Another of them has come nearer.
+    crowded: bool,
 }
 
 impl Swim {
@@ -199,33 +227,44 @@ impl MonsterBrain {
     }
 
     /// The water of the unit it is in, how much of the day there is, 0 to 1, if its light
-    /// comes in there, and whether it is day.
-    pub fn is_in_water(&mut self, position: [i32; 3], water: Option<i32>, sun: Option<f64>, day: bool) {
-        let Some(traits) = self.swim_traits().filter(|_| self.setup.model_flags == SWIMMER) else { return };
+    /// comes in there, and whether it is day. Returns how high above its feet the middle
+    /// was about which it swam, if it is out of the water now.
+    pub fn is_in_water(&mut self, position: [i32; 3], water: Option<i32>, sun: Option<f64>, day: bool) -> Option<i32> {
+        let traits = self.swim_traits().filter(|_| self.setup.model_flags == SWIMMER)?;
         let middle = MIDDLE[self.setup.variant_index.min(1)];
         let Some(water) = water.filter(|water| position[2] + middle <= *water) else {
-            if self.swim.take().is_some() && !self.is_struck() {
+            self.vault.meets_water(false, 0);
+            self.swim.take()?;
+            self.vault.ends();
+            if !self.is_struck() {
                 self.switch(FALLING);
             }
-            return;
+            return Some(middle);
         };
         let light = sun.unwrap_or(0.0);
         let top = f64::from(water) - traits.depths[0] - (traits.depths[1] - traits.depths[0]) * light;
         if let Some(swim) = &mut self.swim {
             (swim.top, swim.day) = (top, day && sun.is_some());
-            return;
+            swim.over = f64::from(position[2] + middle) > top;
+            return None;
         }
+        let leapt = self.vault.flies() && self.state() == 1;
+        if leapt && !self.vault.meets_water(true, self.clock()) {
+            return None;
+        }
+        self.vault.ends();
         // In his hand, thrown or hidden it does not swim.
         if matches!(self.state(), GRABBED..=12 | 14 | HIDING | LURKING) {
-            return;
+            return None;
         }
         self.swim = Some(Swim {
             middle,
             top,
             day: day && sun.is_some(),
+            over: f64::from(position[2] + middle) > top,
             rest: [0.0; 3],
             rest_turn: 0.0,
-            speed: 0.0,
+            speed: if leapt { SINKS } else { 0.0 },
             lies: 0.0,
             pitch: 0.0,
             lies_by: 0.0,
@@ -238,24 +277,75 @@ impl MonsterBrain {
             patience: 0,
             landed: false,
             round: false,
+            kin: Vec::new(),
+            crowded: false,
         });
         self.wander.goal = None;
         if !self.is_struck() || self.state() == FALLING {
             let state = match self.state() {
                 FALLING | SWIMMING => SWIMMING,
+                _ if leapt => SWIMMING,
                 kept @ (1 | 2 | WANDERING) => kept,
                 _ => 1,
             };
             self.switch(state);
         }
+        None
     }
 
     fn is_struck(&self) -> bool {
         matches!(self.state(), 3 | 4 | 7..=12 | 14..=17 | 23 | 29)
     }
 
-    fn swim_traits(&self) -> Option<std::sync::Arc<SwimTraits>> {
+    pub(super) fn swim_traits(&self) -> Option<std::sync::Arc<SwimTraits>> {
         self.setup.moves.as_ref()?.swims.clone()
+    }
+
+    /// The sun does not reach it in the water, but by full day near the surface.
+    pub(super) fn is_shaded_by_water(&self) -> bool {
+        self.swim.as_ref().is_some_and(|swim| !(swim.day && swim.over))
+    }
+
+    /// In the water it feels who is around, also behind it and behind walls.
+    pub fn feels_in_water(&mut self, position: [i32; 3], prey: &Prey) {
+        let Some(traits) = self.swim_traits().filter(|_| self.swims()) else { return };
+        let (distance, local) = perception::relative(position, self.facing(), prey.position);
+        if distance < traits.feels.min(SENSE_LIMIT) {
+            self.takes_notice(distance, local, NEAR);
+        }
+    }
+
+    /// Where the others that swim are, once a frame.
+    pub fn minds_its_kind(&mut self, me: LiveId, position: [i32; 3], shoal: &[(LiveId, [i32; 3])]) {
+        let Some(swim) = &mut self.swim else { return };
+        let near = shoal.iter().filter(|(id, _)| *id != me).map(|&(id, at)| (id, far(position, at)));
+        let near: Vec<_> = near.filter(|&(_, now)| now < APART).collect();
+        swim.crowded = near.iter().any(|(id, now)| swim.kin.iter().find(|(other, _)| other == id).is_none_or(|(_, before)| now < before));
+        swim.kin = near;
+    }
+
+    /// A blow moves it in the water. `false` on land.
+    pub(super) fn drifts(&mut self, position: [i32; 3], walls: &CollisionMesh, act: &mut MonsterAct) -> bool {
+        if self.state() != REELING || self.swim.is_none() {
+            return false;
+        }
+        let push = self.pushed_in_water();
+        let Some(mut swim) = self.swim.take() else { return false };
+        if push != [0.0; 2] {
+            let at = swim.centre(position);
+            self.goes_to(&mut swim, position, [at[0] + push[0], at[1] + push[1], at[2]], walls, act);
+        }
+        self.swim = Some(swim);
+        true
+    }
+
+    /// It swims there as far as the ground and the walls let it.
+    fn goes_to(&self, swim: &mut Swim, position: [i32; 3], mut to: [f64; 3], walls: &CollisionMesh, act: &mut MonsterAct) {
+        let feet = whole([to[0], to[1], to[2] - f64::from(swim.middle)]);
+        if let Some(bump) = walls.bumped_player(&self.body(position), &self.body(feet), true) {
+            to = [0, 1, 2].map(|axis| to[axis] + f64::from(bump.by[axis]));
+        }
+        self.swims_to(swim, to, act);
     }
 
     /// Where a point of its model is, turned as it stands or swims.
@@ -281,14 +371,14 @@ impl MonsterBrain {
     }
 
     fn swims_with(&mut self, swim: &mut Swim, which: usize, looping: bool) -> bool {
-        let clip = self.swim_traits().and_then(|traits| usize::try_from(*traits.clips.get(which)?).ok());
+        let clip = self.swim_traits().and_then(|traits| traits.clip(which));
         swim.clip = Some(which);
         self.play(clip, looping)
     }
 
     /// The clips of what happens to it are others in the water.
     pub(super) fn hurts_in_water(&mut self) {
-        let Some(mut swim) = self.swim else { return };
+        let Some(mut swim) = self.swim.clone() else { return };
         let (which, looping) = match self.state() {
             REELING => (SMARTS, false),
             STUNNED => (DAZED, true),
@@ -302,7 +392,7 @@ impl MonsterBrain {
 
     /// Its tick in the water. `false` out of it, or while something happens to it.
     pub(super) fn swim_thinks(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh, act: &mut MonsterAct) -> bool {
-        let Some((mut swim, traits)) = self.swim.zip(self.swim_traits()) else { return false };
+        let Some((mut swim, traits)) = self.swim.clone().zip(self.swim_traits()) else { return false };
         act.step = [0; 2];
         if self.is_struck() {
             return false;
@@ -346,6 +436,24 @@ impl MonsterBrain {
                     self.roams(&mut swim, &traits, at, walls);
                 }
                 self.strokes(&mut swim, &traits, false);
+            }
+            1 if let Some(to) = self.vault.readies() => {
+                swim.goal = to.map(f64::from);
+                swim.wants(&traits, 0.0, 0);
+                if swim.lies > 0.0 || swim.speed > 0.0 {
+                    self.strokes(&mut swim, &traits, true);
+                } else {
+                    glides = false;
+                    self.turns_as_it_runs(position, to);
+                    let levels = swim.wants[2] * T;
+                    swim.pitch -= swim.pitch.clamp(-levels, levels);
+                    swim.turns = [0.0; 2];
+                    if swim.pitch == 0.0 && self.facing() == perception::facing_toward(position, to) {
+                        self.swim = None;
+                        self.leaps_out(position, to);
+                        return true;
+                    }
+                }
             }
             1 => match enemy {
                 None => self.switch(2),
@@ -416,7 +524,7 @@ impl MonsterBrain {
         (swim.phase, swim.landed) = (0, false);
         match self.state() {
             SWIMMING => {
-                swim.speed = if self.previous() == FALLING { SINKS } else { 0.0 };
+                swim.speed = if self.previous() == FALLING { SINKS } else { swim.speed };
                 (swim.lies, swim.lies_by, swim.turns, swim.pitch) = (0.0, LIES_DOWN, [0.0; 2], 0.0);
                 self.swims_with(swim, PLUNGES, false);
             }
@@ -511,10 +619,15 @@ impl MonsterBrain {
                 Some(Lead::None) | None => true,
             };
             if far || !straight {
-                return swim.wants(traits, traits.speeds[1], 1);
+                swim.wants(traits, traits.speeds[1], 1);
+                self.may_leap(swim, young);
+                return;
             }
         }
         swim.wants(traits, traits.speeds[0], 0);
+        if self.may_leap(swim, young) {
+            return;
+        }
         let seen = enemy.senses & SEEN != 0;
         let patient = self.clock() < swim.patience;
         // A young one spits at who is out of the water.
@@ -535,9 +648,16 @@ impl MonsterBrain {
         self.goes_round(swim, traits, at, goal, walls);
     }
 
+    /// Where its way goes on along the shore, a grown one leaps out, but not by day.
+    fn may_leap(&mut self, swim: &Swim, young: bool) -> bool {
+        let to = self.path_stop().filter(|(_, on)| !young && !swim.day && *on == Underfoot::Floor);
+        to.into_iter().for_each(|(to, _)| self.vault.starts(to));
+        to.is_some()
+    }
+
     /// Round him, and not into a wall.
     fn goes_round(&mut self, swim: &mut Swim, traits: &SwimTraits, at: [f64; 3], him: [f64; 3], walls: &CollisionMesh) {
-        if self.clock() % 2 == 0 && self.fight.random() < WHIM {
+        if self.clock() % 2 == 0 && (self.fight.random() < WHIM || swim.crowded) {
             swim.round = !swim.round;
         }
         let aside = if swim.round { -ROUND } else { ROUND };
@@ -621,15 +741,7 @@ impl MonsterBrain {
         swim.speed = if gain > 0.0 { (swim.speed + gain * T).min(swim.wants[0]) } else { (swim.speed + gain * T).max(swim.wants[0]) };
         let mut to = [0, 1, 2].map(|axis| at[axis] + ahead[axis] * swim.speed * T);
         to[2] = to[2].min(swim.top);
-        let feet = |at: [f64; 3]| {
-            let at = whole(at);
-            [at[0], at[1], at[2] - swim.middle]
-        };
-        // The ground stops it like the walls.
-        if let Some(bump) = walls.bumped_player(&self.body(position), &self.body(feet(to)), true) {
-            to = [0, 1, 2].map(|axis| to[axis] + f64::from(bump.by[axis]));
-        }
-        self.swims_to(swim, to, act);
+        self.goes_to(swim, position, to, walls, act);
         let turn = swim.rest_turn + swim.turns[0] * T;
         swim.rest_turn = turn - turn.round();
         self.face(self.facing() + turn.round() as i64);
@@ -640,13 +752,13 @@ impl MonsterBrain {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::engine::monster_ghost::tests::prey;
     use crate::engine::monster_hurt::tests::wounded;
     use std::sync::Arc;
 
-    fn swimmer(variant: usize) -> MonsterBrain {
+    pub(crate) fn swimmer(variant: usize) -> MonsterBrain {
         let mut brain = wounded(10);
         let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
         let clip = moves.clips[0].clone();
@@ -666,6 +778,8 @@ mod tests {
             lies: 256.0,
             gains: [8.0, 8.0, 5.0],
             spits: 14,
+            springs: 22,
+            feels: 12_000,
             jaws: Default::default(),
         }));
         moves.variants = vec![moves.variants[0].clone(); 2];
@@ -697,7 +811,7 @@ mod tests {
         lives(&mut brain, start, None, 0, 1);
         assert_eq!((brain.state(), brain.swims()), (SWIMMING, true));
         let mut at = lives(&mut brain, start, None, 0, 60);
-        assert!(brain.state() != SWIMMING && brain.swim.expect("swims").lies == LEVEL);
+        assert!(brain.state() != SWIMMING && brain.swim.as_ref().expect("swims").lies == LEVEL);
         for _ in 0..40 {
             at = lives(&mut brain, at, None, 0, 60);
             assert!(at[2] + 450 <= -50 && brain.swims(), "{at:?}");
@@ -711,7 +825,7 @@ mod tests {
         brain.switch(2);
         let him = [0, -4000, -3000];
         let at = lives(&mut brain, [0, 0, -3000], Some(him), 0, 60);
-        assert!(at[1] < -500 && brain.swim.expect("swims").speed > 50.0, "{at:?}");
+        assert!(at[1] < -500 && brain.swim.as_ref().expect("swims").speed > 50.0, "{at:?}");
         let mut bit = false;
         let mut at = at;
         for _ in 0..6000 {
@@ -754,7 +868,7 @@ mod tests {
         let at = lives(&mut brain, [0, 0, -3000], None, 0, 30);
         brain.switch(REELING);
         lives(&mut brain, at, None, 0, 1);
-        assert_eq!(brain.swim.expect("swims").clip, Some(SMARTS));
+        assert_eq!(brain.swim.as_ref().expect("swims").clip, Some(SMARTS));
         lives(&mut brain, at, None, 0, 400);
         assert!(brain.swims() && [1, 2, WANDERING].contains(&brain.state()), "{}", brain.state());
     }
@@ -774,9 +888,62 @@ mod tests {
         let mut brain = swimmer(1);
         brain.switch(2);
         brain.is_in_water([0, 0, -3000], Some(0), Some(0.0), false);
-        assert_eq!(brain.swim.expect("swims").top, -50.0);
+        assert_eq!(brain.swim.as_ref().expect("swims").top, -50.0);
         brain.is_in_water([0, 0, -3000], Some(0), Some(1.0), true);
-        assert_eq!(brain.swim.expect("swims").top, -1280.0);
+        assert_eq!(brain.swim.as_ref().expect("swims").top, -1280.0);
+    }
+
+    #[test]
+    fn a_blow_pushes_it_less_in_the_water_and_it_rocks_back() {
+        let mut brain = swimmer(1);
+        brain.switch(2);
+        let at = lives(&mut brain, [0, 0, -3000], None, 0, 30);
+        let blow = crate::engine::monster_hurt::Blow { from: [0, -900, -3000], damage: 0, push_distance: 300, push_frames: 10, fire: false };
+        assert!(brain.take_blow(at, blow));
+        let far: Vec<i32> = (0..20).scan(at, |now, _| {
+            *now = lives(&mut brain, *now, None, 0, 1);
+            Some(now[1] - at[1])
+        }).collect();
+        let most = far.iter().copied().max().expect("steps");
+        assert!((70..110).contains(&most) && far[19] < most - 20, "{far:?}");
+    }
+
+    #[test]
+    fn in_the_water_it_feels_him_behind_it_and_the_sun_does_not_reach_it() {
+        let mut brain = swimmer(1);
+        brain.switch(2);
+        let him = prey(9000);
+        brain.feels_in_water([0; 3], &him);
+        assert!(brain.sensed().is_none(), "on land it does not");
+        brain.is_in_water([0, 0, -3000], Some(0), Some(1.0), true);
+        brain.feels_in_water([0, 0, -3000], &him);
+        assert!(brain.sensed().is_some_and(|record| record.senses == NEAR));
+        assert!(brain.is_shaded_by_water());
+        brain.is_in_water([0, 0, -1000], Some(0), Some(1.0), true);
+        assert!(!brain.is_shaded_by_water(), "near the surface it does");
+    }
+
+    #[test]
+    fn out_of_the_water_it_says_once_where_its_middle_was() {
+        let mut brain = swimmer(1);
+        brain.switch(2);
+        assert_eq!(brain.is_in_water([0, 0, -3000], Some(0), None, false), None);
+        assert_eq!(brain.is_in_water([0, 0, -3000], None, None, false), Some(450));
+        assert!(!brain.swims() && brain.state() == FALLING);
+        assert_eq!(brain.is_in_water([0, 0, -3000], None, None, false), None);
+    }
+
+    #[test]
+    fn it_turns_away_from_one_of_its_kind_that_comes_near() {
+        let mut brain = swimmer(1);
+        brain.switch(2);
+        brain.is_in_water([0, 0, -3000], Some(0), None, false);
+        let [me, other] = [1, 2].map(|index| LiveId { index, generation: 0 });
+        let mut crowded = |x: i32| {
+            brain.minds_its_kind(me, [0; 3], &[(me, [0; 3]), (other, [x, 0, 0])]);
+            brain.swim.as_ref().expect("swims").crowded
+        };
+        assert_eq!([900, 600, 500, 550].map(&mut crowded), [false, true, true, false]);
     }
 
     #[test]

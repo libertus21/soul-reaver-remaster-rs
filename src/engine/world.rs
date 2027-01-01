@@ -151,7 +151,9 @@ impl World {
         let bars = |face: usize| self.bars.is_some() && self.room.bars.get(face).copied().unwrap_or(false);
         let bars: Vec<bool> = faces.iter().map(|&(face, _)| bars(face)).collect();
         let (vertices, faces) = self.room.moved(vertices, faces);
-        self.ways = Arc::new(Ways::barred(&vertices, &faces, &bars).with_marks_of(&self.ways));
+        let moved = self.room.groups.first().map_or([0; 3], |group| group.offset);
+        let sphere = self.room.sphere.map(|(middle, far)| ([0, 1, 2].map(|axis| middle[axis] + moved[axis]), far));
+        self.ways = Arc::new(Ways::barred(&vertices, &faces, &bars).within(sphere).with_marks_of(&self.ways));
         self.floors = Arc::new(self.monster_walls().only_floors());
     }
 

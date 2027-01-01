@@ -464,6 +464,9 @@ impl MonsterBrain {
         }
         // A body just thrown is not reached yet. One that flies in flames still drowns.
         let leaving = self.state() == THROWN && self.entry_pending();
+        if exposure == Exposure::Sun && self.is_shaded_by_water() {
+            return false;
+        }
         if self.defeated() || self.petrified() || self.state() == HARMED || self.hurt.cause.is_some() && burns || leaving {
             return false;
         }
@@ -616,7 +619,7 @@ impl MonsterBrain {
 
     /// It flies: thrown or knocked against a wall.
     pub fn flying(&self) -> bool {
-        matches!(self.state(), THROWN | IMPACT) || self.falls() || self.cling.leaps()
+        matches!(self.state(), THROWN | IMPACT) || self.falls() || self.cling.leaps() || self.vault.flies() && self.state() == 1
     }
 
     /// The point he holds it by at this moment of its clip, seen from its bone 2.
@@ -721,6 +724,9 @@ impl MonsterBrain {
     pub fn land(&mut self, fall: i64) {
         if self.ends_leap() {
             return;
+        }
+        if self.ends_vault() {
+            return self.switch(LANDING);
         }
         let damage = match fall {
             -0x65.. => 0,
@@ -928,6 +934,32 @@ impl MonsterBrain {
         // A monster looks along -y.
         let ahead = perception::turned([0, -step as i32, 0], self.facing());
         ahead.map(|axis| ((axis + 2048) >> 12) as i32)
+    }
+
+    /// The push of this tick in the water, which takes all but 20 of its speed after the
+    /// first frame. It loses as much as on land all the same, and so comes back.
+    pub(super) fn pushed_in_water(&mut self) -> [f64; 2] {
+        const MOST: f64 = 20.0;
+        let (distance, length, done) = self.hurt.push;
+        if done >= length {
+            return [0.0; 2];
+        }
+        self.hurt.push.2 += 1;
+        let frames = length as f64 / 2.0;
+        let turned = perception::turned([0, -0x1000, 0], self.facing()).map(|part| part as f64 / f64::from(1 << 24));
+        turned.map(|way| {
+            let mut speed = way * 2.0 * distance as f64 / frames;
+            let loses = speed / frames;
+            let mut step = 0.0;
+            for tick in 0..=done {
+                step = speed / 2.0 - loses / 8.0;
+                speed -= loses / 2.0;
+                if tick % 2 == 1 {
+                    speed = speed.clamp(-MOST, MOST);
+                }
+            }
+            step
+        })
     }
 
     /// The entries of the states a blow leads to.

@@ -166,6 +166,8 @@ pub struct Flight {
     wet: bool,
     /// It leapt: it goes on to the ground whatever happens to it.
     pub leaps: bool,
+    /// It goes as fast as it likes.
+    free: bool,
 }
 
 impl Flight {
@@ -178,12 +180,12 @@ impl Flight {
     pub fn along(angle: i64, speed: i64, lift: i64) -> Self {
         let radians = angle as f64 * std::f64::consts::TAU / 4096.0;
         let across = |part: f64| (speed as f64 * part * 4096.0).round() as i64;
-        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false, wet: false, leaps: false }
+        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false, wet: false, leaps: false, free: false }
     }
 
     /// It drops from where it is, after a wall or his grip.
     pub fn dropped() -> Self {
-        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, wet: false, leaps: false }
+        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, wet: false, leaps: false, free: false }
     }
 
     /// It goes over an edge along `angle`, with this speed across and up.
@@ -199,6 +201,11 @@ impl Flight {
     /// It leaves a wall with this speed, per frame.
     pub fn leap(speed: [i64; 3]) -> Self {
         Self { velocity: speed.map(|part| part << 12), leaps: true, ..Self::dropped() }
+    }
+
+    /// It leaps out of the water or into it, whatever its speed.
+    pub fn vault(speed: [i64; 3]) -> Self {
+        Self { free: true, ..Self::leap(speed) }
     }
 
     /// Whether it lands `above` the floor after moving by `travel`.
@@ -217,12 +224,15 @@ impl Flight {
         });
         self.velocity[2] += gained;
         let most = if self.wet { MOST_IN_WATER } else { MOST } << 12;
-        self.velocity = self.velocity.map(|speed| speed.clamp(-most, most));
+        if !self.free {
+            self.velocity = self.velocity.map(|speed| speed.clamp(-most, most));
+        }
         travel
     }
 
-    /// Whether it is in the water now.
+    /// Whether it is in the water now. That does not stop one that leaps out of it.
     pub fn wades(&mut self, wet: bool) {
+        let wet = wet && !self.free;
         if wet && !self.wet {
             self.stop();
         }

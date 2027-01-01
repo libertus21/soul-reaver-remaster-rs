@@ -363,7 +363,7 @@ use crate::engine::soul::{Devour, Fate, Soul};
 use crate::engine::soul_eater::Sucker;
 use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
 use crate::engine::monster_cling::wall_behind;
-use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
+use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE, SWIMMER};
 use crate::engine::climb::{self, Climb};
 use crate::engine::blood::{Bleeding, Blood, Flow, Wound, HAND_DROPS, MARKER_DROPS, PLAYER_DROPS, WEAPON_DROPS, WORLD_DROPS};
 use crate::engine::monster_fight::{MonsterAct, Play, Shot};
@@ -945,6 +945,8 @@ pub struct FrameState {
     planner_beat: bool,
     /// Its net is that of Raziel's unit, lent for this tick.
     net_borrowed: bool,
+    /// How high the zero of the unit that lent it is here.
+    net_zero: i32,
     /// How many monsters of the other units have a path.
     paths_elsewhere: usize,
     switches_beyond: Vec<beyond::FoundSwitch>,
@@ -1249,6 +1251,7 @@ impl FrameState {
             guest_push: [0; 2],
             planner_beat: false,
             net_borrowed: false,
+            net_zero: 0,
             paths_elsewhere: 0,
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
@@ -3374,6 +3377,7 @@ impl FrameState {
                     brain.senses_rival(object.position, other.who, other.kind, other.dead, &other.prey);
                 }
             }
+            brain.feels_in_water(object.position, &prey);
             brain.picks_enemy();
         }
         self.sense_turn = self.sense_turns.next(&awake);
@@ -3399,10 +3403,14 @@ impl FrameState {
         let mut eaters = Vec::new();
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
+        let shoal: Vec<_> = stood.iter().filter(|(id, _)| self.monsters.get(id).is_some_and(|brain| brain.setup.model_flags == SWIMMER)).copied().collect();
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
             };
+            if self.tick_index.is_multiple_of(2) {
+                brain.minds_its_kind(*id, object.position, &shoal);
+            }
             if self.goodwill < 0 {
                 brain.turns_on_him();
             }
@@ -3415,7 +3423,13 @@ impl FrameState {
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
             brain.knows_ground(Soil { sun, water: self.world.level.water, near: self.ways_beyond.clone(), spectral });
-            brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day);
+            if let Some(middle) = brain.is_in_water(object.position, self.world.level.water.filter(|_| !spectral), light, self.day.phase() == Phase::Day) {
+                // It swam about its middle, so its feet may be under the floor behind a doorway.
+                let [x, y, z] = object.position;
+                let floor = |mesh: &CollisionMesh| mesh.ground_height(x, y, z + middle);
+                let floor = floor(self.world.monster_walls()).or_else(|| floor(&self.grounds.get(id)?.mesh));
+                object.position[UP] = floor.map_or(z, |floor| floor.max(z));
+            }
             brain.sees_realm(&self.realm, self.guest.is_none());
             brain.is_home(self.guest.is_none());
             brain.hears_where(if let Some(foe) = foe { i16::try_from(foe.unit()).ok() } else if self.guest.is_some() { self.guest_view.and_then(|view| view.unit) } else { zone });
@@ -3755,6 +3769,9 @@ impl FrameState {
             if let Some(speed) = brain.cling.takes_launch() {
                 self.flights.insert(id, Flight::leap(speed));
             }
+            if let Some(speed) = brain.vault.takes_launch() {
+                self.flights.insert(id, Flight::vault(speed));
+            }
             if brain.lurk.takes_drift() {
                 self.flights.insert(id, Flight::drifts(brain.facing() - 0x400, crate::engine::monster_lurk::DRIFT));
             }
@@ -3775,7 +3792,7 @@ impl FrameState {
                 continue;
             };
             let limp = brain.limp() || brain.sinks_drowned();
-            if !limp && !brain.flying() && !brain.entry_pending() && !flight.leaps {
+            if !limp && !brain.flying() && !brain.entry_pending() && !flight.leaps || flight.leaps && brain.swims() {
                 self.flights.remove(&id);
                 continue;
             }
@@ -4571,8 +4588,12 @@ impl FrameState {
             if let Some((monster, at, _)) = self.touched(&[(next, bolt.radius())]) {
                 let spectral = self.monsters.get(&monster).is_some_and(|brain| brain.setup.spectral);
                 self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
+                let mut blow = bolt.blow(start, spectral);
+                if !blow.fire && self.monsters.get(&monster).is_some_and(MonsterBrain::swims) {
+                    blow.damage = crate::engine::monster_swim::BOLT_DAMAGE;
+                }
                 let shorn = if bolt.kind.is_some() { self.shears(monster, at) } else { None };
-                self.player_hits += u64::from(shorn.unwrap_or_else(|| self.struck(monster, at, bolt.blow(start, spectral))));
+                self.player_hits += u64::from(shorn.unwrap_or_else(|| self.struck(monster, at, blow)));
                 self.bolt_flings(monster, at, self.player_position().unwrap_or(start));
                 return false;
             }
@@ -4663,7 +4684,8 @@ impl FrameState {
                 }
             } else {
                 let [push_distance, push_frames] = weapon.push;
-                let damage = weapon.damage(0x1000);
+                // In the water it hurts twice as much.
+                let damage = weapon.damage(0x1000) * if brain.swims() { 2 } else { 1 };
                 self.player_hits += u64::from(brain.take_blow(at, Blow { from, damage, push_distance, push_frames, fire: false }));
             }
             self.missiles.insert(id, crate::engine::weapons::Missile::dropped());

@@ -83,7 +83,8 @@ pub struct Ways {
     bars: Vec<bool>,
     /// The marks of the level, on the ground.
     marks: Vec<(Place, u16)>,
-    bounds: Option<[Place; 2]>,
+    /// The sphere that the unit is in: its middle and how far it goes.
+    sphere: Option<(Place, i32)>,
 }
 
 /// Where a line enters a face, how far along and the normal there.
@@ -107,11 +108,17 @@ impl Ways {
         let bars = bars.iter().copied().chain(std::iter::repeat(false));
         let (faces, bars): (Vec<_>, Vec<_>) = faces.iter().zip(bars).filter_map(|(face, bars)| Some((corners(face)?, bars))).unzip();
         let points = || faces.iter().flatten();
-        let bounds = (!faces.is_empty()).then(|| [
-            [0, 1, 2].map(|axis| points().map(|point| point[axis]).min().unwrap_or_default()),
-            [0, 1, 2].map(|axis| points().map(|point| point[axis]).max().unwrap_or_default()),
-        ]);
-        Self { faces, bars, marks: Vec::new(), bounds }
+        let most = |axis: usize| points().map(move |point| point[axis]).max();
+        let least = |axis: usize| points().map(move |point| point[axis]).min();
+        let middle = [0, 1, 2].map(|axis| (most(axis).unwrap_or(0) + least(axis).unwrap_or(0)) / 2);
+        let sphere = points().map(|point| far(*point, middle) as i32 + 1).max().map(|far| (middle, far));
+        Self { faces, bars, marks: Vec::new(), sphere }
+    }
+
+    /// The same in the sphere that its level says.
+    pub fn within(mut self, sphere: Option<(Place, i32)>) -> Self {
+        self.sphere = sphere.or(self.sphere);
+        self
     }
 
     /// The same marks on other walls.
@@ -189,7 +196,7 @@ impl Ways {
     }
 
     fn holds(&self, at: Place) -> bool {
-        self.bounds.is_some_and(|[min, max]| (0..3).all(|axis| (min[axis]..=max[axis]).contains(&at[axis])))
+        self.sphere.is_some_and(|(middle, most)| far(at, middle) < i64::from(most))
     }
 }
 
@@ -224,6 +231,8 @@ pub struct Around {
     pub units: Vec<Near>,
     /// Water holds nobody up in the spectral realm.
     pub spectral: bool,
+    /// How high the zero of Raziel's unit is here.
+    pub zero: i32,
 }
 
 impl Around {
@@ -250,6 +259,26 @@ impl Around {
         let part = |axis: usize| from[axis] + (i64::from(to[axis] - from[axis]) * LOOKS_AHEAD / length) as i32;
         let to = if length > LOOKS_AHEAD { [part(0), part(1), part(2)] } else { to };
         if swims { self.passes(from, to, 0, true) } else { LINE_HEIGHTS.iter().all(|&height| self.passes(from, to, height, true)) }
+    }
+
+    /// Whether a leap between the shore and the water is free, `from` one `to` the other:
+    /// both see its highest place.
+    fn leaps(&self, from: Place, to: Place, bars: bool) -> bool {
+        let top = self.top_of_leap(from, to);
+        [from, to].iter().all(|&end| self.passes(end, top, 0, bars))
+    }
+
+    /// That place. The original takes how much higher it is than the other end for its height
+    /// in the unit of Raziel, so a leap is found only where the water is near zero.
+    fn top_of_leap(&self, from: Place, to: Place) -> Place {
+        const FALLS: f64 = 8.944_271_909_999_16;
+        let over = from[UP] - to[UP] + 0x280;
+        // What its square root makes of less than nothing.
+        let rises = if over < 0 { 32.0 } else { (f64::from(over) * 32.0 / 3.0).sqrt() / 16.0 };
+        let part = rises / (FALLS + rises);
+        let mut top = [0, 1, 2].map(|axis| to[axis] + (f64::from(from[axis] - to[axis]) * part) as i32);
+        top[UP] = self.zero + over;
+        top
     }
 
     /// What is near `at` in some unit.
@@ -549,8 +578,7 @@ impl Planner {
         let bars = led(one, two) || led(two, one);
         let free = match (one.surface.min(two.surface), one.surface.max(two.surface)) {
             (Surface::Floor, Surface::Floor) | (Surface::Ceiling, Surface::Ceiling) => LINE_HEIGHTS.iter().all(|&height| around.passes(one.at, two.at, height, bars)),
-            // Over the edge of the water: nothing here leaps out of it or in yet.
-            (Surface::Floor, Surface::Water) => false,
+            (Surface::Floor, Surface::Water) => around.leaps(one.at, two.at, bars),
             _ => around.passes(one.at, two.at, 0, bars),
         };
         self.note(from, to, free);
@@ -628,12 +656,13 @@ fn may_join(one: &Node, two: &Node) -> bool {
     }
 }
 
-/// What the place that a path leads to lies on, for who climbs.
+/// What the place that a path leads to lies on, for who climbs or leaps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Underfoot {
     Floor,
     Wall,
     Ceiling,
+    Water,
 }
 
 /// Where a path has a monster go.
@@ -674,7 +703,10 @@ pub struct Path {
     places: Vec<(Place, Surface, Mark)>,
     current: usize,
     tries: u32,
+    /// It is in the water now.
     pub swims: bool,
+    /// It may go through water.
+    pub dives: bool,
     pub climbs: bool,
     pub lead: Lead,
     /// The clip that the monster played and where it was, to tell when it begins
@@ -684,7 +716,7 @@ pub struct Path {
 
 impl Default for Path {
     fn default() -> Self {
-        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, swims: false, climbs: false, lead: Lead::Looks, played: (0, 0) }
+        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, swims: false, dives: false, climbs: false, lead: Lead::Looks, played: (0, 0) }
     }
 }
 
@@ -707,8 +739,14 @@ impl Path {
         match self.places.get(self.current).or(self.places.last()).map(|place| place.1) {
             Some(Surface::Wall) => Underfoot::Wall,
             Some(Surface::Ceiling) => Underfoot::Ceiling,
+            Some(Surface::Water) => Underfoot::Water,
             _ => Underfoot::Floor,
         }
+    }
+
+    /// The place of its path that it goes to, and what it lies on. `None` while it is looked for.
+    pub fn stop(&self) -> Option<(Place, Underfoot)> {
+        matches!(self.step, Step::Follows | Step::Straight).then(|| self.place()).flatten().map(|place| (place, self.underfoot()))
     }
 
     fn starts_again(&mut self, planner: &mut Planner) {
@@ -729,7 +767,7 @@ impl Path {
             }
             Step::Looks => {
                 self.tries += 1;
-                if let Some(path) = planner.search(self.start, self.swims, self.climbs) {
+                if let Some(path) = planner.search(self.start, self.dives, self.climbs) {
                     self.places = path.into_iter().take(MOST_STEPS).map(|(at, surface)| (at, surface, Mark::New)).collect();
                     (self.step, self.current) = (Step::Follows, 1);
                 } else if self.tries > GIVES_UP {
@@ -829,7 +867,7 @@ mod tests {
     }
 
     fn around(units: &[Near]) -> Around {
-        Around { units: units.to_vec(), spectral: false }
+        Around { units: units.to_vec(), spectral: false, zero: 0 }
     }
 
     /// Someone who goes 40 units in 1/30 s wherever his path says. Returns where
@@ -980,6 +1018,16 @@ mod tests {
         planner.centre = [0; 3];
         (0..2).for_each(|_| planner.take_marks(&around, [0, 13_000, 0]));
         assert!(planner.nodes.iter().all(|node| node.kind != Kind::Mark));
+    }
+
+    #[test]
+    fn water_goes_as_far_as_the_sphere_of_its_unit() {
+        let mut units = room(1000);
+        units[0].water = Some(500);
+        units[0].ways = Arc::new(Ways::clone(&units[0].ways).within(Some(([0; 3], 2500))));
+        let around = around(&units);
+        let on = |at: Place| around.rests(at).map(|(_, surface, _)| surface);
+        assert_eq!([on([0, 2000, 10]), on([0, 3000, 10]), on([0, 2000, 510])], [Some(Surface::Water), Some(Surface::Floor), Some(Surface::Floor)]);
     }
 
     #[test]

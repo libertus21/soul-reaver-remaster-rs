@@ -114,7 +114,7 @@ field to edit.
 ## 5. State 1: the chase (CONFIRMED)
 
 In this order:
-1. Its own unit is not allowed: it goes back to the last allowed place.
+1. Its own unit is not allowed: it goes back to the last allowed place, or to where it was placed.
 2. Behaviour 7 and farther than distance B from where it was placed: it goes
    back there, then to state 2.
 3. No enemy: state 2.
@@ -506,7 +506,6 @@ A `vwraith` does not stand on the floor. Its own data has these numbers, per fra
   The walls that stop its body do too, except for bosses (`engine-collision.md`).
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
 - A possessed vampire that drinks from another monster grows stronger, but that one loses nothing.
-- A monster placed in a unit that it may not be in waits there: it has no last allowed place.
 - Behind a warp gate nobody hears a call or counts as an ally.
 - A monster knows of its allies at every tick, not at its turn, and takes no account
   of those without health.
