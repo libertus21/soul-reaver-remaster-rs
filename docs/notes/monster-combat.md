@@ -468,6 +468,28 @@ A `vwraith` does not stand on the floor. Its own data has these numbers, per fra
 - An attack turns to him as it goes on. Once it has gone on for the frames at `+0x0D` of its record it
   turns no more to him if he is in the stance: then he can step aside.
 
+## 8k. Humans kneel, and villagers cower (CONFIRMED)
+
+The record of a human has a list of clips of its own at `+0x08`: the first is kneeling and the second
+rising. A villager has a third, cowering. A `hunter` has the first two, and a `wrshp` none.
+
+**Kneeling** is in state 2, before all else that it does.
+- Raziel has to be its friend (`monster-perception.md` §3), and the nearest that it knows of its
+  allies, hunters and villagers among them, dead or not.
+- Nearer than 2000, with no enemy as near, it plays the first clip over and over. The first time
+  through it turns to him at its standing rate.
+- From then on, when he is 2000 away or an enemy is nearer than that, it plays the second clip once and rests again.
+- Meanwhile it takes no account of an enemy farther away. When he is no longer the nearest friend, it does
+  what it always does in state 2.
+
+**Cowering** is in state 19, of villagers only.
+- With its enemy nearer than `0x280` it plays the third clip over and over, and turns to it at its standing rate.
+- As it begins it cries: sound `0x1CA`, or `0x1CB` for a `vlgrb` (`sounds.md`).
+- When the enemy is farther or gone, it begins state 19 again and runs.
+
+In the engine: `monster_manners.rs`. What the original does besides, an achievement the first time that
+somebody kneels in the city, is left out.
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -516,7 +538,6 @@ A `vwraith` does not stand on the floor. Its own data has these numbers, per fra
   of those without health.
 - The soul lists no clip for its actions, so its state 25 still does not end.
 
-- Villagers do not cower or watch yet.
 
 **Measured**, 15 s in the spectral realm in the 69 units with ghosts and souls: in 41 of them one went for
 a soul, and in 14 a health of `0x2800` had become `0x4800`. Wraiths swooped in 15.

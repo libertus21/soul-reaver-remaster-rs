@@ -348,6 +348,7 @@ pub struct MonsterBrain {
     pub(super) thirsty: bool,
     pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
+    pub(super) conduct: crate::engine::monster_manners::Conduct,
     /// Who it is for the others.
     pub(super) me: Option<crate::engine::frame::afar::Who>,
     /// It swoops on its enemy, also after a blow came between.
@@ -420,6 +421,7 @@ impl MonsterBrain {
             called: false,
             ally: None,
             ghost: Ghost::default(),
+            conduct: Default::default(),
             me: None,
             swooping: false,
             wander: Wander::default(),
@@ -553,9 +555,15 @@ impl MonsterBrain {
             DRINKING => self.starts_to_drink(),
             25 => self.play_alert(),
             DODGING => self.step_aside(),
-            FLEEING => self.start_running(),
+            FLEEING => {
+                self.stands_up();
+                self.start_running();
+            }
             WANDERING if self.duty.is_none() => self.start_wandering(),
-            2 if !self.stays && !self.cling.holds() => self.rest(),
+            2 if !self.stays && !self.cling.holds() => {
+                self.forgets_manners();
+                self.rest();
+            }
             3 | 7..=17 | 29 => {}
             FALLING if self.falls() => self.enter_hurt(self.home),
             23 => {
@@ -770,7 +778,9 @@ impl MonsterBrain {
             self.allowed_at = Some(position);
         }
         let calm = matches!(self.state, 2 | WANDERING);
+        let honours = self.state == 2 && self.honours(position, enemy);
         match self.state {
+            2 if honours => {}
             2 => {
                 if !allowed {
                     self.switch(1);

@@ -28,7 +28,7 @@ pub const HUNTER: u32 = 0x4008;
 pub const WORSHIPPER: u32 = 0x2008;
 const OWN: usize = 0x04;
 /// Its own clips: a list of animation records.
-const OWN_CLIPS: usize = 0x08;
+pub const OWN_CLIPS: usize = 0x08;
 /// What it plays in his grip: caught, struggling, breaking free.
 const GRIP_ACTIONS: [usize; 3] = [4, 14, 15];
 const VARIANT_LIST: usize = 0x30;
@@ -319,6 +319,8 @@ pub struct MonsterMoves {
     pub clips: Vec<Option<MonsterClip>>,
     /// By animation record: how far it goes ahead in a frame, if its clip does not move it.
     pub glides: Vec<i32>,
+    /// What only the models of humans have.
+    pub manners: Option<crate::engine::monster_manners::Manners>,
     /// What only the model of a `vwraith` has.
     pub swoop: Option<crate::engine::swoop::Swoop>,
     /// The spheres that can be hit, where they are in the resting model.
@@ -644,8 +646,9 @@ impl MonsterMoves {
         let dumah = crate::engine::dumah::Traits::read(data, record);
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
+        let manners = crate::engine::monster_manners::Manners::read(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, glides, swoop, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { manners, den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, glides, swoop, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

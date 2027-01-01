@@ -25,6 +25,8 @@ pub struct Rival {
     pub(super) enemy: bool,
     /// It is one to eat.
     pub(super) food: bool,
+    /// It is of a kind that it helps.
+    pub(super) ally: bool,
 }
 
 /// A blow that is still open: the spheres that strike and what it does.
@@ -120,7 +122,7 @@ impl MonsterBrain {
             }
             None if bits != 0 && room => {
                 let record = Sensed { distance, local, senses: bits, fresh: true, expires };
-                self.rivals.push(Rival { who, record, enemy: kind & enemies != 0 && !dead || food, food });
+                self.rivals.push(Rival { who, record, enemy: kind & enemies != 0 && !dead || food, food, ally: kind & allies != 0 });
             }
             None => return,
         }
@@ -138,7 +140,7 @@ impl MonsterBrain {
         if self.rivals.len() + usize::from(self.sensed().is_some()) >= MOST && !self.rivals.is_empty() {
             self.rivals.pop();
         }
-        self.rivals.push(Rival { who, record, enemy: true, food: false });
+        self.rivals.push(Rival { who, record, enemy: true, food: false, ally: false });
     }
 
     pub(super) fn has_met(&self, who: Who) -> bool {
@@ -313,7 +315,7 @@ mod tests {
         for (aside, ahead, taken) in [(0, 500, false), (0, -500, true), (250, -500, false), (-250, -500, true), (0, -1500, false)] {
             let mut brain = hunter();
             let [enemy, other] = [1, 2].map(somebody);
-            brain.rivals = vec![Rival { who: enemy, record: record(0, 1000), enemy: true, food: false }, Rival { who: other, record: record(aside, ahead), enemy: false, food: false }];
+            brain.rivals = vec![Rival { who: enemy, record: record(0, 1000), enemy: true, food: false, ally: false }, Rival { who: other, record: record(aside, ahead), enemy: false, food: false, ally: false }];
             brain.rival = Some(enemy);
             assert_eq!(brain.line_is_taken(&record(0, 1000)), taken, "{aside} {ahead}");
         }

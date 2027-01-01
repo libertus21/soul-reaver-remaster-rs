@@ -120,6 +120,11 @@ impl Cue {
         Self::new(8, -450, 80, 3500, at)
     }
 
+    /// A villager cowers.
+    pub const fn screams(other_voice: bool, at: [i32; 3]) -> Self {
+        if other_voice { Self::new(0x1CB, 0, 88, 3500, at) } else { Self::new(0x1CA, -100, 92, 3500, at) }
+    }
+
     /// Zephon burns or loses a leg.
     pub const fn cries(at: [i32; 3]) -> Self {
         Self::new(0x172, 0, 90, 15500, at)
