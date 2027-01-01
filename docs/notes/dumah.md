@@ -36,7 +36,8 @@ The monster record points at them:
 
 ## 2. His body and his ghost
 
-He is in both realms. Each time that Raziel changes realm he drops what he does. While he
+He is in both realms. As soon as a change of realm begins he drops what he does and stands until
+it is over, free or not. While he
 is bound his body is on the throne, and his ghost stands at the mark `0x1009`.
 
 He hunts when he is free, or as a ghost once a script has said so and the change of realm is
@@ -79,7 +80,7 @@ The scripts only use 0, 4 and 5. `object.38` is 1 once he is free.
 within 3100.
 
 **The stamp.** When the enemy is far enough he roars, waits a second and stamps. The picture
-shakes, as with the Stone glyph, and Raziel cannot move for three seconds.
+shakes, as with the Stone glyph, and Raziel cannot move for three seconds (§3a).
 
 **The blow.** When it lands Raziel cannot move for three seconds either. Dumah turns his side to him
 and runs once around the place where he was. Then he squeezes: it hurts if Raziel is within
@@ -89,8 +90,25 @@ and runs once around the place where he was. Then he squeezes: it hurts if Razie
 goes through the rate at which Raziel loses health by himself, 46 times as fast. The Soul Reaver goes
 out.
 
-**Blows to him.** One makes him reel, and no other does for `0x1356` ms. This is the way out of
-the drain. While he is bound nothing moves him.
+**Blows to him.** One makes him reel, and no other counts for `0x1356` ms. This is the way out of
+the drain. While his body is bound nothing moves it, but his ghost reels also before it hunts.
+
+- His health is `0x3000`. A blow takes `0x1000`, and it comes back long before the next one counts.
+- A thrown weapon takes all of it, and so would constricting him. He lets go of his victim and begins again
+  what he did, but does not reel.
+
+**A scene** that holds him makes him stand, and he begins anew after it.
+
+### 3a. How he holds Raziel
+
+Raziel drops what he does and plays his own clip 128 over and over at half its speed, with 3 frames
+into it and 12 out of it. He hears no button. Blows hurt him but he does not reel.
+
+- Held already, he is not held longer.
+- As he takes off, jumps or glides it does nothing.
+- Falling, only a ghost feels it: it stops in the air for a frame and falls on.
+- With a monster in his hands or as he pushes something, it waits until he is done.
+- Looking into a warp gate he does not feel it.
 
 ## 4. The scripts
 
@@ -124,5 +142,7 @@ stamp to `frame`.
   doorways to the furnace, where he burns. The path planner can leave him behind a fence until Raziel goes back
   for him. The valve of the gas is a toggle: used twice, it is shut again.
 - When the realm changes he fades out, goes to his other place unseen and fades in (`particles.md` §18).
-- The original does not hold Raziel in some states in the air. Which ones is UNKNOWN; here
-  he is held in all.
+- `FrameState::stun_him` holds Raziel. It also waits while he uses, lifts or lays down a thing, and does
+  nothing while he climbs, hangs, swims or uses the power of a glyph (ours).
+- A scene also ends his circle and his drain (ours): the original lets them go on.
+- Constricting him is not special here: Raziel only learns it once Dumah is gone.

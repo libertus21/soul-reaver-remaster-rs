@@ -50,7 +50,7 @@ impl FrameState {
     }
 
     /// With his hands on an object he feels a blow only when he is done.
-    fn puts_off_blows(&self) -> bool {
+    pub(super) fn puts_off_blows(&self) -> bool {
         self.player_use.is_some() || self.player_hold.is_some() || self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Take)
     }
 
@@ -63,10 +63,11 @@ impl FrameState {
         }
     }
 
-    /// It ends whatever he was doing. In the water and at a ledge it only hurts.
+    /// It ends whatever he was doing. In the water, at a ledge and while Dumah holds
+    /// him it only hurts.
     fn reels(&mut self, damage: i64, from: [i32; 3]) {
         let holds_on = self.player_swim.is_some() || self.player_ledge.is_some();
-        if holds_on || self.puppet.is_some() || self.gate().is_some() || self.player_health.dying() {
+        if holds_on || self.player_stunned.is_some() || self.puppet.is_some() || self.gate().is_some() || self.player_health.dying() {
             return;
         }
         if let Some(grip) = self.player_grip.take() {
@@ -155,6 +156,25 @@ mod tests {
             tick(&mut frame, index);
         }
         frame
+    }
+
+    #[test]
+    fn dumah_stops_him_for_a_while_and_not_in_a_jump() {
+        let mut frame = standing();
+        frame.stun_him(180);
+        assert_eq!(clip(&frame), Some(128));
+        frame.stun_him(500);
+        let before = frame.player_health.value();
+        frame.strike_player(0x2000, [0, -500, 0]);
+        assert!(frame.player_health.value() < before, "it hurts");
+        let held = (5..).take_while(|&index| {
+            tick(&mut frame, index);
+            clip(&frame) == Some(128)
+        });
+        assert_eq!(held.count(), 179, "not longer, and he does not reel");
+        frame.player_jump = Some(PlayerJump::Air { speed: 0, angle: 0, control: 0 });
+        frame.stun_him(180);
+        assert_eq!((frame.player_held_for, clip(&frame) == Some(128)), (0, false));
     }
 
     fn clip(frame: &FrameState) -> Option<usize> {

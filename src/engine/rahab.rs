@@ -364,6 +364,7 @@ impl MonsterBrain {
     pub fn held_by_scene(&mut self) {
         self.kain_held();
         self.zephon_held();
+        self.dumah_held();
         if self.rounds() {
             return;
         }

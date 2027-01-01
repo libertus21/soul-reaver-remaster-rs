@@ -150,6 +150,8 @@ pub struct Dumah {
     beside: bool,
     /// The place of his ghost or of his body that he has to go to.
     moves: bool,
+    /// The realm has begun to change.
+    drops: bool,
     lifts: bool,
     /// The clip of his that ends his captivity.
     breaking: Option<usize>,
@@ -184,6 +186,7 @@ impl Dumah {
             settled: true,
             beside: true,
             moves: false,
+            drops: false,
             lifts: false,
             breaking: None,
             goal: None,
@@ -201,9 +204,14 @@ impl Dumah {
         }
     }
 
+    /// Nothing binds him now.
+    fn loose(&self) -> bool {
+        self.freed || self.spectral && self.settled
+    }
+
     /// Whether he goes after his victim.
     fn hunts(&self) -> bool {
-        self.freed || self.spectral && self.settled && self.haunts
+        self.loose() && (self.freed || self.haunts)
     }
 
     fn mark(&self, number: u16) -> Option<[i32; 3]> {
@@ -272,15 +280,18 @@ impl MonsterBrain {
         self.dumah.is_some() || self.melchiah.is_some() || self.zephon.is_some() || self.setup.spectral == spectral
     }
 
-    /// Which realm Raziel is in, and whether he is in the same unit. In a change of
-    /// realm he goes to his other place once nobody sees him.
+    /// Which realm Raziel is in, and whether he is in the same unit. When the realm
+    /// begins to change he drops what he does, and he goes to his other place once
+    /// nobody sees him.
     pub fn sees_realm(&mut self, realm: &Realm, beside: bool) {
         if let Some(boss) = &mut self.dumah {
             let spectral = realm.player_plane() == Plane::Spectral;
             if boss.spectral != spectral && fading::unseen(realm) {
                 (boss.spectral, boss.moves) = (spectral, true);
             }
-            (boss.settled, boss.beside) = (realm.settled().is_some(), beside);
+            let settled = realm.settled().is_some();
+            boss.drops |= boss.settled && !settled;
+            (boss.settled, boss.beside) = (settled, beside);
         }
         self.melchiah_sees(realm);
         self.rahab_sees(realm);
@@ -309,6 +320,30 @@ impl MonsterBrain {
             5 => boss.haunts = true,
             _ => {}
         }
+    }
+
+    /// A scene takes him: he begins anew after it.
+    pub(super) fn dumah_held(&mut self) {
+        let Some(boss) = &mut self.dumah else { return };
+        boss.lets_go();
+        if matches!(self.state(), RUNNING | RETURNING | FIGHTING | ATTACKING) {
+            self.switch(STANDING);
+        }
+    }
+
+    /// A thrown weapon takes all the health that he has, which is back before the next
+    /// blow counts: he lets go and begins again what he did, but does not reel.
+    /// `None` for others.
+    pub(super) fn dumah_pelted(&mut self) -> Option<bool> {
+        let (clock, over) = (self.clock(), matches!(self.state(), DYING | DEAD));
+        let boss = self.dumah.as_mut()?;
+        if over || clock <= boss.open_at {
+            return Some(false);
+        }
+        boss.open_at = clock + milliseconds(BLOWS_MS);
+        boss.lets_go();
+        self.switch(self.state());
+        Some(true)
     }
 
     /// Weapons do not hurt him. A blow makes him reel, but not again for a while.
@@ -340,6 +375,11 @@ impl MonsterBrain {
                 self.face(faces);
                 self.fight.play = None;
             }
+            self.switch(STANDING);
+        }
+        if let Some(boss) = self.dumah.as_mut().filter(|boss| boss.drops) {
+            boss.drops = false;
+            boss.lets_go();
             self.switch(STANDING);
         }
         if self.take_entry() {
@@ -377,7 +417,7 @@ impl MonsterBrain {
             RUNNING => boss.lets_go(),
             _ => {}
         }
-        let hunts = boss.hunts();
+        let (hunts, loose) = (boss.hunts(), boss.loose());
         let idle = hunts || boss.freed || boss.spectral || boss.lifts;
         match state {
             STANDING if idle => self.rests_now(),
@@ -385,7 +425,7 @@ impl MonsterBrain {
             RUNNING if !hunts => self.switch(STANDING),
             RETURNING | RUNNING => self.rests_now(),
             ATTACKING => self.start_attack(),
-            REELING if !hunts => self.switch(STANDING),
+            REELING if !loose => self.switch(STANDING),
             REELING => self.react(position, false),
             _ => {}
         }
@@ -412,7 +452,7 @@ impl MonsterBrain {
     fn sits(&mut self) {
         let over = self.clip_ended();
         let Some(boss) = &mut self.dumah else { return };
-        if !boss.settled && !boss.freed {
+        if !boss.settled {
             return;
         }
         if boss.hunts() {
@@ -535,7 +575,7 @@ impl MonsterBrain {
         let Some(boss) = &self.dumah else { return };
         // Until the clip of a gait begins again he keeps to it.
         let goes_on = boss.walking && passed.is_some_and(|(serial, time)| serial == boss.seen.0 && time >= boss.seen.1);
-        let gait = if distance < reach + self.travel_of(WALK) { WALK } else { RUN };
+        let gait = if flat(position, prey.position) < reach + self.travel_of(WALK) { WALK } else { RUN };
         let rate = self.turn_rates()[usize::from(gait == RUN)];
         let speed = self.speed_of(gait);
         // His turning circle would miss it.
@@ -828,6 +868,52 @@ pub(crate) mod tests {
         assert_eq!(brain.note().lost, 0);
         brain.told(0, at);
         assert_eq!(brain.state(), DYING);
+    }
+
+    #[test]
+    fn a_thrown_weapon_frees_his_victim_but_does_not_make_him_reel() {
+        let (mut brain, mut at, _) = fight([0, -1500, 0], 300);
+        assert!(brain.dumah.as_ref().is_some_and(|boss| boss.binds != Binds::Not));
+        assert_eq!(brain.dumah_pelted(), Some(true));
+        assert!(brain.dumah.as_ref().is_some_and(|boss| boss.binds == Binds::Not));
+        tick(&mut brain, &mut at, [0, -1500, 0]);
+        assert_ne!(brain.state(), REELING);
+        assert_eq!(brain.dumah_pelted(), Some(false), "not again at once");
+    }
+
+    #[test]
+    fn a_change_of_realm_and_a_scene_stop_him() {
+        let (mut brain, mut at, _) = fight([0, -1500, 0], 300);
+        let mut realm = Realm::default();
+        realm.request_shift();
+        brain.sees_realm(&realm, true);
+        for _ in 0..60 {
+            tick(&mut brain, &mut at, [0, -1500, 0]);
+            assert_eq!(brain.state(), STANDING, "also free, until it is over");
+        }
+        brain.sees_realm(&Realm::settled_spectral(), true);
+        for _ in 0..20 {
+            tick(&mut brain, &mut at, [0, -1500, 0]);
+        }
+        assert_ne!(brain.state(), STANDING);
+        brain.held_by_scene();
+        assert_eq!(brain.state(), STANDING);
+    }
+
+    #[test]
+    fn his_ghost_reels_before_it_hunts_and_his_bound_body_does_not() {
+        let blow = Blow { from: [0, -900, 0], damage: 0x1000, push_distance: 0, push_frames: 1, fire: false };
+        let (mut brain, mut at) = (dumah(), HOME);
+        tick(&mut brain, &mut at, [0, -900, 0]);
+        assert!(brain.take_blow(at, blow));
+        tick(&mut brain, &mut at, [0, -900, 0]);
+        assert_eq!(brain.state(), STANDING);
+        let (mut brain, mut at) = (dumah(), HOME);
+        brain.sees_realm(&Realm::settled_spectral(), true);
+        tick(&mut brain, &mut at, [0, -900, 0]);
+        assert!(brain.take_blow(at, blow));
+        tick(&mut brain, &mut at, [0, -900, 0]);
+        assert_eq!(brain.state(), REELING);
     }
 
     #[test]
