@@ -3297,7 +3297,7 @@ impl FrameState {
         }
         self.passing.clear();
         // Held by a scene, they only do what it asks.
-        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || (brain.duty() || brain.obeys()) && !self.cast.away(id) || brain.is_crushed();
+        let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || (brain.duty() || brain.obeys() || brain.rounds()) && !self.cast.away(id) || brain.is_crushed();
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
