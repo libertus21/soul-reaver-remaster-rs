@@ -73,11 +73,15 @@ impl FrameState {
             let facing = self.player_facing.unwrap_or(1024);
             self.throw_monster(grip.monster, facing, [crate::engine::grip::DROP_POWER, crate::engine::grip::THROW_LIFT]);
         }
+        if self.player_climb.is_some() {
+            self.leaves_wall();
+            return;
+        }
         let moves = Arc::clone(&self.player_moves);
         let Some(flinch) = Flinch::start(&moves, damage, from, self.climb_plays + 1) else { return };
         self.climb_plays += 1;
         self.player_flinch = Some(flinch);
-        self.let_go_of_wall |= self.player_climb.take().is_some();
+        self.player_drops = None;
         (self.player_swing, self.player_toss, self.player_force, self.player_look) = (None, None, None, None);
         (self.player_devour, self.player_shove, self.player_lift) = (None, None, None);
         // In the air he goes no farther, and falls from there.

@@ -4727,6 +4727,14 @@ impl PlayApp {
         {
             gaze::bend(&bones, [parent, gaze::CHEST], [chest as f32, 0.0], slots);
         }
+        let tilt = self.frame.player_tilt();
+        if let Some(slots) = pose.animation.as_mut().filter(|_| tilt != Default::default()) {
+            for (bone, turn) in [(gaze::CHEST, [-tilt.bend, 0.0, 0.0]), (0, [tilt.lean, 0.0, tilt.aside])] {
+                if let Some((bones, parent)) = self.assets.bones_of(body, slots, bone) {
+                    gaze::turn_about(&bones, (bone != 0).then_some(parent), bone, turn, slots);
+                }
+            }
+        }
         let (Some(look), Some(slots)) = (self.frame.look(), &mut pose.animation) else { return };
         for &(bone, share) in gaze::bends(self.frame.aims()) {
             if let Some((bones, parent)) = self.assets.bones_of(body, slots, bone) {

@@ -685,6 +685,8 @@ pub struct Climbs {
     pub hold: Gait,
     pub stop: Gait,
     pub moves: [Gait; 4],
+    /// Letting go of it.
+    pub drop: Gait,
 }
 
 /// The start of a walk, its end, and the turns on the spot (left, right).
@@ -756,6 +758,7 @@ fn climbs(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Climbs>
         hold: wall(WALL_HOLD, [1, 1, 0], true)?,
         stop: wall(WALL_STOP, [1; 3], false)?,
         moves: [up, down, left, right],
+        drop: Gait::of([crate::engine::climb::DROP_CLIP; 3], 0, animation)?,
     })
 }
 
