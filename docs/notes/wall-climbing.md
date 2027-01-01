@@ -75,8 +75,22 @@ When a check fails, or the stick is let go, he plays **clip 106** (3 blend
 frames, once), then holds with clip 76. A side clip that ends goes back to
 the hold as well.
 
-**The distance.** In each frame a line `(0, 64, 0)` to `(0, -448, 0)`, from the raised root, finds
-the wall, and he is put 186 off it (CONFIRMED).
+**Following the wall** (CONFIRMED). In each frame, also while clip 75 plays:
+
+1. A line `(0, 64, 0)` to `(0, -448, 0)`, from the raised root, finds the wall.
+2. His whole body turns about that root until his back is along the wall's normal: to the side,
+   and forward or back as the wall slopes.
+3. He belongs 186 out from the hit, along the normal. When he is more than 10 away from there,
+   he goes there, but only level: his height stays.
+4. When the line `(0, 64, 160)` to `(0, -541, 160)` meets the wall too, and he is not at the top,
+   his chest (bone 14) goes back by the angle between the two faces, a third of the way in each
+   frame.
+5. When neither line meets anything, he leaves the wall and falls.
+
+The lines of this section, and the way the clip carries him, turn and lean with his body. In the
+released levels most climbable faces are upright. Some lean, by up to 20 degrees in `tower1`,
+`tower7`, `stone1` and `cathy8`, and in `cathy38`, `cathy5`, `cathy1` and others the wall turns by
+5 to 10 degrees from one face to the next.
 
 **The top.** Also in each frame, but not while clip 75 plays (CONFIRMED):
 
@@ -85,21 +99,26 @@ the wall, and he is put 186 off it (CONFIRMED).
    top is there;
 3. the line from 64 over the raised root to the upper end of that one meets nothing.
 
-Then he hangs from the edge: the state of [ledges](ledges.md) §3, with its clip 7, and the stick
+Then he hangs from the edge, put there by the lines of a ledge: the state of [ledges](ledges.md) §3, with its clip 7, and the stick
 ahead pulls him up. So he needs no button to come over the top.
 
-**Letting go.** The jump button lets go of the wall: clip 35, no blend,
-once, and the fall state. The original also turns his velocity back
-(`× -2`), which pushes him off the wall. Here he only lets
-go, also when he is hit (`player-health.md` §3c).
+**Letting go** (CONFIRMED). The jump button lets go of the wall, and so does a blow:
+
+- clip 35, no blend, once. He is thrown back at 80 a frame (`-2 × 40`), with no speed up or down,
+  and gravity takes him;
+- he faces again as he did when he took hold, and his body follows within 3 frames;
+- while the clip plays he takes hold of nothing and does not glide. Then comes the fall state,
+  which keeps the speed and can do both.
 
 ## 5. In the engine
 
 - `level::RoomTriangles.climbable` holds the climbable faces, and
   `World.climbable` builds a mesh of them. `CollisionMesh::line_face`
   gives a line's first face and its normal.
-- `climb.rs` has the lines (`grab`, `goes_on`, `side_clear`) and the
-  `Climb` state. `PlayerMoves.climbs` holds the clips and records.
+- `climb.rs` has the lines (`grab`, `goes_on`, `side_clear`, `follow`), the `Climb` state and
+  `Turn`, how his body is turned. `PlayerMoves.climbs` holds the clips and records.
+- `FrameState::leaves_wall` lets go. `gaze::Tilt` is what the picture turns his root bone and his
+  chest by; the tilt of a swimmer is drawn the same way.
 - `FrameState::grab_wall` runs after the vertical step of the jump, fall
   and glide. `FrameState::tick_climb` replaces the walk and the gravity
   while he is on a wall.
@@ -109,16 +128,13 @@ go, also when he is hit (`player-health.md` §3c).
 - Tests: `a_climbable_wall_ahead_is_taken_hold_of_facing_it`,
   `the_wall_goes_on_up_down_and_to_the_sides_while_it_is_there`,
   `a_jump_at_a_climbable_wall_takes_hold_and_climbs_it`,
-  `the_jump_button_lets_go_and_he_does_not_take_hold_again_before_landing`,
+  `letting_go_or_a_blow_throws_him_back_from_the_wall`,
+  `he_turns_with_a_wall_that_bends_and_leans`,
   `without_the_ability_or_in_spectral_he_does_not_take_hold`.
 
 ## Limits
 
-- **Ours:**
-  - letting go does not push him off; he cannot take hold again until he
-    stands;
-  - the same applies after stepping off at the bottom;
-  - he does not turn with a wall that bends or leans.
+- When he lands while clip 35 still plays, he is down at once; the original plays it to its end.
 - He also climbs the walls of the units next to his (CONFIRMED that the lines ask every loaded
   unit).
 - In the released levels he climbs once `cathy55`'s script has given the

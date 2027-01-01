@@ -66,6 +66,48 @@ pub fn bends(aims: bool) -> &'static [(usize, f32)] {
     if aims { &[(CHEST, 1.0)] } else { &[(CHEST, 0.5), (16, 0.3), (HEAD, 0.2)] }
 }
 
+/// How his whole body is turned, as he climbs or swims, beside where he faces.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Tilt {
+    /// Forward and to the left, 4096 per turn.
+    pub lean: f32,
+    pub aside: f32,
+    /// His chest back, where the wall bends over his head.
+    pub bend: f32,
+    /// Ticks until he is upright again.
+    left: u8,
+}
+
+impl Tilt {
+    /// Three frames.
+    const RIGHTS: u8 = 6;
+
+    pub fn forward(lean: i64) -> Self {
+        Self { lean: lean as f32, ..Self::default() }
+    }
+
+    /// On a wall. His chest goes a third of the way in each frame.
+    pub fn holds(&mut self, lean: i64, bend: Option<i64>) {
+        let part = 1.0 - (1.0 - STEP).powf(1.0 / TICKS as f32);
+        let bend = bend.map_or(self.bend, |bend| self.bend + (bend as f32 - self.bend) * part);
+        *self = Self { bend, ..Self::forward(lean) };
+    }
+
+    /// He leaves it, turned `aside` from where he faces now.
+    pub fn leave(&mut self, aside: f32) {
+        (self.aside, self.left) = (aside, Self::RIGHTS);
+    }
+
+    /// One tick back to how he stands.
+    pub fn rights(&mut self) {
+        if self.left > 0 {
+            self.left -= 1;
+            let part = f32::from(self.left) / f32::from(self.left + 1);
+            [&mut self.lean, &mut self.aside, &mut self.bend].into_iter().for_each(|angle| *angle *= part);
+        }
+    }
+}
+
 /// Bend one bone of a pose to the left and up. `bones` is where the pose puts
 /// them, as he stands.
 pub fn bend(bones: &[PoseMatrix], [parent, bone]: [usize; 2], [left, up]: [f32; 2], poses: &mut [SlotPose]) {

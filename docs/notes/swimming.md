@@ -181,7 +181,7 @@ is a camera flag (`0x10000`).
 - `FrameState::tick_swim`:
   - takes him in;
   - places his root below his tilted bone 1;
-  - turns the model;
+  - tilts the model with him (`player_tilt`, drawn by his root bone);
   - hands him to the fall or the idle state.
 - Tests:
   - `the_water_damps_his_fall_then_he_floats`;

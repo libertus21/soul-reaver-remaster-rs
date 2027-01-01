@@ -319,7 +319,7 @@ use crate::engine::pickups::{Energy, Pickup};
 use crate::engine::movers::Mover;
 use crate::engine::picture::{Fade, Shake};
 use crate::engine::cast::{Cast, CastOrder, Manner};
-use crate::engine::gaze::Gaze;
+use crate::engine::gaze::{Gaze, Tilt};
 use crate::engine::glyphs::Touched;
 use crate::engine::hum;
 use crate::engine::lighting::Shine;
@@ -922,6 +922,14 @@ pub struct FrameState {
     /// Raziel on a wall (`climb.rs`), the clips started there, and whether
     /// he let go of one and has not stood since.
     player_climb: Option<Climb>,
+    /// How the wall has him turned, and what he faced when he took hold of it.
+    wall_turn: climb::Turn,
+    wall_grabbed: i64,
+    /// What is left of his last step on it, in 1/4096.
+    wall_carry: [i64; 3],
+    /// The clip of letting go of it: until it ends he only falls.
+    player_drops: Option<Play>,
+    player_tilt: Tilt,
     /// Raziel at a ledge (`climb.rs`).
     player_ledge: Option<climb::Hang>,
     /// Raziel swimming (`swim.rs`).
@@ -1187,6 +1195,11 @@ impl FrameState {
             stride: Stride::Still,
             strides: 0,
             player_climb: None,
+            wall_turn: climb::Turn::default(),
+            wall_grabbed: 0,
+            wall_carry: [0; 3],
+            player_drops: None,
+            player_tilt: Tilt::default(),
             player_ledge: None,
             player_swim: None,
             player_devour: None,
@@ -1508,6 +1521,7 @@ impl FrameState {
         self.player_facing = None;
         self.player_grounded = false;
         (self.player_climb, self.player_ledge, self.let_go_of_wall) = (None, None, false);
+        (self.player_drops, self.player_tilt) = (None, Tilt::default());
         self.player_swim = None;
         self.player_devour = None;
         self.player_grip = None;
@@ -6329,6 +6343,7 @@ impl FrameState {
             HealthEvent::None => {}
         }
 
+        self.player_tilt.rights();
         if self.player_climb.is_some() {
             self.tick_climb(player);
             self.carry_weapon();
@@ -6440,7 +6455,7 @@ impl FrameState {
                     self.player_jump = Some(PlayerJump::Air { speed: control, angle, control });
                 }
             }
-            Some(PlayerJump::Air { speed, angle, control: 0 }) if speed != 0 => {
+            Some(PlayerJump::Air { speed, angle, control: 0 }) if speed > 0 => {
                 let angle = self.turn_in_jump([right, forward], angle);
                 self.player_jump = Some(PlayerJump::Air { speed, angle, control: 0 });
             }
@@ -6624,7 +6639,9 @@ impl FrameState {
         }
         if step.grounded {
             self.player_glide_requested = false;
-            self.player_air_clip = None;
+            (self.player_air_clip, self.player_drops) = (None, None);
+        } else if self.player_drops.is_some() {
+            self.tick_drop();
         } else if matches!(self.player_jump, Some(PlayerJump::Air { .. }))
             && step.velocity < FALL_STATE_BELOW
         {
@@ -6644,7 +6661,7 @@ impl FrameState {
     /// last stood.
     fn may_take_hold(&self) -> bool {
         let airborne = !self.player_grounded && self.player_flinch.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
-        airborne && !self.let_go_of_wall && self.player_climb.is_none() && self.player_ledge.is_none()
+        airborne && !self.let_go_of_wall && self.player_drops.is_none() && self.player_climb.is_none() && self.player_ledge.is_none()
     }
 
     /// The same with the units around: the floor behind a doorway above him is
@@ -6675,8 +6692,7 @@ impl FrameState {
     }
 
     /// The jump, fall and glide states take hold of a climbable wall ahead:
-    /// with the ability, in material, and not after letting go of one before
-    /// standing again (ours: the original pushes him off instead).
+    /// with the ability, in material, and not while he lets go of one.
     fn grab_wall(&mut self) {
         if !self.may_take_hold() {
             return;
@@ -6700,6 +6716,7 @@ impl FrameState {
         let play = Play::new(climbs.grab.clips[0], &climbs.grab.motion, false, self.climb_plays);
         self.player_climb = Some(Climb::Grab(play));
         self.player_facing = Some(facing);
+        (self.wall_turn, self.wall_grabbed, self.wall_carry) = (climb::Turn::upright(facing), facing, [0; 3]);
         (self.player_jump, self.player_air_clip, self.player_vertical_velocity) = (None, None, 0);
         self.player_glide_requested = false;
         self.stride = Stride::Still;
@@ -6707,6 +6724,43 @@ impl FrameState {
 
     fn climb_walls(&self) -> climb::Walls<'_> {
         climb::Walls { solid: [&self.world.collision, &self.walls_beyond], climbable: [&self.world.climbable, &self.climbable_beyond] }
+    }
+
+    /// He lets go of the wall: he is thrown back from it, facing as when he took hold.
+    fn leaves_wall(&mut self) {
+        let moves = Arc::clone(&self.player_moves);
+        let (Some(climbs), Some(player), Some(at)) = (moves.climbs.as_ref(), self.player, self.player_position()) else { return };
+        self.climb_plays += 1;
+        self.player_drops = Some(Play::new(climbs.drop.clips[0], &climbs.drop.motion, false, self.climb_plays));
+        self.player_climb = None;
+        self.player_jump = Some(PlayerJump::Air { speed: climb::PUSH_OFF, angle: self.wall_grabbed, control: 0 });
+        self.player_air_clip = Some(PlayerClip::once(climb::DROP_CLIP, 0));
+        self.player_vertical_velocity = 0;
+        self.set_player_at(player, self.wall_turn.off(at));
+        self.stands_off(self.wall_grabbed);
+    }
+
+    /// The wall no longer turns him: from now on he faces `facing`, and his body follows.
+    fn stands_off(&mut self, facing: i64) {
+        self.player_tilt.leave(angle_diff(facing, self.wall_turn.facing) as f32);
+        self.player_facing = Some(facing);
+        self.player_yaw = Some(pose::rotation_from_binary_angles(0.0, 0.0, facing as f32));
+        self.player_yaw_binary = Some(facing as f32);
+    }
+
+    /// The clip of letting go of a wall gives way to the fall state.
+    fn tick_drop(&mut self) {
+        let moves = Arc::clone(&self.player_moves);
+        let (Some(play), Some(climbs)) = (self.player_drops.as_mut(), moves.climbs.as_ref()) else { return };
+        play.advance(&climbs.drop.motion);
+        if play.ended {
+            (self.player_drops, self.player_air_clip) = (None, Some(FALL_CLIP));
+        }
+    }
+
+    /// How his body is turned beside where he faces.
+    pub fn player_tilt(&self) -> Tilt {
+        self.player_swim.as_ref().map_or(self.player_tilt, |swim| Tilt::forward(swim.pitch))
     }
 
     /// What is solid has edges too, but not a block that moves.
@@ -6821,14 +6875,11 @@ impl FrameState {
             self.player_climb = None;
             return;
         };
-        let facing = self.player_facing.unwrap_or(1024);
         if self.current_input.is_pressed(InputButton::Jump) {
-            self.player_climb = None;
-            self.let_go_of_wall = true;
-            self.player_jump = Some(PlayerJump::Air { speed: 0, angle: facing, control: 0 });
-            self.player_air_clip = Some(PlayerClip::once(climb::DROP_CLIP, 0));
+            self.leaves_wall();
             return;
         }
+        let turn = self.wall_turn;
         let [right, forward] = self.own_way();
         let way = match (forward.signum(), right.signum()) {
             (1, _) => Some(climb::UP_WAY),
@@ -6846,7 +6897,7 @@ impl FrameState {
         let mut climb = match (climb, way) {
             (Climb::Grab(_), _) => climb,
             (Climb::Move { way: now, .. }, Some(way)) if now == way => climb,
-            (_, Some(way)) if climb::goes_on(walls, at, facing, way, true) == Ok(true) => {
+            (_, Some(way)) if climb::goes_on(walls, at, turn, way, true) == Ok(true) => {
                 Climb::Move { way, play: start(&climbs.moves[way]) }
             }
             (Climb::Move { .. }, None) => Climb::Stop(start(&climbs.stop)),
@@ -6875,19 +6926,24 @@ impl FrameState {
         let mut next = ended.then(|| Climb::Hold(start(&climbs.hold)));
         self.climb_plays = plays;
         if let Some((way, travel)) = moved {
-            let step = self.carry(travel);
-            at[HORIZONTAL_A] += step[0];
-            at[HORIZONTAL_B] += step[1];
-            at[UP] += travel[2];
-            match climb::goes_on(self.climb_walls(), at, facing, way, false) {
+            // The clip carries him along the wall.
+            let step = turn.along(travel);
+            for axis in [HORIZONTAL_A, HORIZONTAL_B, UP] {
+                let total = self.wall_carry[axis] + step[axis];
+                self.wall_carry[axis] = total.rem_euclid(0x1000);
+                at[axis] += total.div_euclid(0x1000) as i32;
+            }
+            match climb::goes_on(self.climb_walls(), at, turn, way, false) {
                 Err(()) => {
                     // Ground under him: he steps off the wall onto it.
+                    at = turn.off(at);
                     let floors = [&self.world.collision, &self.floor_beyond].into_iter();
                     let floor = floors.filter_map(|mesh| mesh.ground_height(at[0], at[1], at[UP] + climb::RAISED)).max();
                     at[UP] = floor.unwrap_or(at[UP]).max(at[UP]);
                     self.player_climb = None;
                     self.let_go_of_wall = true;
                     self.set_player_at(player, at);
+                    self.stands_off(turn.facing);
                     return;
                 }
                 Ok(false) if next.is_none() => {
@@ -6898,17 +6954,29 @@ impl FrameState {
             }
         }
         let climb = next.unwrap_or(climb);
-        if !matches!(climb, Climb::Grab(_)) {
-            at = climb::follow(self.climb_walls(), at, facing);
-            // At the top he goes on as at any ledge.
-            if let Some(ledges) = moves.ledges.as_ref().filter(|_| climb::at_top(self.climb_walls(), at, facing)) {
-                self.climb_plays += 1;
-                let play = Play::new(ledges[0].clips[0], &ledges[0].motion, false, self.climb_plays);
-                (self.player_climb, self.player_ledge) = (None, Some(climb::Hang::Grab(play)));
-                self.set_player_at(player, at);
-                return;
-            }
+        let Some(held) = climb::follow(self.climb_walls(), at, turn) else {
+            // The wall is gone: he falls from there.
+            self.player_climb = None;
+            self.set_player_at(player, turn.off(at));
+            self.stands_off(turn.facing);
+            return;
+        };
+        (at, self.wall_turn) = (held.at, held.turn);
+        let facing = held.turn.facing;
+        self.player_tilt.holds(held.turn.lean, held.bend);
+        // At the top he goes on as at any ledge.
+        if let Some(ledges) = moves.ledges.as_ref().filter(|_| held.top && !matches!(climb, Climb::Grab(_))) {
+            self.climb_plays += 1;
+            let play = Play::new(ledges[0].clips[0], &ledges[0].motion, false, self.climb_plays);
+            (self.player_climb, self.player_ledge) = (None, Some(climb::Hang::Grab(play)));
+            at = held.turn.off(at);
+            let edge = climb::ledge(&self.climb_walls().solid.map(|mesh| (mesh, [0; 3])), at, facing);
+            let (at, facing) = edge.map_or((at, facing), |edge| (edge.at, edge.facing));
+            self.set_player_at(player, at);
+            self.stands_off(facing);
+            return;
         }
+        self.player_facing = Some(facing);
         self.player_climb = Some(climb);
         self.set_player_at(player, at);
         self.player_grounded = false;
@@ -6970,6 +7038,7 @@ impl FrameState {
         }
         let velocity = self.player_vertical_velocity;
         let falling = match self.player_jump {
+            _ if self.player_drops.is_some() => false,
             None => airborne,
             Some(PlayerJump::Air { .. }) => velocity < FALL_STATE_BELOW,
             _ => false,
@@ -9329,6 +9398,7 @@ pub(crate) mod tests {
             hold: gait(76, true, [0; 3]),
             stop: gait(106, false, [0; 3]),
             moves: [gait(104, true, [0, 0, 640]), gait(149, true, [0, 0, -640]), gait(145, false, [200, 0, 0]), gait(146, false, [-200, 0, 0])],
+            drop: gait(35, false, [0; 3]),
         };
         super::PlayerMoves { climbs: Some(climbs), ..Default::default() }
     }
@@ -9403,20 +9473,36 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_jump_button_lets_go_and_he_does_not_take_hold_again_before_landing() {
-        let mut frame = at_a_wall(crate::engine::climb::WALL_CRAWL);
-        let held = jump_onto_the_wall(&mut frame).expect("he takes hold");
-        frame.queue_input(InputEvent::press(InputButton::Jump));
-        tick(&mut frame, held + 1);
-        assert_eq!(frame.player_climb, None);
-        assert_eq!(clip_of(&frame), Some(crate::engine::climb::DROP_CLIP));
-        frame.queue_input(InputEvent::release(InputButton::Jump));
-        let landed = (held + 2..held + 100).find(|&index| {
-            tick(&mut frame, index);
-            assert_eq!(frame.player_climb, None);
-            frame.player_grounded
-        });
-        assert!(landed.is_some());
+    fn letting_go_or_a_blow_throws_him_back_from_the_wall() {
+        for blow in [false, true] {
+            let mut frame = at_a_wall(crate::engine::climb::WALL_CRAWL);
+            let held = jump_onto_the_wall(&mut frame).expect("he takes hold");
+            tick(&mut frame, held + 1);
+            // High on it, as the wall had turned him a little.
+            frame.place_player([0, -114, 2000]);
+            frame.wall_grabbed = 3000;
+            if blow {
+                assert!(frame.strike_player(0x100, [0, 0, 2000]));
+            } else {
+                frame.queue_input(InputEvent::press(InputButton::Jump));
+                tick(&mut frame, held + 2);
+                frame.queue_input(InputEvent::release(InputButton::Jump));
+            }
+            assert_eq!((frame.player_climb, frame.player_flinch.is_some()), (None, false));
+            assert_eq!(clip_of(&frame), Some(crate::engine::climb::DROP_CLIP));
+            assert_eq!((frame.player_facing, frame.player_tilt().aside), (Some(3000), 72.0), "his body still turned");
+            let from = frame.player_position().expect("player");
+            run(&mut frame, held + 3, 10);
+            let to = frame.player_position().expect("player");
+            assert!((390..=402).contains(&(to[1] - from[1])), "80 a frame: {from:?} {to:?}");
+            assert_eq!((clip_of(&frame), frame.player_tilt()), (Some(crate::engine::climb::DROP_CLIP), Default::default()));
+            assert!(!frame.may_take_hold(), "not while the clip plays");
+            let falls = (held + 13..held + 40).find(|&index| {
+                tick(&mut frame, index);
+                clip_of(&frame) == Some(36)
+            });
+            assert!(falls.is_some() && frame.may_take_hold(), "in the fall he can");
+        }
     }
 
     #[test]
