@@ -70,12 +70,16 @@ bit.
 - Otherwise each axis accelerates by `delta * k / distance`. `k` is 16 when
   the soul moves away on that axis and 5 otherwise (`SOUL_CalcAccel`).
 - Its largest speeds become 600, 600 and 17, and it still bobs.
+- Every 11 frames, if it goes away from him, a line is drawn from his bone 2 to its own. When a wall is in
+  between, it is put there, on his side.
 - A frame without a call sends it back to idle, or away from him: it knows him by now.
 
 **When it touches him** (its collision message): its sphere, 65, meets one of the two of his body, 107 and 108
 (`player-combat.md` §4). It rises and falls at most 17 a frame, so a fast one that is higher than him
 passes over him and comes back.
-- The soul sends him its whole juice and is gone.
+- The soul sends him its whole juice and is gone. Sound 8 plays where it was, and the pad shakes
+  (`sounds.md`, `pad.md`).
+- Its body may leave a maggot (`player-health.md` §5b).
 - The scripts count one more soul eaten.
 - If it had a body, the body learns that its soul is gone, and burns away
   (`particles.md` §14). Until then it stays where it is.
@@ -132,9 +136,8 @@ of a bar.
   terrain by its collision, and that response was not read for souls.
 - In the original, a body whose weapon is gone takes the nearest one within 1000 that nobody holds, so one laid
   down there before the soul is back kills it again. Not here.
-- Not reproduced:
-  - the controller rumble. The green lights that wind in to him are in
-    `particles.md` §21.
+- The green lights that wind in to him are in `particles.md` §21.
+- The line that looks for a wall goes from the point that draws it to its middle, not between the bones 2.
 - Sucking humans alive (their state 27) is not reproduced.
 - He stands while he sucks. Started from the walk, the original keeps his
   legs going.

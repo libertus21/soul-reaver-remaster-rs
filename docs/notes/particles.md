@@ -602,8 +602,6 @@ A temporary probe put the human before him and pressed the button.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
-- `sluagh` and `vwraith` answer another way in some moments of their fights, which
-  were not followed.
 - The chances of the bolts are not the original's numbers.
 - Not compared with a capture of the original. A glow along bones is drawn as near as
   its nearer end; that it is the nearer one was not confirmed.

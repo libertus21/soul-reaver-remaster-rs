@@ -10,6 +10,7 @@ use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_hurt::Exposure;
 use crate::engine::perception::Prey;
 use crate::engine::realm::Plane;
+use crate::engine::soul_eater::Sucker;
 use crate::engine::weapons::Means;
 
 /// A monster, whatever unit it is of.
@@ -41,15 +42,19 @@ pub struct Afar {
     pub(super) blood: Blood,
 }
 
-/// What a monster does to another one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a monster does to another one, or to a soul.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Harm {
     Blow(Blow),
     Flames,
+    /// It sucks it in.
+    Sucks(Sucker),
+    /// The soul that it sucked in is its own.
+    Feeds(i16),
 }
 
 /// Whom it does it to, and who.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     on: Who,
     by: Who,
@@ -278,6 +283,11 @@ impl FrameState {
         })
     }
 
+    /// The same for the monsters of other units.
+    pub fn souls_from_afar(&self, shift: [i32; 3]) -> Vec<Afar> {
+        self.souls_around().map(|soul| soul.seen_from(shift.map(|part| -part))).collect()
+    }
+
     /// One monster hurts others. Those of other units hear of it at the end of the tick.
     pub(super) fn hurts(&mut self, hit: Hit) {
         if hit.on.unit != self.unit_number() {
@@ -287,6 +297,12 @@ impl FrameState {
         let id = hit.on.id;
         let Ok(at) = self.live.get(id).map(|object| object.position) else { return };
         match hit.harm {
+            // The next tick of the souls uses it.
+            Harm::Sucks(sucker) => {
+                self.suckers.retain(|other| other.monster != sucker.monster);
+                self.suckers.push(sucker);
+            }
+            Harm::Feeds(juice) => _ = self.monsters.entry(id).and_modify(|brain| brain.eats_up(juice)),
             Harm::Blow(blow) => {
                 let Some(brain) = self.monsters.get_mut(&id).filter(|brain| !brain.held()) else { return };
                 brain.blames(Some(hit.by));
@@ -307,12 +323,17 @@ impl FrameState {
     /// Those of a unit that is `shift` away, in the coordinates of this one.
     pub fn takes_hits(&mut self, hits: &[Hit], shift: [i32; 3]) {
         let unit = self.unit_number();
-        for &hit in hits.iter().filter(|hit| hit.on.unit == unit) {
-            let harm = match hit.harm {
-                Harm::Blow(blow) => Harm::Blow(Blow { from: std::array::from_fn(|axis| blow.from[axis] + shift[axis]), ..blow }),
-                Harm::Flames => Harm::Flames,
+        let moved = |at: [i32; 3]| std::array::from_fn(|axis| at[axis] + shift[axis]);
+        for hit in hits.iter().filter(|hit| hit.on.unit == unit) {
+            let harm = match hit.harm.clone() {
+                Harm::Blow(blow) => Harm::Blow(Blow { from: moved(blow.from), ..blow }),
+                Harm::Sucks(sucker) => {
+                    let body = sucker.body.iter().map(|&(at, radius)| (moved(at), radius)).collect();
+                    Harm::Sucks(Sucker { at: moved(sucker.at), body, ..sucker })
+                }
+                other => other,
             };
-            self.hurts(Hit { harm, ..hit });
+            self.hurts(Hit { harm, ..*hit });
         }
     }
 
@@ -357,6 +378,7 @@ mod tests {
     use crate::engine::input::{InputButton, InputEvent};
     use crate::engine::monster::MonsterSetup;
     use crate::engine::monster_hurt::tests::wounded;
+    use crate::engine::soul::Soul;
     use crate::engine::world::World;
     use crate::engine::world::LevelData;
 
@@ -454,6 +476,37 @@ mod tests {
         other.takes_hits(&hits, SHIFT);
         assert_eq!(other.monsters.values().next().map(MonsterBrain::health), Some(0x2000), "not one of its own");
         assert!(other.take_hits_abroad().is_empty());
+    }
+
+    #[test]
+    fn a_ghost_sucks_in_a_soul_of_the_next_unit() {
+        let (mut unit, mut other) = (beside([0; 3], skinner()), beside([0; 3], skinner()));
+        other.world.level.unit_id = Some(3);
+        for unit in [&mut unit, &mut other] {
+            unit.guest = Some(crate::engine::monster_ghost::tests::prey(-20_000));
+        }
+        other.monsters.clear();
+        let mut soul = Soul::placed([900, 0, 300]);
+        soul.spectral = false;
+        other.queue_spawn_soul(soul);
+        other.stage_post_frame_changes().expect("it appears");
+        let eater = unit.who(*unit.monsters.keys().next().expect("a monster"));
+        let seen = other.souls_from_afar(SHIFT);
+        assert_eq!(seen.iter().map(|soul| (soul.unit(), soul.at)).collect::<Vec<_>>(), [(3, [5900, 0, 300])]);
+        unit.set_monsters_afar(seen.clone());
+        assert!(unit.everybody().iter().any(|one| one.kind == crate::engine::soul_eater::SOUL));
+
+        let health = unit.monsters[&eater.id].health();
+        let fed = (0..600).find(|_| {
+            let sucker = Sucker { soul: seen[0].who.id, monster: eater, at: [5000, 0, 300], body: vec![([5000, 0, 300], 100)] };
+            unit.hurts(Hit::new(seen[0].who, eater, Harm::Sucks(sucker)));
+            other.takes_hits(&unit.take_hits_abroad(), SHIFT.map(|part| -part));
+            other.tick_souls();
+            unit.takes_hits(&other.take_hits_abroad(), SHIFT);
+            unit.monsters[&eater.id].health() > health
+        });
+        assert!(fed.is_some_and(|ticks| ticks > 20), "{fed:?}");
+        assert!(other.souls.is_empty() && unit.souls.is_empty());
     }
 
     #[test]

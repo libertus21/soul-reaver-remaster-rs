@@ -249,13 +249,16 @@ one that is near the enemy. It ends within 300 of it.
 - They never heal.
 - A blow that takes the last of their health sends them to state 16. They play
   the clip of the blow, then action `0x18` once, turn to behaviour 9 and run.
+- The first time, they may leave a maggot (`player-health.md` §5b).
 - From then on no blow reaches them, and they are what he can suck in (`souls.md`
   §3) with the same rules as a soul: from 7000, with the same pull. A `sluagh` stays at
   its height.
-- Within `0x500` they turn to him and play action `0x2D` once. Their speed is
+- Within `0x500`, and 200 in height, they turn to him and play action `0x2D` once. Their speed is
   what is left of the way over what is left of the clip. When it ends they are
   gone and he gets `0x2000`, two fifths of a bar, and `0x3000` for a `vwraith`.
-- A `vwraith` also comes to the height of his mouth, at most 17 a frame.
+- A `vwraith` also comes to the height of his mouth, at most 17 a frame, and bobs as a soul does. Its
+  distance counts the height too.
+- What goes away from him behind a wall is put on his side of it, as a soul is (`souls.md` §3).
 - When he lets go they run on.
 
 ## 8c. Striking from far (CONFIRMED)
@@ -433,6 +436,8 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
   and draw it as Raziel does (`souls.md` §3), from less than 7000.
 - When it touches their body it is gone. They gain its juice, up to a health of `0x6000`, and go to
   state 2. One that had no health gets its glow and its behaviour back.
+- They go for the souls of the units around too. In the engine the unit of the soul draws it, and hears
+  of it a tick later.
 - The soul knows a `sluagh` for an enemy and keeps away from it, but not from a `vwraith`.
 
 ## 8i. The wraith flies, and swoops (CONFIRMED)
@@ -511,7 +516,6 @@ A `vwraith` does not stand on the floor. Its own data has these numbers, per fra
   of those without health.
 - The soul lists no clip for its actions, so its state 25 still does not end.
 
-- A monster sees the souls of its own unit and not those of the ones beside it.
 - Villagers do not cower or watch yet.
 
 **Measured**, 15 s in the spectral realm in the 69 units with ghosts and souls: in 41 of them one went for

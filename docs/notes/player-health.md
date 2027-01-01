@@ -261,7 +261,7 @@ by walking up to it: its kind is at `+8`, its amount at `+0xA` and its reach at
 | Kind | Objects | What it does |
 |---|---|---|
 | 1 | `healthu` (15 levels), `healths` | a fifth of one more material bar: at 5, 10 and 15 pieces the bar is added and he is full |
-| 2 | `saggot`, `saggots`, `eaggot`, `eaggots` | energy for the glyphs, up to its most |
+| 2 | `saggot` (1), `saggots` (5), `eaggot` (1), `eaggots` (4) | so much energy for the glyphs, up to its most |
 | 3 | `gstone`, `gforce`, `gfire`, `gsnlght`, `gwater`, `gsound`, `soulb` | the glyph or reaver itself |
 | 4 | `fkefrce` | nothing of its own |
 | 5 | `eaggotu` | more room for energy |
@@ -276,6 +276,8 @@ by walking up to it: its kind is at `+8`, its amount at `+0xA` and its reach at
 - The most energy is 52. Before his first glyph he has room for none, and leaves the
   `saggot` where it is, as he does when he is full.
 - Kinds 1 to 5 go away when he takes them; 6 and 7 stay.
+- While he has none of the glyphs (ability bits 18 to 23), the things of kind 2 are taken away
+  as they appear.
 - He takes nothing while the world morphs, nor below 100100 of health in the material
   realm or 100 in the spectral one. During a scene he does.
 
@@ -292,6 +294,19 @@ The level's script makes the glyph appear when its puzzle is solved, asks for th
 (`player.89`) and then plays the scene in which it goes into him. The flash in the
 colour of the glyph is for the light of a pad. What the glyphs do is in
 [glyphs](glyphs.md).
+
+**What monsters leave.** Levels place `eaggot` and `eaggots` too. A monster leaves one at its bone 1, one
+time in four: when its number from 0 to 99, a new one each second, is under 25. One in five of these
+is an `eaggots`. It happens when
+- a `sluagh` or a `vwraith` loses its last health, the first time;
+- a human lies dead;
+- the soul of a dead body is eaten.
+
+It is of the realm of the monster. It falls, 10 a frame faster each frame. It comes bit by bit in 64 frames, is there for
+10 s and fades in the last one. He takes it from 300. In the engine: `frame/maggots.rs`.
+
+- A body that its level placed dead leaves none as it appears (ours: not followed in the original).
+- It begins at the rest height of bone 1, not where the clip has it.
 
 **`train2`**: its way out opens when he is full. The first soul leaves him at
 40100, and 10 a frame then need 200 s. The `saggot` there does not help.

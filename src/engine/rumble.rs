@@ -32,6 +32,8 @@ impl Shock {
     pub const HURT: Self = Self::light(1, 9000);
     /// His heart, with little health left.
     pub const HEART: Self = Self::heavy(0x80, 5 * FRAME);
+    /// Something that he sucked in is his.
+    pub const SWALLOW: Self = Self::heavy(0x80, 5 * FRAME);
     /// The world goes from one realm to the other.
     pub const SHIFT: Self = Self::heavy(0x40, 15 * FRAME);
 

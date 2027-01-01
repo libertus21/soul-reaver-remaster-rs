@@ -2244,6 +2244,13 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
         frame.furnish_touch(touch);
         frame.cast_spawn(slot, flags, manner);
     }
+    // No record places what the monsters leave.
+    let mut maggots = [None; 2];
+    for (kind, name) in maggots.iter_mut().zip(crate::engine::frame::maggots::NAMES) {
+        let completion = assets.load(AssetRequest::for_name(name)).map_err(|error| RunError::Asset(error.to_string()))?;
+        *kind = completion.asset().and_then(|asset| Some((asset.pickup?, asset.manner)));
+    }
+    frame.furnish_maggots(maggots);
     if !frame.world().placed.by_name(crate::engine::zephon::NAME).is_empty() {
         // No record places what he makes in his fight.
         let mut load = |name: &str| -> Result<_, RunError> {

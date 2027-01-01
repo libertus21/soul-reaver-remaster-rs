@@ -136,6 +136,15 @@ impl Cast {
     pub fn enter(&mut self, slot: usize, id: LiveId, flags: u32, manner: Manner) {
         let hidden = flags & HIDDEN != 0;
         self.roles.insert(slot, id);
+        self.takes_part(id, hidden, manner);
+    }
+
+    /// One that no record places.
+    pub fn born(&mut self, id: LiveId, manner: Manner) {
+        self.takes_part(id, false, manner);
+    }
+
+    fn takes_part(&mut self, id: LiveId, hidden: bool, manner: Manner) {
         let shine = Shine { groups: manner.light, ..Shine::default() };
         let part = Part { undrawn: hidden || manner.undrawn, away: hidden, circled: manner.circled, realm: manner.realm, shine, ..Part::default() };
         self.parts.insert(id, part);

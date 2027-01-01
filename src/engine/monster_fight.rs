@@ -73,6 +73,8 @@ pub struct MonsterAct {
     pub holds: Option<u64>,
     /// Where it is at once.
     pub place: Option<[i32; 3]>,
+    /// A wall is between it and him who sucks it in: it is put on his side.
+    pub put: Option<[i32; 3]>,
     /// Where it swims to.
     pub swims: Option<[i32; 3]>,
     /// A bolt, an arrow or a knife that it throws.

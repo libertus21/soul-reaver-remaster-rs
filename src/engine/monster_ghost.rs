@@ -11,7 +11,7 @@ use crate::engine::monster_wander::WANDERING;
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
 use crate::engine::realm::Realm;
-use crate::engine::soul::{integrate, pull, DRAWN, PLACED_JUICE, REACH};
+use crate::engine::soul::{his_side, integrate, pull, BOB, DRAWN, PLACED_JUICE, REACH};
 
 pub const FLEEING: i32 = 19;
 /// Behaviour: it runs from whoever comes near.
@@ -44,6 +44,12 @@ pub(super) const SHAKE: usize = 0x18;
 const SUCKED: usize = 0x2D;
 /// This near his mouth it plays that clip and is his when it ends.
 const LAST_PULL: i64 = 0x500;
+/// And no more than this over or under it.
+const LEVEL: i64 = 200;
+/// With a number under this, of 100, it leaves a maggot, and with one from this on
+/// it is the second kind.
+const LEAVES: i64 = 25;
+const SECOND: i64 = 80;
 /// Running, it turns to a way this far free of walls.
 const WAY_FREE: i32 = 1000;
 /// Its body gets at least part of this far that way.
@@ -58,12 +64,25 @@ pub struct Ghost {
     /// its last step.
     speed: Option<[i64; 3]>,
     carry: [i64; 3],
+    /// Ticks since he sucks, and the frames since it last looked for a wall.
+    drawn_for: u64,
+    looked: u32,
     swallowed: bool,
     /// The colour of its glow, and how transparent it is.
     tint: Option<[u8; 3]>,
     faint: i32,
     /// It sucks a soul in.
     pub(super) eats: bool,
+    /// It leaves a maggot now, `true` for the second kind, and has done it or not.
+    leaves: Option<bool>,
+    left: bool,
+}
+
+/// How it goes to him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pull {
+    Step([i32; 3]),
+    Place([i32; 3]),
 }
 
 /// The glow that the record of a monster gives it, in no colour yet.
@@ -191,13 +210,34 @@ impl MonsterBrain {
         if self.flies() { WRAITH_JUICE } else { PLACED_JUICE }
     }
 
+    /// It dies, loses its last health or its soul: one time in four it leaves a maggot.
+    pub(super) fn leaves_maggot(&mut self) {
+        if self.fight.roll < LEAVES {
+            self.ghost.leaves = Some(self.fight.random() % 100 >= SECOND);
+        }
+    }
+
+    /// The entry of state 16 of a ghost: only the first time.
+    pub(super) fn ghost_falls(&mut self) {
+        if self.ghostly() && !std::mem::replace(&mut self.ghost.left, true) {
+            self.leaves_maggot();
+        }
+    }
+
+    /// The maggot that it leaves now, `true` for the second kind, and how high over its feet.
+    pub fn takes_maggot(&mut self) -> Option<(bool, i32)> {
+        let pelvis = self.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+        self.ghost.leaves.take().map(|second| (second, pelvis))
+    }
+
     /// State 10: the step that takes it to his mouth, in height too if it flies. `None`
     /// when he does not suck it in.
-    pub(super) fn drawn(&mut self, position: [i32; 3]) -> Option<[i32; 3]> {
+    pub(super) fn drawn(&mut self, position: [i32; 3], walls: &CollisionMesh) -> Option<Pull> {
         let flies = self.flies();
         let delta = self.ghost.mouth.map(|mouth| [0, 1, 2].map(|axis| if axis < 2 || flies { i64::from(mouth[axis] - position[axis]) } else { 0 }));
-        let distance = delta.map(|[x, y, _]| (x as f64).hypot(y as f64) as i64);
+        let distance = delta.map(|delta| delta.iter().map(|part| (part * part) as f64).sum::<f64>().sqrt() as i64);
         let Some((delta, distance)) = delta.zip(distance.filter(|&distance| distance < REACH)) else {
+            (self.ghost.drawn_for, self.ghost.looked) = (0, 0);
             if self.ghost.speed.take().is_some() {
                 self.switch(FLEEING);
                 self.run_pending_entry();
@@ -206,7 +246,7 @@ impl MonsterBrain {
         };
         let mut speed = self.ghost.speed.unwrap_or_default();
         let mut step = [0; 3];
-        let last = self.action(SUCKED).filter(|_| distance <= LAST_PULL);
+        let last = self.action(SUCKED).filter(|_| distance <= LAST_PULL && delta[2].abs() < LEVEL);
         if let Some(anim) = last {
             let playing = self.fight.play.filter(|play| play.anim() == anim);
             if playing.is_none() && distance > 50 {
@@ -216,24 +256,35 @@ impl MonsterBrain {
             let left = self.fight.play.zip(clip).map_or(0, |(play, clip)| ((clip.duration() - play.time()) << 12) / (clip.speed * 100).max(1));
             if playing.is_some_and(|play| play.ended) || playing.is_none() && distance <= 50 || left <= 0 {
                 self.ghost.swallowed = true;
-                return Some([0; 3]);
+                return Some(Pull::Step([0; 3]));
             }
             // It arrives when the clip ends, looking at him.
             speed = delta.map(|part| (part << 12) / left);
             step = speed.map(|part| part * T / 4096);
             self.face(perception::facing_toward(position, [position[0] + delta[0] as i32, position[1] + delta[1] as i32, position[2]]));
         } else {
+            // What flies goes up and down on the way.
+            let bob = if !flies { 0 } else if self.ghost.drawn_for / 2 & 31 < 16 { BOB } else { -BOB };
             for axis in 0..3 {
-                let accel = pull(delta[axis], speed[axis] >> 12, distance);
+                let accel = pull(delta[axis], speed[axis] >> 12, distance) + if axis == 2 { bob } else { 0 };
                 step[axis] = integrate(&mut speed[axis], accel, DRAWN[axis]);
             }
         }
         self.ghost.speed = Some(speed);
-        Some([0, 1, 2].map(|axis| {
+        self.ghost.drawn_for += 1;
+        let frame = self.ghost.drawn_for % 2 == 0;
+        // What walks is looked for at the height of its bone 1, not at its feet.
+        let hip = self.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
+        let him = self.ghost.mouth.map(|mouth| if flies { mouth } else { [mouth[0], mouth[1], position[2] + hip] });
+        let own = [position[0], position[1], position[2] + hip];
+        if let Some([x, y, z]) = his_side(&mut self.ghost.looked, frame, him, own, speed, walls) {
+            return Some(Pull::Place([x, y, if flies { z - hip } else { position[2] }]));
+        }
+        Some(Pull::Step([0, 1, 2].map(|axis| {
             let total = self.ghost.carry[axis] + step[axis];
             self.ghost.carry[axis] = total & 0xfff;
             (total >> 12) as i32
-        }))
+        })))
     }
 
     /// The entry of state 19.
@@ -354,7 +405,7 @@ pub(super) mod tests {
     fn he_sucks_in_a_weak_one_and_no_other() {
         let mut brain = wounded(0x802);
         brain.suck(Some([0, -900, 300]));
-        assert_eq!(brain.drawn([0; 3]), None, "it has health");
+        assert_eq!(brain.drawn([0; 3], &CollisionMesh::default()), None, "it has health");
         let (mut brain, mut at) = beaten();
         let taken = (0..600).find(|_| {
             brain.suck(Some([0, -2500, 300]));
@@ -371,17 +422,18 @@ pub(super) mod tests {
             let mut brain = wounded(kind);
             let blow = Blow { from: [0, -400, 0], damage: 0x2000, push_distance: 0, push_frames: 0, fire: false };
             assert!(brain.take_blow([0; 3], blow));
-            let mut at = [0, 0, 1000];
-            for _ in 0..30 {
-                brain.suck(Some([0, -2500, 300]));
-                let step = brain.drawn(at).expect("it is weak");
+            let mut at = [0, 0, 4000];
+            // Longer than it takes to go up and down once.
+            for _ in 0..72 {
+                brain.suck(Some([0, -4500, 300]));
+                let Some(Pull::Step(step)) = brain.drawn(at, &CollisionMesh::default()) else { panic!("it is weak") };
                 at = [0, 1, 2].map(|axis| at[axis] + step[axis]);
             }
             assert!(at[1] < 0, "toward him: {at:?}");
             (at[2], brain.juice())
         });
-        assert_eq!(ends[0], (1000, 0x2000), "a sluagh stays at its height");
-        assert!((700..1000).contains(&ends[1].0) && ends[1].1 == 0x3000, "{ends:?}");
+        assert_eq!(ends[0], (4000, 0x2000), "a sluagh stays at its height");
+        assert!((3000..3950).contains(&ends[1].0) && ends[1].1 == 0x3000, "{ends:?}");
     }
 
     #[test]
