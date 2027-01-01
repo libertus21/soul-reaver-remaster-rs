@@ -485,7 +485,7 @@ impl MonsterBrain {
         }
         let sound = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or(0, |variant| variant.vulns.sound);
         match slot {
-            glyphs::FORCE if !self.flying() => return Spell::Thrown,
+            glyphs::FORCE if !self.flying() && self.swim.is_none() => return Spell::Thrown,
             glyphs::STONE => self.switch(PETRIFIED),
             glyphs::SOUND if sound != 0 => {
                 self.hurt.lost = self.combat().map_or(0, |combat| combat.health) << 12;

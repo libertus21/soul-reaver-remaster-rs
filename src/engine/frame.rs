@@ -4526,6 +4526,7 @@ impl FrameState {
                 self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
                 let shorn = if bolt.kind.is_some() { self.shears(monster, at) } else { None };
                 self.player_hits += u64::from(shorn.unwrap_or_else(|| self.struck(monster, at, bolt.blow(start, spectral))));
+                self.bolt_flings(monster, at, self.player_position().unwrap_or(start));
                 return false;
             }
         }
@@ -11704,7 +11705,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_bolt_of_the_soul_reaver_strikes_as_it_does() {
-        use crate::engine::monster_hurt::STUNNED;
+        use crate::engine::monster_hurt::{STUNNED, THROWN};
         for (kind, sound) in [(reaver::MATERIAL, 0x0D), (reaver::FIRE, 0x1A2)] {
             let mut brain = crate::engine::monster_hurt::tests::wounded(0x42);
             std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).pelvis = 300;
@@ -11733,11 +11734,18 @@ pub(crate) mod tests {
                 tick(&mut frame, index);
                 index += 1;
             }
-            assert_eq!((frame.player_hits(), frame.monsters[&vampire].state()), (1, STUNNED));
+            assert_eq!((frame.player_hits(), frame.monsters[&vampire].state()), (1, THROWN));
             assert_eq!(frame.monsters[&vampire].bleeding().is_empty(), kind != reaver::FIRE);
             assert!(frame.take_sound_cues().iter().any(|cue| cue.sound == sound));
-            (index..index + 40).for_each(|index| tick(&mut frame, index));
-            assert!(frame.bolts().is_empty(), "its end is over");
+            let (mut stunned, mut farthest) = (false, 0);
+            for index in index..index + 200 {
+                tick(&mut frame, index);
+                stunned |= frame.monsters[&vampire].state() == STUNNED;
+                farthest = farthest.max(frame.live.get(vampire).expect("live").position[1]);
+            }
+            assert!(frame.bolts().is_empty() && farthest > 4000, "its end is over, and the vampire flew {farthest}");
+            // The throw came before the stun began, so its health comes back in the air.
+            assert!(!stunned && frame.monsters[&vampire].health() > 0);
         }
     }
 
@@ -11797,8 +11805,10 @@ pub(crate) mod tests {
         let health = frame.monsters[&vampire].health();
         throw_force(&mut frame);
         assert!(frame.monsters[&vampire].health() < health && frame.bolts().iter().all(|bolt| bolt.over.is_some()));
+        // It flies away from him, as one that he throws.
+        assert!(frame.monsters[&vampire].flying());
         run(&mut frame, 51, 22);
-        assert!(frame.bolts().is_empty());
+        assert!(frame.bolts().is_empty() && frame.live.get(vampire).expect("vampire").position[1] > 2600);
     }
 
     #[test]
