@@ -501,7 +501,7 @@ mod tests {
 
         let health = unit.monsters[&eater.id].health();
         let fed = (0..600).find(|_| {
-            let sucker = Sucker { soul: seen[0].who.id, monster: eater, at: [5000, 0, 300], body: vec![([5000, 0, 300], 100)] };
+            let sucker = Sucker { soul: seen[0].who.id, monster: eater, at: [5000, 0, 300], waist: [5000, 0, 300], body: vec![([5000, 0, 300], 100)] };
             unit.hurts(Hit::new(seen[0].who, eater, Harm::Sucks(sucker)));
             other.takes_hits(&unit.take_hits_abroad(), SHIFT.map(|part| -part));
             other.tick_souls();

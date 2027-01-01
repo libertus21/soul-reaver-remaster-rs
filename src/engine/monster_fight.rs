@@ -908,6 +908,13 @@ impl MonsterBrain {
         at + moves.map_or(0, |moves| self.posed(|anim, time| moves.hip_at(anim, time)).map_or(moves.pelvis, |hip| hip[2]))
     }
 
+    /// Where its bone 1 is, when it stands or lies at `position`.
+    pub fn waist(&self, position: [i32; 3]) -> [i32; 3] {
+        let Some(moves) = self.setup.moves.as_ref() else { return position };
+        let hip = self.posed(|anim, time| moves.hip_at(anim, time)).unwrap_or([0, 0, moves.pelvis]);
+        self.placed(position, hip)
+    }
+
     /// Its right or left hand, as its clip has it or as it is at rest.
     pub fn grip(&self, hand: usize) -> [[i32; 4]; 3] {
         let moves = self.setup.moves.as_ref();

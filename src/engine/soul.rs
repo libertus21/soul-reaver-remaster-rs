@@ -56,11 +56,9 @@ const REMEMBERS: u64 = 60;
 const LOOKS: u64 = 4;
 /// It keeps away from him where so much is free.
 const FREE: i32 = 500;
-/// This near a wall it stops (INFERRED).
-const WALL: i32 = 100;
 /// Farther than this, his suck does not reach it.
 pub const REACH: i64 = 7000;
-/// Its sphere: it is his when it touches one of those of his body.
+/// Its sphere: walls stop it, and it is his when it touches one of those of his body.
 const RADIUS: i64 = 65;
 /// Drawn, it looks every so many frames for a wall between them, if it goes away from
 /// him by more than this (its way from him times its speed).
@@ -105,8 +103,10 @@ pub struct Soul {
     home: Option<[i32; 3]>,
     /// Where he was when it last looked, and until what age it knows of him.
     knows: Option<([i32; 3], u64)>,
-    /// For how many frames it has been drawn since it last looked for a wall.
+    /// For how many frames it has been drawn against something since it last looked for a wall.
     drawn_for: u32,
+    /// It ran into something in this frame.
+    touches: bool,
     seed: u32,
     /// Ticks since its birth.
     age: u64,
@@ -137,12 +137,12 @@ pub(super) fn pull(delta: i64, velocity: i64, distance: i64) -> i64 {
 }
 
 impl Soul {
-    /// `MON_BirthSoul` and the birth state's entry.
+    /// `MON_BirthSoul` and the birth state's entry. `body` is where the bone 1 of the body is.
     pub fn born(body: [i32; 3], juice: i16) -> Self {
         let at = [i64::from(body[0]), i64::from(body[1]), i64::from(body[2]) + RISE];
         let seed = body.iter().fold(1, |seed: u32, &part| seed.wrapping_mul(0x9E37_79B1).wrapping_add(part as u32));
         let (phase, most) = (Phase::Birth, FLOAT);
-        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase, most, home: None, knows: None, drawn_for: 0, seed, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
+        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase, most, home: None, knows: None, drawn_for: 0, touches: false, seed, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
     }
 
     /// One that a level has: it floats where it is, in the spectral realm.
@@ -237,20 +237,12 @@ impl Soul {
         }
     }
 
-    /// Floating about it does not go through walls.
-    fn stops_at_walls(&mut self, walls: &CollisionMesh) {
-        let across = [0, 1].map(|axis| self.velocity[axis] as f64);
-        let speed = across[0].hypot(across[1]);
-        if !matches!(self.phase, Phase::Idle(_) | Phase::Strolls(_) | Phase::Flees) || speed < 1.0 {
-            return;
-        }
-        let at = self.position();
-        let ahead = [0, 1].map(|axis| at[axis] + (across[axis] / speed * f64::from(WALL)) as i32);
-        if !walls.line_clear(at, [ahead[0], ahead[1], at[2]]) {
-            (self.velocity[0], self.velocity[1]) = (0, 0);
-            if matches!(self.phase, Phase::Strolls(_)) {
-                self.rest();
-            }
+    /// The faces that its sphere runs into push it out, so that it goes along them. Its
+    /// speed stays.
+    fn pushed_out(&mut self, before: [i32; 3], walls: &CollisionMesh) {
+        if let Some(bump) = walls.bumped_player(&[(before, RADIUS as i32)], &[(self.position(), RADIUS as i32)], true) {
+            (0..3).for_each(|axis| self.fine[axis] += i64::from(bump.by[axis]) << 12);
+            self.touches = true;
         }
     }
 
@@ -292,9 +284,10 @@ impl Soul {
     }
 
     /// One tick. `drawn_to` is the bone 15 of Raziel while he sucks, or where a monster is
-    /// that does, when it is in the realm of the soul and within [`REACH`], and the body that
-    /// it has to touch; `foes` are those it runs from, him first.
-    pub fn tick(&mut self, drawn_to: Option<([i32; 3], &[([i32; 3], i32)])>, foes: &[Prey], walls: &CollisionMesh) -> Fate {
+    /// that does, when it is in the realm of the soul and within [`REACH`], then where the line
+    /// that looks for walls begins, and the body that it has to touch; `foes` are those it runs
+    /// from, him first.
+    pub fn tick(&mut self, drawn_to: Option<([i32; 3], [i32; 3], &[([i32; 3], i32)])>, foes: &[Prey], walls: &CollisionMesh) -> Fate {
         self.age += 1;
         self.fade();
         self.looks(foes, walls);
@@ -302,7 +295,7 @@ impl Soul {
         let bob = if frame & 31 < 16 { BOB } else { -BOB };
         let mut accel = [0, 0, bob];
         match drawn_to.filter(|_| !matches!(self.phase, Phase::Returns(_))) {
-            Some((target, flesh)) => {
+            Some((target, _, flesh)) => {
                 (self.phase, self.most) = (Phase::Drawn, DRAWN);
                 // Whoever draws it, it knows.
                 self.knows = Some((target, self.age + REMEMBERS));
@@ -329,15 +322,19 @@ impl Soul {
                         return Fate::Back;
                     }
                 }
-                self.stops_at_walls(walls);
             }
         }
+        let before = self.position();
         for axis in 0..3 {
             self.fine[axis] += integrate(&mut self.velocity[axis], accel[axis], self.most[axis]);
         }
-        let target = drawn_to.map(|(target, _)| target).filter(|_| self.phase == Phase::Drawn);
+        self.pushed_out(before, walls);
+        let over = self.age % 2 == 0;
+        // Only frames that it touches something in count, one after the other.
+        let held = !over || std::mem::take(&mut self.touches);
+        let target = drawn_to.map(|(_, from, _)| from).filter(|_| self.phase == Phase::Drawn && held);
         let at = self.position();
-        if let Some(side) = his_side(&mut self.drawn_for, self.age % 2 == 0, target, at, self.velocity, walls) {
+        if let Some(side) = his_side(&mut self.drawn_for, over, target, at, self.velocity, walls) {
             self.fine = side.map(|axis| i64::from(axis) << 12);
         }
         Fate::Floats
@@ -377,6 +374,8 @@ pub struct Devour {
     /// The blend its clip came in with.
     pub blend: u8,
     plays: u64,
+    /// For how many ticks he has sucked, standing.
+    gone: u64,
 }
 
 impl Stage {
@@ -396,7 +395,7 @@ impl Devour {
     pub fn start(devours: &Devours, armed: bool, serial: u64) -> Self {
         let stage = Stage::Draw { armed };
         let gait = stage.gait(devours);
-        Self { stage, play: Play::new(gait.clips[1], &gait.motion, false, serial), blend: gait.blend, plays: serial }
+        Self { stage, play: Play::new(gait.clips[1], &gait.motion, false, serial), blend: gait.blend, plays: serial, gone: 0 }
     }
 
     fn switch(&mut self, devours: &Devours, stage: Stage, blend: u8) {
@@ -417,6 +416,12 @@ impl Devour {
         }
     }
 
+    /// The time of the clip of his legs, if they stand.
+    pub fn stood(&self, reach: &crate::player_moves::Reach) -> i64 {
+        let length = reach.hips.get(&0).map_or(1, |(keys, time)| (keys.len() as i64 * time).max(1));
+        self.gone as i64 * 50 % length
+    }
+
     /// A soul reached him.
     pub fn gulp(&mut self, devours: &Devours) {
         self.switch(devours, Stage::Gulp, devours.gulp.blend);
@@ -424,6 +429,7 @@ impl Devour {
 
     /// One tick, with the button `held`. Returns whether the state goes on.
     pub fn tick(&mut self, devours: &Devours, held: bool) -> bool {
+        self.gone += 1;
         self.play.advance(&self.stage.gait(devours).motion);
         if !held {
             // Let go while holding, his hands close; otherwise he stands.
@@ -453,7 +459,7 @@ mod tests {
     }
 
     fn drawn(soul: &mut Soul, to: [i32; 3]) -> bool {
-        soul.tick(Some((to, &[])), &[], &CollisionMesh::default()) == Fate::Eaten
+        soul.tick(Some((to, to, &[])), &[], &CollisionMesh::default()) == Fate::Eaten
     }
 
     fn him(at: [i32; 3]) -> Prey {
@@ -528,7 +534,7 @@ mod tests {
         let touches = |x: i32, z: i32| {
             let mut soul = Soul::placed([x, 0, z]);
             let body = [([0, 0, 317], 107), ([0, 0, 407], 108)];
-            soul.tick(Some(([0, 0, 417], &body)), &[him([0; 3])], &CollisionMesh::default()) == Fate::Eaten
+            soul.tick(Some(([0, 0, 417], [0, 0, 417], &body)), &[him([0; 3])], &CollisionMesh::default()) == Fate::Eaten
         };
         assert!(touches(165, 400) && touches(0, 570) && !touches(180, 400) && !touches(0, 590));
     }
@@ -561,6 +567,15 @@ mod tests {
     }
 
     #[test]
+    fn drawn_through_a_wall_it_stays_at_its_side_of_it() {
+        let wall = CollisionMesh::from_room_triangles(&[[400, -9000, -900], [400, 9000, -900], [400, 0, 9000]], &[[0, 2, 1]]);
+        let mut soul = Soul::placed([-200, 0, 0]);
+        let him = [3000, 0, 0];
+        (0..120).for_each(|_| assert_eq!(soul.tick(Some((him, him, &[])), &[], &wall), Fate::Floats));
+        assert!((325..=345).contains(&soul.position()[0]), "its sphere is at the wall: {:?}", soul.position());
+    }
+
+    #[test]
     fn it_runs_from_a_sluagh_but_from_him_first() {
         let runs = |foes: &[Prey]| {
             let mut soul = Soul::placed([0, 0, 0]);
@@ -577,7 +592,7 @@ mod tests {
         let mut soul = Soul::born([2000, 0, 0], HUMAN_JUICE);
         soul.goes_back([0, 0, 0]);
         let walls = CollisionMesh::default();
-        let fates: Vec<Fate> = (0..600).map(|_| soul.tick(Some(([4000, 0, 0], &[])), &[], &walls)).take_while(|&fate| fate == Fate::Floats).collect();
+        let fates: Vec<Fate> = (0..600).map(|_| soul.tick(Some(([4000, 0, 0], [4000, 0, 0], &[])), &[], &walls)).take_while(|&fate| fate == Fate::Floats).collect();
         assert!((150..240).contains(&fates.len()), "some three seconds: {}", fates.len());
         assert!((-20..=280).contains(&soul.position()[0]) && !soul.spectral);
         let mut near = Soul::born([200, 0, 0], HUMAN_JUICE);
