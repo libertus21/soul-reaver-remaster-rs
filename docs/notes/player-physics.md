@@ -345,12 +345,20 @@ it ended every running jump uphill, and he fell under the slope.
 - It has a sound ([sounds](sounds.md) §5).
 
 In the engine it is `FrameState::tick_slide`. A scene, or something he was already doing with his
-hands, goes on there; the slope takes him along with the 48 (ours). Faces over 60 degrees are walls. When he comes down on
-one, his feet slide along it to the floor at its foot (`CollisionMesh::slid_off`), at
-the speed he falls with; that is ours, how the original does it was not read. Without
+hands, goes on there; the slope takes him along with the 48. The original does that too: it moves
+him first, and the state he is in then takes the slide or does not. Scenes, swimming, ledges and
+sucking souls do not; which of his other acts do was not compared one by one.
+
+Faces over 60 degrees are walls here; the original has no such limit, every face that points up at
+all slides him. When he comes down on one, his feet slide along it to the floor at its foot
+(`CollisionMesh::slid_off`), at the speed he falls with, and he is in the slide state as on any
+slope. Without
 it he went through the raised middle of `stone11`. `tower11` has a two-sided
 sheet 161 units over its start and Raziel is lifted onto it; whether the
 original skips such faces is UNKNOWN.
+
+**Edges (CONFIRMED).** While he slides he takes hold of ledges and of walls he can climb, as in a
+fall.
 
 The vertical line is tested in his own unit first. When nothing is there, every
 other loaded unit is tried, except those behind a warp gate. **In the engine:**

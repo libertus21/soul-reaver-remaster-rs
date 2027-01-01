@@ -2890,21 +2890,23 @@ impl FrameState {
         if last.is_none() && self.stands_after(down) {
             return false;
         }
-        let mut slide = last.unwrap_or_else(|| {
-            let way = pose::binary_yaw_from_direction(down[0], down[1]).map_or(0, |yaw| yaw.round() as i64);
-            let back = angle_diff(self.player_facing.unwrap_or(way), way).abs() >= 0x400;
-            self.player_facing = Some((way + if back { 0x800 } else { 0 }) & 0xfff);
-            self.player_jump = None;
-            self.player_swing = None;
-            self.player_crouching = false;
-            Slide { back, velocity: 0, step: [0; 2] }
-        });
+        let mut slide = last.unwrap_or_else(|| self.starts_to_slide(down));
         // Off the end of the slope he falls on as fast as this.
         self.player_vertical_velocity = slide.velocity;
         slide.velocity = crate::engine::player_physics::integrate(slide.velocity, GRAVITY).1;
         slide.step = slide_step(down, -slide.velocity);
         self.player_slide = Some(slide);
         true
+    }
+
+    /// He turns with his face or his back to the way down, and does nothing else.
+    fn starts_to_slide(&mut self, down: [f32; 2]) -> Slide {
+        let way = pose::binary_yaw_from_direction(down[0], down[1]).map_or(0, |yaw| yaw.round() as i64);
+        let back = angle_diff(self.player_facing.unwrap_or(way), way).abs() >= 0x400;
+        self.player_facing = Some((way + if back { 0x800 } else { 0 }) & 0xfff);
+        (self.player_jump, self.player_swing, self.player_air_clip) = (None, None, None);
+        self.player_crouching = false;
+        Slide { back, velocity: 0, step: [0; 2] }
     }
 
     /// Who runs around something with a light behind.
@@ -6363,6 +6365,8 @@ impl FrameState {
             return;
         }
         let slides = self.tick_slide(slide);
+        // Down a face too steep to stand on he hears no button either.
+        let skids = slide.filter(|_| !slides);
         self.tick_blow_that_waits();
         let reels = self.player_flinch.is_some();
         if !slides && !reels {
@@ -6506,7 +6510,9 @@ impl FrameState {
             }
             _ => {}
         }
-        self.update_glide_request();
+        if skids.is_none() {
+            self.update_glide_request();
+        }
         let swung = if reels {
             self.tick_flinch()
         } else if busy {
@@ -6647,6 +6653,11 @@ impl FrameState {
         if let Some((at, stands)) = falls.then(slid).flatten() {
             (step.vertical, step.grounded) = (at[UP], stands);
             step.velocity = if stands { 0 } else { step.velocity };
+            let out = [HORIZONTAL_A, HORIZONTAL_B].map(|axis| (at[axis] - through[axis]) as f32);
+            if !stands && !jumping && !busy && !reels && self.puppet.is_none() && out != [0.0; 2] {
+                let slide = skids.unwrap_or_else(|| self.starts_to_slide(out));
+                self.player_slide = Some(Slide { velocity: step.velocity, ..slide });
+            }
             if let Ok(object) = self.live.get_mut(player) {
                 object.position = at;
             }
@@ -6678,10 +6689,10 @@ impl FrameState {
         self.catch_fall(player, beyond);
     }
 
-    /// He jumps, falls or glides, and did not let go of a wall or ledge since he
+    /// He jumps, falls, glides or slides, and did not let go of a wall or ledge since he
     /// last stood.
     fn may_take_hold(&self) -> bool {
-        let airborne = !self.player_grounded && self.player_flinch.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
+        let airborne = (!self.player_grounded || self.player_slide.is_some()) && self.player_flinch.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
         airborne && !self.let_go_of_wall && self.player_drops.is_none() && self.player_climb.is_none() && self.player_ledge.is_none()
     }
 
@@ -6736,6 +6747,7 @@ impl FrameState {
         self.climb_plays += 1;
         let play = Play::new(climbs.grab.clips[0], &climbs.grab.motion, false, self.climb_plays);
         self.player_climb = Some(Climb::Grab(play));
+        self.player_slide = None;
         self.player_facing = Some(facing);
         (self.wall_turn, self.wall_grabbed, self.wall_carry) = (climb::Turn::upright(facing), facing, [0; 3]);
         (self.player_jump, self.player_air_clip, self.player_vertical_velocity) = (None, None, 0);
@@ -6815,6 +6827,7 @@ impl FrameState {
         let grab = if self.player_vertical_velocity < 0 { &ledges[3] } else { &ledges[0] };
         let play = Play::new(grab.clips[0], &grab.motion, false, self.climb_plays);
         self.player_ledge = Some(climb::Hang::Grab(play));
+        self.player_slide = None;
         self.player_facing = Some(ledge.facing);
         self.set_player_at(player, ledge.at);
         (self.player_jump, self.player_air_clip, self.player_vertical_velocity) = (None, None, 0);
@@ -8013,6 +8026,50 @@ pub(crate) mod tests {
             // Off it he can walk again, and does.
             assert!(end[0] <= 30, "{end:?}");
         }
+    }
+
+    #[test]
+    fn he_slides_down_a_face_too_steep_for_a_floor_too() {
+        // 70 degrees, down to a floor.
+        let mut world = world_with_raziel();
+        let vertices = [[0, -9000, 0], [1000, -9000, 2750], [1000, 9000, 2750], [0, 9000, 0], [-9000, -9000, 0], [-9000, 9000, 0]];
+        world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 0, 3], [4, 3, 5]]);
+        let mut frame = FrameState::new(world);
+        frame.set_player_sight_point([0, 0, 400]);
+        frame.place_player([600, 0, 2000]);
+        frame.player_facing = Some(0);
+        let mut slid = 0;
+        for index in 0..200 {
+            if slid == 3 {
+                frame.queue_input(InputEvent::press(InputButton::Jump));
+            }
+            tick(&mut frame, index);
+            if frame.player_slide.is_some() {
+                slid += 1;
+                assert_eq!((clip_of(&frame), frame.player_facing, frame.player_jump.is_none()), (Some(77), Some(0), true), "his back to the way down");
+            }
+        }
+        let at = frame.player_position().expect("a player");
+        assert!(slid > 10 && frame.player_slide.is_none() && frame.player_grounded && at[0] <= 30 && at[2] == 0, "{slid} {at:?}");
+    }
+
+    #[test]
+    fn sliding_by_an_edge_he_takes_hold_of_it() {
+        // A wall across y = -300 up to 1000, and at its foot a slope of 54 degrees away from it.
+        let vertices = [
+            [-1000, -300, 700], [1000, -300, 700], [1000, -300, 1000], [-1000, -300, 1000],
+            [-1000, -2000, 1000], [1000, -2000, 1000], [-1000, 1700, -2100], [1000, 1700, -2100],
+        ];
+        let mut frame = under_a_ledge();
+        frame.world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4], [0, 1, 7], [0, 7, 6]]);
+        frame.place_player([0, -240, 616]);
+        frame.player_facing = Some(3072);
+        let slid = (0..30).find(|&index| {
+            tick(&mut frame, index);
+            frame.player_ledge.is_some()
+        });
+        assert!(slid.is_some_and(|ticks| ticks > 0) && frame.player_slide.is_none(), "{slid:?} {:?}", frame.player_position());
+        assert_eq!(frame.player_position().map(|at| at[2]), Some(1000 - crate::engine::climb::HANG_DOWN));
     }
 
     #[test]
