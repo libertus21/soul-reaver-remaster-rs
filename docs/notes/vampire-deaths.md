@@ -33,7 +33,8 @@ The census prints them (`vulns=sun/fire/water/impale`).
 The world posts `0x100000C` with `0x10` (water), `0x20` (fire) or `0x40` (sun).
 
 - A thrown monster (state 11) ignores it only until the entry of that state has
-  run. After that the world reaches it in flight (§3b).
+  run. After that the world reaches it in flight: fire and sun as in §3b, and the water
+  kills it at once, also one that is already in flames.
 - Fire is ignored in the water.
 - By the monster's byte for that cause:
   - 0: nothing;
@@ -49,12 +50,12 @@ State 16's entry, for the world's causes:
 | water | `AGONY` (`0x1B`) in a loop | 3000 ms |
 | fire, sun | `AGONY` in a loop; a human plays `FALLOVER` (`0x24`) at once | 2000 ms |
 
-- When the time has passed, it plays `FALLOVER` once. When that ends it is dead
+- When the time has passed and the clip has come to the end of its round, it plays
+  `FALLOVER` once. When that ends it is dead
   (state 23), and the dead state's entry births its soul (`souls.md`).
 - A vampire's soul carries the default `0x1000`.
-- The entry also does these, which are not reproduced:
-  - a sound (35) in water;
-  - unlinking from Raziel's hand.
+- In water it also makes a sound, `0x23` (`sounds.md` §5), until it is dead.
+- It falls out of Raziel's hand if he held it.
 
 ## 3b. Flames, steam and the burnt body (CONFIRMED)
 
@@ -89,8 +90,12 @@ frame:
 - not for a model flagged `4`.
 
 It runs the swim check, with depths 256 and 160:
-- The monster is in the water while its bone 1 is at or under the unit's water
-  surface.
+- The monster is in the water while its bone 1, as its clip has it, is at or under the
+  unit's water surface.
+- As it goes in, it loses its way across. In the water it goes at most 20 a frame along each
+  axis, and 400 out of it. Its weight is the same, so it sinks straight down, writhing, and
+  goes on sinking when it is dead, until it is on the ground.
+- A drowned body gets up again when no water is over it any more and its soul has not been eaten.
 - In the water it posts `0x100000C` with `0x10`. It is gated by a mask that
   is not read here; it is taken to be the water byte (INFERRED).
 
@@ -114,7 +119,9 @@ The sun also needs:
 - and a time of day other than night (1900). Without the
   option of day and night, the time of day is always 725 (`daytime.md`).
 
-A thrown body that hits a face of such a group gets the same message.
+A monster that touches a wall gets the same message, thrown or not, if the group of the wall
+has one of the bits `0x80`, `0x40` and `0x20` itself. The flag of the unit alone is not enough
+for a wall.
 
 **Objects.** A physical object of class 3 (`physical-objects.md`) does the same to
 every monster by it. Its record says what, in the low byte of `+0x08`: `0x40` fire, `8`
@@ -202,8 +209,10 @@ of the flight has it and the distance being reckoned without a root (`grip::abou
 - `MonsterMoves` reads `Vulns` and the bone 1 height.
 - `MonsterBrain::exposed` is the message.
 - `DYING` with a cause runs §3.
-- `FrameState::tick_monsters` checks the water, the ground and the objects after each
+- `FrameState::tick_monsters` checks the water, the ground, the walls and the objects after each
   monster's step, and `tick_flights` the faces that a thrown body hits.
+- `MonsterBrain::hip` is the height of bone 1. `Flight::wades` slows a body in the water, and
+  `MonsterBrain::sinks_drowned` lets a dead one sink on. `dries` says that it gets up.
 - `CollisionMesh::ground` and `line_flags` give the flags of the terrain group, and
   `Exposure::of_ground` what they do. `LevelData::sunny` is the unit's flag.
 - `switch_data::Hazard` is what an object does to the monsters by it.
@@ -213,7 +222,9 @@ of the flight has it and the distance being reckoned without a root (`grip::abou
 - Tests:
   - `the_water_kills_a_vampire_that_writhes_falls_and_gives_its_soul`;
   - `a_burning_human_falls_over_at_once_and_a_harmless_world_does_nothing`;
-  - `in_flight_the_water_does_not_reach_it`;
+  - `in_flight_the_water_drowns_it_and_it_gets_up_when_the_water_goes`;
+  - `in_the_water_it_goes_straight_down_and_slowly`;
+  - `a_vampire_thrown_into_the_water_sinks_and_gets_up_when_it_is_gone`;
   - `a_body_caught_by_the_sun_in_flight_burns_on_and_dies_where_it_lands`;
   - `shade_keeps_the_sun_of_a_unit_away`;
   - `the_sun_and_the_fires_of_a_level_kill_its_vampires`.
@@ -236,19 +247,16 @@ of the flight has it and the distance being reckoned without a root (`grip::abou
     out;
   - no other monster of the unit died.
 
+- Headless, with a temporary probe that threw a vampire over the water of `cathy3`, `fill1` and
+  `out5`: it drowned as its bone 1 went under, sank 22 a frame, and died on the way or on the
+  bottom. In 20 s of each of the 326 units no placed monster died of water or sun. Ten die of
+  fire in seven units, as they did before this.
 - Headless, with a temporary probe that threw each vampire at the free markers of `chapel4`,
   `stone5`, `out1`, `add3`, `oracle16`, `cathy13` and `aluka4`: 33 throws, 23 of them impaled.
 
 ## Limits
 
 - Impaling with a held weapon (state 7) is in `weapons.md` §6.
-- Water does not reach a body in flight here, because nothing sinks yet: it dies
-  when it lands on the bottom.
-- A monster that walks and brushes a wall in the sun is not burnt: only the ground,
-  and what a thrown body hits.
-- Not reproduced:
-  - a soul that is never born, which fades the body;
-  - the marker's tilt on the body (it only turns).
-- The monster sinks and floats by its own physics in the original. Here it
-  stays where it is.
-- Bone 1 is taken at rest, not animated.
+- The body on a marker only turns. The original tilts it too, but all its markers are level (§6).
+- A monster without a soul to give fades at once in the original. That is one whose soul was
+  sucked out while it lived, which is not done yet (`souls.md`).

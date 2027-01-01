@@ -150,6 +150,10 @@ impl Grip {
 /// near as it moves across in a tick.
 const NEAR_FLOOR: i32 = 100;
 
+/// The fastest that a monster goes along each axis, per frame: in the air and in the water.
+const MOST: i64 = 400;
+const MOST_IN_WATER: i64 = 20;
+
 /// A thrown monster's velocity, per 1/30 s frame in 1/4096 units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Flight {
@@ -158,6 +162,8 @@ pub struct Flight {
     /// It has been higher than [`NEAR_FLOOR`]: a body let go lower than that
     /// does not land at once (ours).
     clear: bool,
+    /// It is in the water, which takes its way across.
+    wet: bool,
     /// It leapt: it goes on to the ground whatever happens to it.
     pub leaps: bool,
 }
@@ -172,12 +178,12 @@ impl Flight {
     pub fn along(angle: i64, speed: i64, lift: i64) -> Self {
         let radians = angle as f64 * std::f64::consts::TAU / 4096.0;
         let across = |part: f64| (speed as f64 * part * 4096.0).round() as i64;
-        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false, leaps: false }
+        Self { velocity: [across(radians.cos()), across(radians.sin()), lift << 12], gravity: GRAVITY, clear: false, wet: false, leaps: false }
     }
 
     /// It drops from where it is, after a wall or his grip.
     pub fn dropped() -> Self {
-        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, leaps: false }
+        Self { velocity: [0; 3], gravity: 2 * GRAVITY, clear: true, wet: false, leaps: false }
     }
 
     /// It goes over an edge along `angle`, with this speed across and up.
@@ -205,7 +211,17 @@ impl Flight {
             ((self.velocity[axis] * T / 4096 + extra) >> 12) as i32
         });
         self.velocity[2] += gained;
+        let most = if self.wet { MOST_IN_WATER } else { MOST } << 12;
+        self.velocity = self.velocity.map(|speed| speed.clamp(-most, most));
         travel
+    }
+
+    /// Whether it is in the water now.
+    pub fn wades(&mut self, wet: bool) {
+        if wet && !self.wet {
+            self.stop();
+        }
+        self.wet = wet;
     }
 
     /// Its vertical speed, per frame.
@@ -266,6 +282,20 @@ pub(crate) mod tests {
         let mut dropped = Flight::dropped();
         let fallen: i32 = (0..60).map(|_| dropped.step()[2]).sum();
         assert!((-7300..-7000).contains(&fallen) && dropped.lands(90, [0, 0, -4]), "{fallen}");
+    }
+
+    #[test]
+    fn in_the_water_it_goes_straight_down_and_slowly() {
+        let mut flight = Flight::thrown(0, THROW_POWER);
+        (0..60).for_each(|_| _ = flight.step());
+        flight.wades(true);
+        flight.step();
+        let fallen = (0..60).map(|_| flight.step()).fold([0; 3], |sum, step| [0, 1, 2].map(|axis| sum[axis] + step[axis]));
+        assert_eq!((fallen[0], fallen[1]), (0, 0));
+        assert!((-660..=-600).contains(&fallen[2]), "{fallen:?}");
+        flight.wades(false);
+        (0..400).for_each(|_| _ = flight.step());
+        assert_eq!(flight.fall(), -400, "and not faster than this in the air");
     }
 
     #[test]

@@ -73,7 +73,7 @@ python -B tools/py/progress.py --write
 - [x] Facing an enemy: the stance, stepping around it, dodging and lunging ([notes](notes/facing-an-enemy.md))
 - [x] Picking up, using, throwing and letting go of weapons ([notes](notes/weapons.md))
 - [x] His arms hold what he has in his hand when he stands, walks, jumps and crouches ([notes](notes/raziel-animation.md)). Crouched, the attack button lays it down
-- [~] Impaling, burning, drowning and the sun ([notes](notes/vampire-deaths.md))
+- [x] Impaling, burning, drowning and the sun ([notes](notes/vampire-deaths.md))
 - [x] Lifting a stunned monster and throwing it ([notes](notes/vampire-grab.md))
 - [x] Weapons in walls, urns that break
 - [x] Fires that light torches, and water that puts them out

@@ -472,10 +472,11 @@ impl MonsterBrain {
         self.kain.as_mut()?.jolt.take()
     }
 
-    /// The sound that lasts as long as he charges or fires.
+    /// The sound that lasts as long as it does something: he charges or fires, another drowns.
     pub fn drone(&self) -> Option<Drone> {
-        let boss = self.kain.as_ref().filter(|_| !self.entry_pending())?;
+        let Some(boss) = self.kain.as_ref() else { return self.chokes() };
         match self.state() {
+            _ if self.entry_pending() => None,
             CHARGING => {
                 let left = self.charge()?.1 as i32;
                 Some(Drone { sound: 0x18E, pitch: 100 - 300 * left / 0x1000, volume: 100 - 70 * left / 0x1000, reach: 32000, grows: true })

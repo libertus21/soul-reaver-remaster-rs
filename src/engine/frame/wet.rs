@@ -82,7 +82,7 @@ impl FrameState {
                 continue;
             }
             let at = object.position;
-            let under = at[UP] + brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis) <= water;
+            let under = brain.hip(at[UP]) <= water;
             let (before, swam) = was.get(&id).copied().unwrap_or((at[UP], under));
             self.wet.was.insert(id, (at[UP], under));
             if under {
