@@ -23,6 +23,8 @@ pub struct Rival {
     pub(super) who: Who,
     pub(super) record: Sensed,
     pub(super) enemy: bool,
+    /// It is one to eat.
+    pub(super) food: bool,
 }
 
 /// A blow that is still open: the spheres that strike and what it does.
@@ -54,7 +56,8 @@ impl MonsterBrain {
         self.rival
     }
 
-    /// What it knows of its current enemy: Raziel if he is one, or else the nearest.
+    /// What it knows of its current enemy: Raziel if he is one and it has any health, or else
+    /// the nearest.
     pub(super) fn enemy(&self) -> Option<Sensed> {
         match self.rival {
             Some(who) => self.rivals.iter().find(|rival| rival.who == who).map(|rival| rival.record),
@@ -63,9 +66,10 @@ impl MonsterBrain {
     }
 
     pub(super) fn picks_enemy(&mut self) {
-        let him = self.is_enemy() && self.sensed().is_some();
+        let him = self.sensed().filter(|_| self.is_enemy()).map(|record| record.distance);
         let nearest = self.rivals.iter().filter(|rival| rival.enemy).min_by_key(|rival| rival.record.distance);
-        let rival = nearest.map(|rival| rival.who).filter(|_| !him);
+        let first = |rival: &&Rival| him.is_none_or(|him| self.starves() && rival.record.distance < him);
+        let rival = nearest.filter(first).map(|rival| rival.who);
         if rival != self.rival {
             self.rival = rival;
             self.fight.forgets();
@@ -93,7 +97,8 @@ impl MonsterBrain {
     /// On its turn it looks for a monster of this `kind`.
     pub fn senses_rival(&mut self, position: [i32; 3], who: Who, kind: u32, dead: bool, prey: &Prey) {
         let (enemies, allies) = (self.setup.variant.enemies, self.setup.variant.allies);
-        if self.setup.boss || kind & (enemies | allies | NOTICED) == 0 {
+        let food = kind & self.setup.variant.food != 0;
+        if self.setup.boss || kind & (enemies | allies | NOTICED) == 0 && !food {
             return;
         }
         // Only what it sees of Raziel can be hidden by a wall.
@@ -115,7 +120,7 @@ impl MonsterBrain {
             }
             None if bits != 0 && room => {
                 let record = Sensed { distance, local, senses: bits, fresh: true, expires };
-                self.rivals.push(Rival { who, record, enemy: kind & enemies != 0 && !dead });
+                self.rivals.push(Rival { who, record, enemy: kind & enemies != 0 && !dead || food, food });
             }
             None => return,
         }
@@ -133,7 +138,7 @@ impl MonsterBrain {
         if self.rivals.len() + usize::from(self.sensed().is_some()) >= MOST && !self.rivals.is_empty() {
             self.rivals.pop();
         }
-        self.rivals.push(Rival { who, record, enemy: true });
+        self.rivals.push(Rival { who, record, enemy: true, food: false });
     }
 
     pub(super) fn has_met(&self, who: Who) -> bool {
@@ -191,6 +196,7 @@ impl MonsterBrain {
             attacking: self.state() == 6,
             facing: self.facing(),
             body: body.first().map(|&first| [first, body.get(1).copied().unwrap_or(first)]),
+            guard: Default::default(),
         }
     }
 }
@@ -304,7 +310,7 @@ mod tests {
         for (aside, ahead, taken) in [(0, 500, false), (0, -500, true), (250, -500, false), (-250, -500, true), (0, -1500, false)] {
             let mut brain = hunter();
             let [enemy, other] = [1, 2].map(somebody);
-            brain.rivals = vec![Rival { who: enemy, record: record(0, 1000), enemy: true }, Rival { who: other, record: record(aside, ahead), enemy: false }];
+            brain.rivals = vec![Rival { who: enemy, record: record(0, 1000), enemy: true, food: false }, Rival { who: other, record: record(aside, ahead), enemy: false, food: false }];
             brain.rival = Some(enemy);
             assert_eq!(brain.line_is_taken(&record(0, 1000)), taken, "{aside} {ahead}");
         }

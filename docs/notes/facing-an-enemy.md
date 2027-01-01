@@ -37,6 +37,7 @@ It begins from standing, walking, running and sneaking, and after a blow.
   the table at `block +0x18`, by class (`raziel-animation.md` §3a). They are 127, 126, 98
   and, with the Soul Reaver, 137.
 - He makes no sound for the monsters.
+- The others do not attack him while he faces one (`monster-combat.md` §8j).
 
 ## 3. The jump button
 

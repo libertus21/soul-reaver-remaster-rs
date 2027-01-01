@@ -1104,7 +1104,7 @@ pub(crate) mod tests {
     }
 
     fn run(brain: &mut MonsterBrain, position: &mut [i32; 3], ticks: usize) -> Vec<i32> {
-        let prey = Prey { position: [0, -9000, 0], sight_point: [0, -9000, 300], silent: true, moving: false, attacking: false, facing: 0, body: None };
+        let prey = Prey { position: [0, -9000, 0], sight_point: [0, -9000, 300], silent: true, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() };
         let mut states = vec![brain.state()];
         for _ in 0..ticks {
             let act = brain.think(*position, &prey, None, &CollisionMesh::default());

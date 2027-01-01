@@ -181,7 +181,10 @@ its own masks.
   or hidden then.
 - **Who has other monsters for enemies**: `hunter` (`0x2002`), the villagers (`0x2`), `skinner`
   (`0xC001`: hunters and villagers), `ronin` and `soul` (`0x801`: the `sluagh`, which is in the other plane).
-- **Its current enemy** is Raziel when he is one, and otherwise the nearest.
+- **Food**: what meets the third mask is an enemy too. Only `sluagh` and `vwraith` have one, and it is
+  souls (`monster-combat.md` §8h).
+- **Its current enemy** is Raziel when he is one, and otherwise the nearest. A ghost without health takes
+  the nearest, whoever it is.
 - **The senses** are those of §2. Only the line to Raziel is stopped by walls. One that only
   stands makes no noise. An ally nearer than the ally range is always sensed.
 - **Who strikes it** becomes an enemy, whatever the mask says. For a weapon, or something thrown,
@@ -193,7 +196,7 @@ as a `Prey`, so chase, fight and flight are the same for Raziel and for a monste
 
 **Differences from the original:**
 - What an enemy is doing (`monster-combat.md` §3) is known of the current one only.
-- With five records, one that strikes it replaces the last. The third and fourth masks are not used.
+- With five records, one that strikes it replaces the last. The fourth mask is not used.
 - One forgets at once a monster that is unloaded or removed.
 - Bosses never go for another monster.
 

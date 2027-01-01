@@ -27,6 +27,8 @@ pub const HUNTER: u32 = 0x4008;
 /// The kind of a `wrshp`.
 pub const WORSHIPPER: u32 = 0x2008;
 const OWN: usize = 0x04;
+/// Its own clips: a list of animation records.
+const OWN_CLIPS: usize = 0x08;
 /// What it plays in his grip: caught, struggling, breaking free.
 const GRIP_ACTIONS: [usize; 3] = [4, 14, 15];
 const VARIANT_LIST: usize = 0x30;
@@ -66,6 +68,8 @@ pub struct MonsterAttack {
     /// When the hit starts (`+0x0A`, `+0x09`) and ends (`+0x0C`, `+0x0B`).
     pub opens: ClipFrame,
     pub closes: ClipFrame,
+    /// `+0x0D`, frames: after so long it no longer turns to one in the stance.
+    pub follows: i64,
     /// `+0x0F`: percent chance per thing the enemy is doing.
     pub chances: [i8; 12],
     /// `+0x1B`, count at `+0x0E`: the animation records it plays in a row.
@@ -313,6 +317,10 @@ pub struct MonsterMoves {
     pub thrower: Option<crate::engine::flame_thrower::Thrower>,
     /// Indexed by animation record; `None` without a readable clip.
     pub clips: Vec<Option<MonsterClip>>,
+    /// By animation record: how far it goes ahead in a frame, if its clip does not move it.
+    pub glides: Vec<i32>,
+    /// What only the model of a `vwraith` has.
+    pub swoop: Option<crate::engine::swoop::Swoop>,
     /// The spheres that can be hit, where they are in the resting model.
     pub body: Vec<([i32; 3], i32)>,
     /// Where those spheres are at every key of each clip, by animation record;
@@ -409,6 +417,7 @@ impl MonsterAttack {
             bone: byte(8)?,
             opens: (usize::from(byte(0x0A)?), i64::from(byte(9)?)),
             closes: (usize::from(byte(0x0C)?), i64::from(byte(0x0B)?)),
+            follows: i64::from(byte(0x0D)? as i8),
             chances: signed(data, at + 0x0F)?,
             chain: chain[..count].iter().filter_map(|&anim| usize::try_from(anim).ok()).collect(),
         })
@@ -503,8 +512,11 @@ impl MonsterMoves {
             .collect::<Option<Vec<_>>>()?;
         // The record has no attack count of its own in use here: read as many
         // as the variants name.
+        let swoop = (u32_at(data, record + 0x10)? == crate::engine::monster_ghost::WRAITH as usize)
+            .then(|| crate::engine::swoop::Swoop::read(data, u32_at(data, record + OWN)?, u32_at(data, record + OWN_CLIPS)?))
+            .flatten();
         let listed = variants.iter().filter_map(|variant| variant.combat.as_ref());
-        let count = listed.flat_map(|combat| combat.attacks.iter().chain(&combat.spring)).max().map_or(0, |last| last + 1);
+        let count = listed.flat_map(|combat| combat.attacks.iter().chain(&combat.spring)).chain(swoop.as_ref().map(|swoop| &swoop.attack)).max().map_or(0, |last| last + 1);
         let list = u32_at(data, record + ATTACK_LIST)?;
         let attacks = (0..count)
             .map(|index| MonsterAttack::parse(data, list + index * ATTACK_STRIDE))
@@ -516,9 +528,14 @@ impl MonsterMoves {
         let animation = clips;
         let numbers: Vec<_> = (0..usize::from(*data.get(record + 0x2C)?)).map(|index| usize::try_from(*data.get(list_of_clips + index * ANIM_STRIDE + 0x0C)? as i8).ok()).collect();
         let variants = fill_reach(variants, &attacks);
-        let clips = (0..usize::from(*data.get(record + 0x2C)?))
+        let clips: Vec<_> = (0..usize::from(*data.get(record + 0x2C)?))
             .map(|index| parse_clip(data.get(list_of_clips + index * ANIM_STRIDE..)?.get(..ANIM_STRIDE)?, clips?))
             .collect();
+        let glides = clips.iter().enumerate().map(|(index, clip)| {
+            let still = clip.as_ref().is_some_and(|clip| clip.travel() == 0);
+            i16_at(data, list_of_clips + index * ANIM_STRIDE).filter(|_| still).map_or(0, i32::from)
+        });
+        let glides = glides.collect();
         let model = object::parse_object(bytes).ok();
         let bone = |index: usize| model.as_ref().and_then(|model| object::bone_rest_position(model, index)).unwrap_or_default();
         let (pelvis, impaled_at) = (bone(1)[2], bone(3));
@@ -628,7 +645,7 @@ impl MonsterMoves {
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, glides, swoop, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

@@ -360,6 +360,7 @@ use crate::engine::grip::{Flight, Grip};
 use crate::engine::monster_ground::Soil;
 use crate::engine::monster_hurt::Exposure;
 use crate::engine::soul::{Devour, Fate, Soul};
+use crate::engine::soul_eater::Sucker;
 use crate::engine::live::{Form, LiveArena, LiveId, LiveObject};
 use crate::engine::monster_cling::wall_behind;
 use crate::engine::monster::{CRAWLER, Duty, Footing, GROUND_PROBE_DEPTH, MonsterBrain, MonsterSetup, NO_STATE};
@@ -723,6 +724,12 @@ fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i3
     footed(walls, beyond, from, joined.as_ref().unwrap_or(walls).sweep(from, delta, body)).unwrap_or(from)
 }
 
+/// The height of `at`, or that of the floor that it would be under.
+fn over_floor(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, at: [i32; 3]) -> i32 {
+    let ground = |mesh: &CollisionMesh| mesh.ground_height(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP] + MONSTER_STEP_HEIGHT).filter(|_| mesh.has_ground());
+    at[UP].max(ground(walls).or_else(|| beyond.and_then(&ground)).unwrap_or(at[UP]))
+}
+
 /// `to` on its floor, if one is near enough to that of `from`.
 fn footed(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], mut to: [i32; 3]) -> Option<[i32; 3]> {
     if walls.has_ground() {
@@ -738,7 +745,9 @@ fn footed(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3],
 /// also meet the walls when only the clip moves them.
 fn body_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, was: &[([i32; 3], i32)], from: [i32; 3], step: [i32; 2]) -> [i32; 3] {
     let straight = [from[0] + step[0], from[1] + step[1], from[2]];
-    let to = if step == [0; 2] { from } else { footed(walls, beyond, from, straight).unwrap_or(straight) };
+    // One that flies keeps its height, but does not go under a floor.
+    let footed = |to: [i32; 3]| if brain.flies() { Some([to[0], to[1], over_floor(walls, beyond, to)]) } else { footed(walls, beyond, from, to) };
+    let to = if step == [0; 2] { from } else { footed(straight).unwrap_or(straight) };
     let body = brain.body(to);
     let by = walls.bumped(was, &body).map_or([0; 3], |bump| bump.by);
     let moved: Vec<_> = body.iter().map(|&(at, radius)| ([0, 1, 2].map(|axis| at[axis] + by[axis]), radius)).collect();
@@ -747,7 +756,7 @@ fn body_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, brain: &Mons
     if step == [0; 2] && by == [0; 2] {
         return from;
     }
-    footed(walls, beyond, from, [to[0] + by[0], to[1] + by[1], to[2]]).unwrap_or(from)
+    footed([to[0] + by[0], to[1] + by[1], to[2]]).unwrap_or(from)
 }
 
 /// Milestone simulation state: authored world, live objects, tracker, clock and
@@ -3325,7 +3334,7 @@ impl FrameState {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
-        let mut eaten = 0;
+        let mut eaten = Vec::new();
         let mut births = Vec::new();
         let mut wounds = Vec::new();
         let mut blow = None;
@@ -3349,7 +3358,8 @@ impl FrameState {
             .filter(|(id, brain)| brain.is_in(spectral) && acts(**id, brain))
             .map(|(id, _)| *id)
             .collect();
-        let (others, unit) = (self.everybody(), self.unit_number());
+        let (mut others, unit) = (self.everybody(), self.unit_number());
+        others.extend(self.souls_around());
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get(*id)) else {
                 continue;
@@ -3385,6 +3395,7 @@ impl FrameState {
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut stuns, mut holds, mut drains, mut shakes, mut bursts) = (0, 0, 0, false, false);
         let (mut burned, mut jolts) = (None, Vec::new());
+        let mut eaters = Vec::new();
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
@@ -3398,6 +3409,7 @@ impl FrameState {
             let me = afar::Who { unit, id: *id };
             let foe = brain.rival().and_then(|who| others.iter().find(|other| other.who == who));
             let hunts = foe.map_or(prey, |foe| foe.prey);
+            brain.is_called(me);
             let was = if brain.is_rooted() { Vec::new() } else { brain.body(object.position) };
             brain.suck(mouth);
             brain.sees_water(self.world.level.water);
@@ -3476,6 +3488,12 @@ impl FrameState {
                     object.position = to;
                 }
             }
+            if act.rises != 0 {
+                object.position[UP] = over_floor(self.world.monster_walls(), self.grounds.get(id).map(|ground| &ground.mesh), [object.position[0], object.position[1], object.position[UP] + act.rises]);
+            }
+            if let Some(soul) = brain.rival().filter(|_| act.eats) {
+                eaters.push(Sucker { soul: soul.id, monster: *id, at: object.position, body: brain.body(object.position) });
+            }
             // `MON_CheckEnvironment`: its bone 1 at or under the surface is in
             // the water (`vampire-deaths.md`).
             let dry = brain.setup.model_flags & AQUATIC != 0 || brain.is_rahab();
@@ -3553,7 +3571,7 @@ impl FrameState {
                 births.push(soul);
             }
             if brain.swallowed() {
-                eaten += 1;
+                eaten.push(brain.juice());
             }
             if brain.breaks() {
                 broken.push((*id, brain.setup.moves.as_ref().and_then(|moves| moves.splinters).unwrap_or(Splinters::PLAIN)));
@@ -3628,8 +3646,8 @@ impl FrameState {
         for soul in births {
             self.queue_spawn_soul(soul);
         }
-        for _ in 0..eaten {
-            self.gulp(crate::engine::soul::PLACED_JUICE);
+        for juice in eaten {
+            self.gulp(juice);
         }
         if let Some((damage, from)) = blow {
             self.blow_lands(damage, from);
@@ -3641,7 +3659,7 @@ impl FrameState {
         self.tick_missiles();
         self.douse_torches();
         self.tick_torches();
-        self.tick_souls();
+        self.tick_souls(&eaters);
     }
 
     /// `0x1000003`: the monster leaves his hand along `angle`.
@@ -3711,7 +3729,7 @@ impl FrameState {
 
     /// Where its step takes it if the floor ends there and it goes down.
     fn over_edge(world: &World, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, from: [i32; 3], step: [i32; 2], body: Body) -> Option<[i32; 3]> {
-        if step == [0; 2] || !brain.goes_anywhere() {
+        if step == [0; 2] || !brain.goes_anywhere() || brain.flies() {
             return None;
         }
         let walls = world.monster_walls();
@@ -4687,12 +4705,18 @@ impl FrameState {
     }
 
     /// The souls float, fade into the spectral realm, and fly to him while
-    /// he sucks them in. One in another realm is not there.
-    fn tick_souls(&mut self) {
+    /// he or a monster sucks them in. One in another realm is not there.
+    fn tick_souls(&mut self, eaters: &[Sucker]) {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let mouth = self.mouth();
         let prey = self.guest.or_else(|| self.prey());
-        let (mut eaten, mut back) = (Vec::new(), Vec::new());
+        let his = prey.and_then(|prey| prey.body);
+        // They run from him and from the `sluagh`.
+        let sluagh = |brain: &MonsterBrain| brain.setup.model_flags == crate::engine::monster_ghost::SLUAGH && !brain.is_dead() && self.awake(brain);
+        let hunters = self.monsters.iter().filter(|(id, brain)| sluagh(brain) && !self.cast.away(**id));
+        let hunters = hunters.filter_map(|(id, brain)| Some(brain.as_prey(self.live.get(*id).ok()?.position)));
+        let foes: Vec<Prey> = prey.into_iter().chain(hunters).collect();
+        let (mut eaten, mut back, mut fed) = (Vec::new(), Vec::new(), Vec::new());
         for (id, soul) in &mut self.souls {
             let Ok(object) = self.live.get_mut(*id) else { continue };
             let there = !self.cast.away(*id);
@@ -4707,10 +4731,16 @@ impl FrameState {
                 let gap = [0, 1, 2].map(|axis| f64::from(point[axis] - object.position[axis]));
                 (gap.iter().map(|part| part * part).sum::<f64>().sqrt() as i64) < crate::engine::soul::REACH
             };
-            match soul.tick(mouth.filter(|&point| near(point)), prey.as_ref(), self.world.monster_walls()) {
+            let his = mouth.filter(|&point| near(point)).map(|point| (point, his.as_ref().map_or(&[][..], |body| &body[..])));
+            let other = eaters.iter().find(|eater| eater.soul == *id && near(eater.at)).filter(|_| his.is_none());
+            let drawn_to = his.or(other.map(|eater| (eater.at, &eater.body[..])));
+            match soul.tick(drawn_to, &foes, self.world.monster_walls()) {
                 Fate::Floats => {}
                 Fate::Eaten => {
-                    eaten.push((*id, soul.juice));
+                    match other {
+                        Some(eater) => fed.push((*id, eater.monster, soul.juice)),
+                        None => eaten.push((*id, soul.juice)),
+                    }
                     if let Some(brain) = soul.body.and_then(|body| self.monsters.get_mut(&body)) {
                         brain.soulless();
                     }
@@ -4724,6 +4754,11 @@ impl FrameState {
             if let Some(brain) = self.monsters.get_mut(&body) {
                 brain.pull_out();
             }
+        }
+        for (id, monster, juice) in fed {
+            self.souls.remove(&id);
+            self.despawn_queue.push(id);
+            self.monsters.entry(monster).and_modify(|brain| brain.eats_up(juice));
         }
         for (id, juice) in eaten {
             self.souls.remove(&id);
@@ -4797,6 +4832,11 @@ impl FrameState {
             // Raziel's angle 0 looks along +x, a monster's along -y.
             facing: self.body_facing().unwrap_or(0) + 0x400,
             body: self.body_now(position),
+            guard: crate::engine::perception::Guard {
+                stance: self.player_stance.is_some(),
+                faces: self.foe.target.filter(|_| self.player_stance.is_some()),
+                spared: self.player_stab.is_some() || self.player_health.spared(),
+            },
         })
     }
 

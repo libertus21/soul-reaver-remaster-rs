@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
     }
 
     fn prey(at: [i32; 3]) -> Prey {
-        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0, body: None }
+        Prey { position: at, sight_point: [at[0], at[1], at[2] + 317], silent: false, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() }
     }
 
     /// So many ticks with nobody known, and all that it says in them.

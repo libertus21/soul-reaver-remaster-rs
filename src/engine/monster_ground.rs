@@ -59,12 +59,13 @@ impl MonsterBrain {
             floor.map(|(height, flags)| (height + shift[UP], flags)).filter(|(height, _)| *height >= at[UP] - depth)
         };
         let own = under(walls, [0; 3]).map(|(height, flags)| (height, flags, self.soil.sun, self.soil.water));
-        let (height, flags, sun, water) = own.or_else(|| {
+        let found = own.or_else(|| {
             self.soil.near.iter().find_map(|near| {
                 let (height, flags) = under(&near.floors, near.shift)?;
                 Some((height, flags, self.soil.sun.map(|_| near.sunny), near.water.map(|water| water + near.shift[UP])))
             })
-        })?;
+        });
+        let Some((height, flags, sun, water)) = found else { return self.flies().then_some(at[UP]) };
         let drowns = !self.soil.spectral && self.fears(Exposure::Water) != 0 && water.is_some_and(|water| height < water - 1);
         let hurts = Exposure::of_ground(flags, sun).any(|what| self.fears(what) != 0);
         (!drowns && !hurts).then_some(height)

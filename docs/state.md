@@ -100,7 +100,8 @@ python -B tools/py/progress.py --write
 - [x] Humans leave Raziel alone until he strikes them
 - [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))
 - [x] Weapons in the hands of humans, which fall when they die
-- [~] The special attacks of some kinds
+- [x] The special attacks of some kinds: sluagh and wraiths eat souls, and a wraith flies and swoops ([notes](notes/monster-combat.md))
+- [ ] Villagers that cower before an enemy, and that watch him
 - [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
 - [x] Monsters that keep off ground that hurts them, stop at a deep edge and go down a lower one ([notes](notes/monster-wander.md))
 - [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))

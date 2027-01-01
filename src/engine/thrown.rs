@@ -114,7 +114,7 @@ pub(super) mod tests {
 
     /// Ticks from the chase on, and what it throws at who is `far` ahead of it.
     fn shots(brain: &mut MonsterBrain, far: i32, ticks: usize) -> Vec<(usize, Shot)> {
-        let prey = Prey { position: [0, -far, 0], sight_point: [0, -far, 317], silent: false, moving: false, attacking: false, facing: 0, body: None };
+        let prey = Prey { position: [0, -far, 0], sight_point: [0, -far, 317], silent: false, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() };
         let walls = CollisionMesh::default();
         let shots = (0..ticks).filter_map(|tick| {
             brain.refresh_senses([0; 3], &prey, &walls);

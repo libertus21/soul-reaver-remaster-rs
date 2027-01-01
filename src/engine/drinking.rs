@@ -70,7 +70,7 @@ mod tests {
     const HIM: [i32; 3] = [0, -300, 0];
 
     fn prey(position: [i32; 3]) -> Prey {
-        Prey { position, sight_point: position, silent: false, moving: false, attacking: false, facing: 0x800, body: None }
+        Prey { position, sight_point: position, silent: false, moving: false, attacking: false, facing: 0x800, body: None, guard: Default::default() }
     }
 
     /// A vampire that has just hit him, with 0x2000 of health.

@@ -220,6 +220,11 @@ impl Health {
         (self.dying, self.perished, self.value) = (false, true, RESPAWN_HEALTH);
     }
 
+    /// He was hit, or sent to the spectral realm, a moment ago.
+    pub fn spared(&self) -> bool {
+        self.pause != 0
+    }
+
     /// Whether a hit is taken now: not during the pause after the last hit
     /// or a forced shift, and not at or below [`DYING_AT`].
     pub fn can_be_hit(&self) -> bool {

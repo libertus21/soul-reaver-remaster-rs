@@ -218,7 +218,7 @@ mod tests {
             world.level.water = water;
             let mut frame = FrameState::without_player(world);
             let far = [30000, 0, 0];
-            frame.guest = Some(crate::engine::perception::Prey { position: far, sight_point: far, silent: true, moving: false, attacking: false, facing: 0, body: None });
+            frame.guest = Some(crate::engine::perception::Prey { position: far, sight_point: far, silent: true, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() });
             let body = MonsterSetup::new(&made(2), &[param(6, 1), param(1, 13), param(16, 3)]);
             for (slot, setup) in [(0, body), (1, MonsterSetup::new(&made(soul.unwrap_or(2)), &[]))] {
                 frame.queue_spawn_monster(format!("thing{slot}"), None, [0, 0, 30], [0; 3], None, setup);

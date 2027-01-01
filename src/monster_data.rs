@@ -84,6 +84,8 @@ pub struct MonsterVariant {
     pub enemies: u32,
     /// The same pointer, `+0x04`: those it calls when it notices an enemy.
     pub allies: u32,
+    /// The same pointer, `+0x08`: those it eats, which are enemies too.
+    pub food: u32,
     /// Second pointer, `+0x0E`: how far from the enemy its call is heard, and
     /// `+0x10`, how far it knows of its allies.
     pub call_range: i16,
@@ -129,6 +131,7 @@ impl MonsterVariant {
             alert_ms: if combat == 0 { 0 } else { read_i16(data, combat + 6)? },
             enemies: if masks == 0 { 0 } else { read_u32(data, masks)? },
             allies: if masks == 0 { 0 } else { read_u32(data, masks + 4)? },
+            food: if masks == 0 { 0 } else { read_u32(data, masks + 8)? },
             call_range: sense(0xE)?,
             ally_range: sense(0x10)?,
             memory_seconds: read_i16(data, at + 0x24)?,
