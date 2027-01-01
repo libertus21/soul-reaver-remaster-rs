@@ -283,6 +283,7 @@ impl MonsterBrain {
             (boss.settled, boss.beside) = (realm.settled().is_some(), beside);
         }
         self.melchiah_sees(realm);
+        self.rahab_sees(realm);
     }
 
     /// What scripts see of him: 1 once he is free.

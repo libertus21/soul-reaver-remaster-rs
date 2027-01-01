@@ -6,6 +6,7 @@ use crate::engine::monster_fight::{MonsterAct, Shot};
 use crate::engine::monster_hurt::{DEAD, DYING, REELING};
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_health::approx_distance;
+use crate::engine::realm::Realm;
 use crate::engine::thrown::Missile;
 use crate::engine::zephon::{milliseconds, span, strikes, wrapped, Posed, TURN};
 use crate::monster_moves::MonsterClip;
@@ -212,6 +213,8 @@ pub struct Rahab {
     cries: bool,
     open: bool,
     seen: (u64, i64),
+    /// The world is not changing realm.
+    settled: bool,
 }
 
 impl Rahab {
@@ -235,6 +238,7 @@ impl Rahab {
             cries: false,
             open: false,
             seen: (0, 0),
+            settled: true,
         }
     }
 
@@ -344,10 +348,25 @@ impl MonsterBrain {
         }
     }
 
-    /// A scene holds him: he begins anew after it.
+    /// He does not aim while the world changes realm.
+    pub(super) fn rahab_sees(&mut self, realm: &Realm) {
+        if let Some(boss) = &mut self.rahab {
+            boss.settled = realm.settled().is_some();
+        }
+    }
+
+    /// He swims round him: a scene does not stop him before he is back.
+    pub fn rounds(&self) -> bool {
+        self.state() == CIRCLING && self.rahab.as_ref().is_some_and(|boss| boss.circle != Circle::Not)
+    }
+
+    /// A scene holds him: he begins anew after it. A circle he ends, but he does not strike.
     pub fn held_by_scene(&mut self) {
         self.kain_held();
         self.zephon_held();
+        if self.rounds() {
+            return;
+        }
         let clock = self.clock();
         let Some(boss) = &mut self.rahab else { return };
         (boss.stood, boss.aimed_since, boss.circle) = (clock, clock, Circle::Not);
@@ -440,6 +459,9 @@ impl MonsterBrain {
         if enemy.is_none() {
             boss.aimed_since = clock;
             return;
+        }
+        if boss.aimed && !boss.settled {
+            boss.aimed_since = clock;
         }
         if straight && boss.stood(clock, prey.position) > span(boss.traits.stays) {
             boss.circle = Circle::Coils;
@@ -673,5 +695,40 @@ mod tests {
         brain.held_by_scene();
         assert_eq!(brain.state(), STANDING);
         assert_eq!(states(&mut brain, [0, -1500, -200], span(240)), [(STANDING, 0)]);
+    }
+
+    #[test]
+    fn a_scene_lets_him_end_his_circle_but_not_strike() {
+        let mut brain = rahab();
+        let on = [0, -1700, 300];
+        while brain.state() != CIRCLING {
+            tick(&mut brain, on);
+        }
+        let (mut found, mut ticks) = (Vec::new(), 0);
+        while brain.rounds() || found.is_empty() {
+            brain.held_by_scene();
+            assert_eq!(tick(&mut brain, on).damage, None);
+            found.push(brain.state());
+            ticks += 1;
+        }
+        brain.held_by_scene();
+        found.dedup();
+        assert!(ticks > 100 && found == [CIRCLING, ATTACKING], "{ticks} {found:?}");
+        assert!(brain.state() == STANDING && !brain.rounds());
+    }
+
+    #[test]
+    fn he_does_not_aim_while_the_world_changes() {
+        let mut brain = rahab();
+        let mut realm = Realm::default();
+        realm.request_shift();
+        assert!(realm.settled().is_none());
+        for _ in 0..span(240) + 20 {
+            brain.rahab_sees(&realm);
+            tick(&mut brain, [0, -1500, -200]);
+        }
+        assert_eq!(brain.state(), STANDING);
+        brain.rahab_sees(&Realm::default());
+        assert_eq!(states(&mut brain, [0, -1500, -200], span(240) + 3).last().map(|(state, _)| *state), Some(SHOOTING));
     }
 }

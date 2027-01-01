@@ -61,7 +61,12 @@ every 16 s. Another mark, or the water, begins the count again.
 **The cry.** Sound `0x181`, once in `0x1356` ms, when something thrown at him or a power of a
 glyph hits him.
 
-He only acts in the material realm. The water does nothing to him.
+He only acts in the material realm, and does not aim while the world changes. The water does
+nothing to him, nor do fire, the sun or sound: his bytes for them are 0. He burns only in the
+last scene, and a burning blow is a plain one to him.
+
+**A scene** that holds him (`.4E`) makes him stand, and both counts begin anew after it. But a
+circle he swims to its end; he comes to the mark and does not strike.
 
 ## 3. The scripts of `aluka6`
 
@@ -84,6 +89,10 @@ window takes it.
 `engine::rahab` has his states. `play` turns the waist (`bend_monsters`). `frame::fly_bolt`
 has the bolts of both.
 
-- INFERRED: a scene that takes him in the middle of a circle leaves him standing.
-- The powers of the glyphs do not make him cry.
-- No blood and no light of the blows.
+- He has no blood. A blow flashes and sounds as on any boss.
+- The glyphs do nothing to him, and he does not cry for them: their waves pass the bosses by.
+
+Tests: `he_turns_from_the_waist_first`, `he_shoots_at_one_in_the_water_every_time_he_has_aimed`,
+`one_that_stays_on_a_mark_is_struck_after_a_whole_turn`, `weapons_only_make_him_cry`,
+`a_scene_makes_him_begin_anew`, `a_scene_lets_him_end_his_circle_but_not_strike` and
+`he_does_not_aim_while_the_world_changes`.
