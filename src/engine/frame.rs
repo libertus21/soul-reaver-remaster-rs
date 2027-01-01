@@ -3458,7 +3458,7 @@ impl FrameState {
             let wanted = [object.position[0] + act.step[0], object.position[1] + act.step[1], object.position[UP]];
             // A wall in the sun burns it too.
             let brushed = if act.step == [0; 2] || was.is_empty() { Vec::new() } else { self.world.monster_walls().met_flags(&was, &brain.body(wanted), TerrainGroup::HARMS) };
-            if brain.swims() {
+            if brain.swims() || act.swims.is_some() {
                 // It has gone where it goes.
             } else if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
                 let ghost = brain.is_ghost() == Some(true);
@@ -3808,6 +3808,12 @@ impl FrameState {
             }
             let blocked = (to[0] - wanted[0]).abs() + (to[1] - wanted[1]).abs() > 1;
             let mut wound = None;
+            if let Some(place) = bump.and_then(|bump| brain.catches(walls, to, bump.normal)) {
+                // It holds on there.
+                self.flights.remove(&id);
+                object.position = place;
+                continue;
+            }
             if blocked {
                 if brain.hit_wall() {
                     // Its back is to the wall.
@@ -7589,13 +7595,15 @@ impl FrameState {
                 if self.shows_clearly(position) {
                     brain.appears();
                 }
-                if let (Footing::Wall, Some((place, facing))) = (footing, wall_behind(self.world.monster_walls(), position, brain.facing())) {
-                    brain.face(facing);
+                if let (Footing::Wall, Some(wall)) = (footing, wall_behind(self.world.monster_walls(), position, brain.facing())) {
+                    brain.create(footing);
+                    brain.leans_on(&wall);
                     if let Ok(object) = self.live.get_mut(id) {
-                        object.position = place;
+                        object.position = wall.place;
                     }
+                } else {
+                    brain.create(footing);
                 }
-                brain.create(footing);
                 brain.lair(self.world.ways.marks(), self.world.placed.by_name(crate::engine::kain::WEAPON).first().is_some());
                 self.monsters.insert(id, brain);
                 self.arm(id, spawn.arms);

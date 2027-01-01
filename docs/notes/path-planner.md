@@ -81,7 +81,7 @@ Each kind of monster names the surfaces it may use. Those that walk use floors.
 - **Melchiah** (`melchiah.md`). While he exists a line may pass bars: when the first thing in its way is bars it is free,
   whatever comes after them. In the net this holds only between a mark and Raziel, the start or the end of a path; for
   the way ahead of a monster, always.
-- The monsters that climb use it too in the original.
+- **The vampires that climb** (`monster-cling.md`). Their paths may cross walls and ceilings, but not begin there.
 
 ## 5. What this means in play
 
@@ -105,6 +105,5 @@ a line between two places meets.
 
 ## Limits
 
-- Lines up a wall, along a ceiling and from a floor into water are not joined. Only vampires that climb
-  to a ceiling or leap out of the water use them, and no level has both those vampires and the marks that
-  they need but `tower6` (`monster-cling.md`, `monster-swim.md`).
+- Lines from a floor into water are not joined. Only vampires that leap out of the water use them
+  (`monster-swim.md`).

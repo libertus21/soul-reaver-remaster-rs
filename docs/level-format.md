@@ -172,7 +172,8 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 (`notes/melchiah.md`), and `0x0100` the faces of `cathy55` out of which the sting of
 Zephon comes (`notes/zephon.md`) and the ground that skinners go under (`notes/monster-burrow.md`), and `0x4000` the faces in the shade, which halve the light of
 whoever comes down on them (`notes/object-lighting.md` 4), and `0x8000` the ground that tilts the camera where it is steep
-(`notes/follow-camera.md` §3). The rest is UNKNOWN; copy it.
+(`notes/follow-camera.md` §3), and `0x0800` a wall that a wall crawler holds on to when it is thrown there
+(`notes/monster-cling.md`; only in `pillars10`). The rest is UNKNOWN; copy it.
 
 **A page is a mosaic.** The box around a face's corners is the texture it shows.
 In the 372 released units 529,000 of 571,000 faces show one of 64 by 64 texels,

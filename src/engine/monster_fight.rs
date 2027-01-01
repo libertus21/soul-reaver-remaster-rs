@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::drinking::DRINKING;
-use crate::engine::monster::{Duty, MonsterBrain};
+use crate::engine::monster::{CRAWLER, Duty, MonsterBrain};
 use crate::engine::flame_thrower::FIRING;
 use crate::engine::monster_ghost::FLEEING;
-use crate::engine::planner::{Around, Lead, Planner};
+use crate::engine::planner::{Around, Lead, Planner, Underfoot};
 use crate::engine::perception::{self, Prey, SEEN, Sensed};
 use crate::engine::player_health::approx_distance;
 use crate::engine::player_physics::TIME_MULT_PER_TICK;
@@ -210,6 +210,8 @@ pub struct Fight {
     seed: u32,
     /// What is left of the last step, in 1/4096 units.
     carry: [i64; 2],
+    /// What its clip moved it in this tick, in its own frame.
+    pub(super) stepped: [i32; 3],
 }
 
 impl Fight {
@@ -371,7 +373,8 @@ impl MonsterBrain {
             return [0; 2];
         };
         let Some(clip) = moves.clip(play.anim) else { return [0; 2] };
-        let step = perception::turned(play.advance(clip), facing);
+        self.fight.stepped = play.advance(clip);
+        let step = perception::turned(self.fight.stepped, facing);
         [0, 1].map(|axis| {
             let total = self.fight.carry[axis] + step[axis];
             self.fight.carry[axis] = total.rem_euclid(0x1000);
@@ -459,6 +462,9 @@ impl MonsterBrain {
 
     /// Where it wants to go now, if it looks for the way there.
     pub fn seeks(&self, position: [i32; 3], prey: &Prey) -> Option<[i32; 3]> {
+        if let Some(goal) = self.climbs_to() {
+            return Some(goal);
+        }
         if self.state() == crate::engine::monster_wander::WANDERING && !self.entry_pending() && !self.duty() {
             return self.wander.goal;
         }
@@ -478,7 +484,12 @@ impl MonsterBrain {
             return self.way_back();
         }
         let homeward = self.setup.behaviour == 7 && flat_distance(position, self.home()) > i64::from(self.setup.distance_b);
-        if homeward { Some(self.home()) } else { self.enemy().map(|_| self.joins().map_or(prey.position, |ally| ally.at)) }
+        if homeward {
+            return Some(self.home());
+        }
+        // It goes to the floor under its enemy.
+        let at = self.enemy().map(|_| self.joins().map_or(prey.position, |ally| ally.at))?;
+        Some([at[0], at[1], self.floor_there.unwrap_or(at[2])])
     }
 
     pub fn has_path(&self) -> bool {
@@ -490,11 +501,20 @@ impl MonsterBrain {
         if self.pathless { Some(Lead::None) } else { self.path.as_ref().map(|path| path.lead) }
     }
 
+    /// The same, with what that place lies on.
+    pub(super) fn way_to(&self) -> Option<(Lead, Underfoot)> {
+        Some((self.lead()?, self.path.as_ref().map_or(Underfoot::Floor, |path| path.underfoot())))
+    }
+
     /// 1/30 s of its path to `target`.
     pub fn plan(&mut self, planner: &mut Planner, around: &Around, position: [i32; 3], target: [i32; 3]) {
         let path = self.path.get_or_insert_default();
-        path.swims = self.swim.is_some();
-        let position = self.swim.map_or(position, |swim| swim.middle_at(position));
+        if self.cling.holds() && !self.cling.is_on_a_wall() {
+            // In the air it does not go along it.
+            return;
+        }
+        (path.swims, path.climbs) = (self.swim.is_some(), self.setup.model_flags == CRAWLER);
+        let position = if self.cling.holds() { self.cling.middle_at(position) } else { self.swim.map_or(position, |swim| swim.middle_at(position)) };
         path.follow(planner, around, position, target);
     }
 
@@ -541,7 +561,8 @@ impl MonsterBrain {
             Some(_) if !self.follows_him() => return self.switch(2),
             Some(_) => self.joins().map_or((prey.position, self.reach() - 200), |ally| (ally.at, 0)),
         };
-        self.barred = !self.goes_down_to(walls, target);
+        self.floor_there = self.may_stand(walls, target, self.drops_to());
+        self.barred = self.floor_there.is_none();
         if self.barred {
             // It waits until its enemy stands where it can go too.
             return self.stand();

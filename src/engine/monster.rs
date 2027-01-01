@@ -263,9 +263,6 @@ pub const SWIMMER: u32 = 0x82;
 pub const CRAWLER: u32 = 0x102;
 /// A crawler with a floor this near under it does not look for a wall.
 pub const CRAWLER_FLOOR: i32 = 320;
-/// Around a crawler, for its wall probe: the lines between these points and
-/// itself (it looks along `-y`, so the wall is at its back).
-pub const CRAWLER_REACH: [[i32; 3]; 2] = [[0, 250, 250], [0, 250, -250]];
 
 /// Where a fresh monster is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,6 +354,8 @@ pub struct MonsterBrain {
     pub(super) soil: Soil,
     /// Its enemy is where it may not go.
     pub(super) barred: bool,
+    /// And how high the floor is there.
+    pub(super) floor_there: Option<i32>,
     /// How transparent it is by itself.
     pub(super) fading: Fading,
     pub(super) peek: Peek,
@@ -392,6 +391,7 @@ impl MonsterBrain {
             stays: false,
             soil: Soil::default(),
             barred: false,
+            floor_there: None,
             comes_out: false,
             watched: None,
             burrow: Burrow::default(),
@@ -452,6 +452,7 @@ impl MonsterBrain {
             path.travels(shift);
         }
         self.wander.travels(shift);
+        self.cling.travels(shift, marks);
         // It is a mark of the unit it was in.
         self.watched = None;
         if let Some(boss) = &mut self.dumah {
@@ -524,7 +525,7 @@ impl MonsterBrain {
         self.burrow.switches(state);
         self.lurk.switches(state);
         self.cling.switches();
-        self.barred = false;
+        (self.barred, self.floor_there) = (false, None);
         self.entry_pending = true;
     }
 
@@ -697,8 +698,14 @@ impl MonsterBrain {
         }
         let known = self.enemy();
         if self.cling.holds() {
-            self.clings(position, prey, known);
             act.step = [0; 2];
+            self.clings(position, prey, known, walls, &mut act);
+            return act;
+        }
+        if self.climbs(position, prey, known, walls) {
+            if self.cling.holds() {
+                act.step = [0; 2];
+            }
             return act;
         }
         if self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, &mut act) {
