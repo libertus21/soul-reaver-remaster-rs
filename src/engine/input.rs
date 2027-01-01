@@ -38,11 +38,13 @@ pub enum InputButton {
     Glyphs = 11,
     /// Held, he looks around by hand.
     Look = 12,
+    /// The map. There is none yet: only the shortcut to the shift has it.
+    Map = 13,
 }
 
 impl InputButton {
     /// Number of buttons in [`InputButton::ALL`].
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
 
     /// Every button in stable code order.
     pub const ALL: [Self; Self::COUNT] = [
@@ -59,6 +61,7 @@ impl InputButton {
         Self::Sneak,
         Self::Glyphs,
         Self::Look,
+        Self::Map,
     ];
 
     /// Stable bit for this button.
@@ -144,6 +147,11 @@ impl InputFrame {
     pub fn only(self, button: InputButton) -> Self {
         let bit = button.bit();
         Self { held: self.held & bit, pressed: self.pressed & bit, released: self.released & bit, stick: [0; 2] }
+    }
+
+    /// The same, without the press of this button.
+    pub fn without_press(self, button: InputButton) -> Self {
+        Self { pressed: self.pressed & !button.bit(), ..self }
     }
 
     pub fn is_held(self, button: InputButton) -> bool {
@@ -284,7 +292,7 @@ mod tests {
             assert_eq!(button.code() as usize, code);
             assert_eq!(button.bit(), 1 << code);
         }
-        assert_eq!(InputButton::COUNT, 13);
+        assert_eq!(InputButton::COUNT, 14);
     }
 
     #[test]

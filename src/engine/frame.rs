@@ -996,8 +996,9 @@ pub struct FrameState {
     player_swim: Option<crate::engine::swim::Swim>,
     /// Raziel sucking souls in (`soul.rs`).
     player_devour: Option<Devour>,
-    /// He was told to suck souls on his way, and comes to a stop.
-    devours_next: bool,
+    /// He was told to suck souls, or to open the ring of the glyphs, on his way, and
+    /// comes to a stop first.
+    told: Option<InputButton>,
     /// The living human whose soul he sucks.
     player_sips: Option<LiveId>,
     /// Raziel holding a stunned monster (`grip.rs`).
@@ -1034,6 +1035,8 @@ pub struct FrameState {
     player_force: Option<u32>,
     /// The ring of the glyphs, the power he uses and its wave.
     ring: Option<glyphs::Ring>,
+    /// The button of the glyphs went down: letting it go opens or closes the ring.
+    ring_armed: bool,
     player_rite: Option<glyphs::Rite>,
     wave: Option<glyphs::Wave>,
     /// That bolt is one of the Soul Reaver.
@@ -1293,7 +1296,7 @@ impl FrameState {
             player_ledge: None,
             player_swim: None,
             player_devour: None,
-            devours_next: false,
+            told: None,
             player_sips: None,
             player_grip: None,
             player_held: None,
@@ -1315,6 +1318,7 @@ impl FrameState {
             missiles: BTreeMap::new(),
             player_force: None,
             ring: None,
+            ring_armed: false,
             player_rite: None,
             wave: None,
             player_shot: false,
@@ -1687,7 +1691,8 @@ impl FrameState {
         // What he was doing to somebody here ends here.
         (self.player_stab, self.player_toss, self.player_grip, self.player_devour) = (None, None, None, None);
         self.player_force = None;
-        (self.ring, self.player_rite, self.wave) = (None, None, None);
+        (self.ring, self.player_rite) = (None, None);
+        self.wave.iter_mut().for_each(|wave| wave.travels(shift));
         std::mem::swap(&mut self.world, &mut next.world);
         self.through_gate(next);
         std::mem::swap(&mut self.gate_awake, &mut next.gate_awake);
@@ -1874,6 +1879,7 @@ impl FrameState {
         }
         main.push_him(std::mem::take(&mut self.guest_push));
         main.strike_beside(self, shift);
+        main.wave_beside(self, shift);
         Ok(())
     }
 
@@ -4895,18 +4901,18 @@ impl FrameState {
             && self.player_hold.is_none()
             || self.floats();
         if !free {
-            self.devours_next = false;
+            self.told = None;
         } else if self.current_input.is_pressed(InputButton::Devour) && !self.floats() {
             // Turning on the spot, or without a sound, he does not hear the button.
-            self.devours_next = !matches!(self.stride, Stride::Turn { .. } | Stride::Creep { low: false, .. });
+            self.told = self.hears_hands().then_some(InputButton::Devour);
         }
         // On his way he comes to a stop first, and hears nothing until he stands. Then he
         // sucks if the button is still held.
-        if self.devours_next && !matches!(self.stride, Stride::Still) {
-            self.current_input = self.current_input.only(InputButton::Devour);
+        if let Some(button) = self.told.filter(|button| *button == InputButton::Glyphs || !matches!(self.stride, Stride::Still)) {
+            self.current_input = self.current_input.only(button);
             return false;
         }
-        let begins = std::mem::take(&mut self.devours_next) && held || self.floats() && self.current_input.is_pressed(InputButton::Devour);
+        let begins = self.told.take().is_some() && held || self.floats() && self.current_input.is_pressed(InputButton::Devour);
         if free && begins {
             if let Some(who) = self.human_to_sip() {
                 return self.takes_hold(who, Deed::Sip);
@@ -4918,6 +4924,12 @@ impl FrameState {
             return true;
         }
         false
+    }
+
+    /// Turning on the spot, or without a sound, he hears neither the button that sucks souls
+    /// nor the one of the glyphs.
+    fn hears_hands(&self) -> bool {
+        !matches!(self.stride, Stride::Turn { .. } | Stride::Creep { low: false, .. })
     }
 
     /// The nearest human in his reach whose soul he can suck, unless his hands are
@@ -6673,10 +6685,15 @@ impl FrameState {
         let skids = slide.filter(|_| !slides);
         self.tick_blow_that_waits();
         self.tick_stun_that_waits();
-        let reels = self.player_flinch.is_some();
-        self.devours_next &= !slides && !reels;
-        if self.devours_next {
-            self.current_input = self.current_input.only(InputButton::Devour);
+        // A power that he uses off the ground: he falls on, and hears nothing.
+        let casts = !self.player_grounded && self.tick_rite();
+        if casts {
+            self.current_input = InputFrame::NONE;
+        }
+        let reels = casts || self.player_flinch.is_some();
+        self.told = self.told.filter(|_| !slides && !reels);
+        if let Some(button) = self.told {
+            self.current_input = self.current_input.only(button);
         }
         if !slides && !reels {
             self.tick_look();
@@ -7075,7 +7092,7 @@ impl FrameState {
     /// He jumps, falls, glides or slides, and did not let go of a wall or ledge since he
     /// last stood.
     fn may_take_hold(&self) -> bool {
-        let airborne = (!self.player_grounded || self.player_slide.is_some()) && self.player_flinch.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
+        let airborne = (!self.player_grounded || self.player_slide.is_some()) && self.player_flinch.is_none() && self.player_rite.is_none() && matches!(self.player_jump, None | Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }));
         airborne && !self.let_go_of_wall && self.player_drops.is_none() && self.player_climb.is_none() && self.player_ledge.is_none()
     }
 
@@ -10395,6 +10412,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn on_his_way_he_stops_before_the_ring_opens_and_turning_he_does_not_hear_it() {
+        let mut frame = with_gaits();
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        run(&mut frame, 1, 60);
+        let at = frame.player_position();
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        run(&mut frame, 61, 4);
+        assert!(frame.ring().is_none() && frame.told.is_none(), "he goes on until it is let go");
+        frame.queue_input(InputEvent::release(InputButton::Glyphs));
+        run(&mut frame, 65, 1);
+        assert!(frame.ring().is_none() && frame.told == Some(InputButton::Glyphs));
+        let opens = (66..200).find(|&index| {
+            tick(&mut frame, index);
+            frame.ring().is_some()
+        });
+        assert!(opens.is_some_and(|index| index > 67) && matches!(frame.stride, super::Stride::Still), "{opens:?}");
+        assert_ne!(frame.player_position(), at);
+
+        let mut frame = with_gaits();
+        frame.queue_input(InputEvent::press(InputButton::Back));
+        run(&mut frame, 1, 2);
+        assert!(matches!(frame.stride, super::Stride::Turn { .. }));
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        frame.queue_input(InputEvent::release(InputButton::Glyphs));
+        run(&mut frame, 3, 1);
+        assert!(frame.ring().is_none() && frame.told.is_none());
+    }
+
+    #[test]
     fn on_his_way_he_stops_before_he_sucks_and_only_if_the_button_is_held() {
         use crate::player_moves::{Devours, Gait};
         let begin = || {
@@ -10583,6 +10629,7 @@ pub(crate) mod tests {
         assert!(frame.look().is_none());
         // The ring of the glyphs leaves him floating.
         frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        frame.queue_input(InputEvent::release(InputButton::Glyphs));
         tick(&mut frame, 25);
         assert!(frame.ring().is_some() && clip_of(&frame) == Some(63));
     }

@@ -365,8 +365,7 @@ impl Title {
                 done(),
             ],
             page @ (Page::Keys | Page::Pad) => {
-                let does = |action: Action| if action.button().is_some() { Does::Bind(action) } else { Does::Nothing };
-                let keys = self.actions().iter().map(|&(name, action)| line(name, does(action)));
+                let keys = self.actions().iter().map(|&(name, action)| line(name, Does::Bind(action)));
                 // Its shortcuts are the switch to the older pictures and the photo mode.
                 let last = [line(RESET, Does::Reset), (self.shortcuts.clone(), Does::Nothing), done()];
                 let heading = if page == Page::Pad { self.pad[0].clone() } else { self.line(KEYBOARD) };
@@ -829,7 +828,9 @@ mod tests {
         for _ in 0..2 {
             title.press(Press::Down);
         }
-        assert_eq!(chosen(&title), key("line 116", "[Shift]"), "it passes over what the engine has not");
+        assert_eq!(chosen(&title), key("line 117", "[C]"), "the map, for its shortcut");
+        title.press(Press::Down);
+        assert_eq!(chosen(&title), key("line 116", "[Shift]"));
         for _ in 0..3 {
             title.press(Press::Down);
         }

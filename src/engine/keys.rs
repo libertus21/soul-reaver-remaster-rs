@@ -176,10 +176,8 @@ pub const ACTIONS: [Action; 13] = [
 ];
 
 impl Action {
-    /// `None` for what the engine cannot do yet. The menu of the glyphs is not
-    /// there: its key shifts realm, which is one of them.
-    pub fn button(self) -> Option<InputButton> {
-        Some(match self {
+    pub fn button(self) -> InputButton {
+        match self {
             Self::Forward => InputButton::Forward,
             Self::Left => InputButton::Left,
             Self::Back => InputButton::Back,
@@ -192,8 +190,8 @@ impl Action {
             Self::Glyphs => InputButton::Glyphs,
             Self::Sneak => InputButton::Sneak,
             Self::Look => InputButton::Look,
-            Self::Map => return None,
-        })
+            Self::Map => InputButton::Map,
+        }
     }
 }
 
@@ -230,7 +228,7 @@ impl Keys {
 
     /// What `key` does, if the engine can do it.
     pub fn button(&self, key: KeyId) -> Option<InputButton> {
-        ACTIONS.into_iter().find(|action| self.of(*action) == key)?.button()
+        ACTIONS.into_iter().find(|action| self.of(*action) == key).map(Action::button)
     }
 
     /// Give a key to an action. The one that had it takes the old key.
@@ -281,7 +279,7 @@ mod tests {
         let mut pad = Keys::pad();
         let id = |button| KeyId::of_pad(button).expect("a button");
         assert_eq!(pad.button(id(PadButton::X)), Some(InputButton::Action));
-        assert_eq!((pad.button(id(PadButton::Up)), pad.button(id(PadButton::LeftBumper))), (Some(InputButton::Forward), None));
+        assert_eq!((pad.button(id(PadButton::Up)), pad.button(id(PadButton::LeftBumper))), (Some(InputButton::Forward), Some(InputButton::Map)));
         assert!(pad.assign(Action::Jump, id(PadButton::B)));
         assert_eq!((pad.of(Action::Devour).label(), pad.of(Action::Jump).label()), ("<joy-a>".to_string(), "<joy-b>".to_string()));
         for kept in [PadButton::Menu, PadButton::LeftStick, PadButton::RightStick, PadButton::Up, PadButton::Right] {
@@ -298,7 +296,7 @@ mod tests {
         let mut keys = Keys::default();
         let named = |name: &str| KeyId::named(name).expect("a key");
         assert_eq!(keys.button(named("Mouse L")), Some(InputButton::Action));
-        assert_eq!((keys.button(named("Shift")), keys.button(named("C"))), (Some(InputButton::Sneak), None), "there is no map yet");
+        assert_eq!((keys.button(named("Shift")), keys.button(named("C"))), (Some(InputButton::Sneak), Some(InputButton::Map)));
         assert!(keys.assign(Action::Jump, named("E")));
         assert_eq!((keys.of(Action::Jump).name(), keys.of(Action::Devour).name()), ("E", "Space"));
         assert!(!keys.assign(Action::Jump, KeyId::ESCAPE) && !keys.assign(Action::Jump, named("F5")));

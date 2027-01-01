@@ -125,7 +125,7 @@ python -B tools/py/progress.py --write
 
 - [x] Souls rise, stroll, keep away from Raziel, go back to a body that gets up, and fly to him as he drinks them ([notes](notes/souls.md))
 - [x] The ring of the glyphs and their energy ([notes](notes/glyphs.md))
-- [~] The powers of the glyphs, with their cost, wave and light
+- [x] The powers of the glyphs, with their cost, wave, light and shortcuts ([notes](notes/glyphs.md))
 - [x] Abilities given by the levels, and kept ([notes](notes/abilities.md))
 - [~] Constricting: two laps at a run ([notes](notes/constrict.md))
 - [x] The objects that give health

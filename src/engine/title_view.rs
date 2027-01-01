@@ -12,6 +12,7 @@ use crate::engine::backend_wgpu::WgpuBackend;
 use crate::engine::cutscene;
 use crate::engine::display;
 use crate::engine::letters::{Cut, Letters};
+use crate::engine::glyph_display::Counter;
 use crate::engine::spiral::Spiral;
 use crate::engine::subtitles::{Layer, fonts};
 use crate::engine::title::{FACES, Look, Page, Title};
@@ -345,9 +346,12 @@ impl TitleView {
     }
 
     /// Lay the menu out for a window. Over a game, its health stays.
-    pub fn show<'a>(&'a mut self, backend: &WgpuBackend, title: &Title, health: Option<&Spiral>, size: [u32; 2]) -> Layer<'a> {
+    pub fn show<'a>(&'a mut self, backend: &WgpuBackend, title: &Title, health: Option<&Spiral>, energy: Option<&Counter>, size: [u32; 2]) -> Layer<'a> {
         self.lay(backend, size, |view, painter, whole| {
             let mut shapes = health.map_or_else(Vec::new, |spiral| display::health(spiral, whole, 0.0));
+            if let Some(energy) = energy {
+                view.draw_energy(&mut shapes, painter, whole, energy, 0.0);
+            }
             let place = Place::of(size.map(|side| side as f32));
             shapes.extend(view.shapes(title, painter, place));
             shapes

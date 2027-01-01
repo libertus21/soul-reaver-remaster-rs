@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::{FrameState, Paced, PlayerClip};
+use super::{FrameState, Paced, PlayerClip, Stride};
 use crate::engine::axis::UP;
 use crate::engine::glows::Shape;
 use crate::engine::glyphs::{self, Ring, Rite, Touched, Wave};
@@ -23,6 +23,16 @@ const LIFTED: i32 = 0x78;
 const THROWN: [i64; 2] = [100, 0x46];
 /// The clip after the last one comes in over this many frames.
 const LEAVES: u8 = 3;
+/// The power of each button while that of the glyphs is held. The first one counts.
+const SHORTCUTS: [(InputButton, usize); 7] = [
+    (InputButton::Throw, glyphs::FIRE),
+    (InputButton::Action, glyphs::STONE),
+    (InputButton::Devour, glyphs::SOUND),
+    (InputButton::Jump, glyphs::FORCE),
+    (InputButton::Crouch, glyphs::WATER),
+    (InputButton::Map, glyphs::SHIFT),
+    (InputButton::Look, glyphs::SUNLIGHT),
+];
 
 impl FrameState {
     /// The ring he chooses a power from, while it is open.
@@ -41,14 +51,63 @@ impl FrameState {
         here && self.has_power(slot) && self.energy.now >= glyphs::cost(slot)
     }
 
+    /// All buttons are let go because the game waits, not by the player.
+    pub fn forgets_ring(&mut self) {
+        self.ring_armed = false;
+    }
+
+    /// Nothing but his own hands keeps him from a power.
+    fn can_use_powers(&self) -> bool {
+        let free = self.player_rite.is_none() && self.gate().is_none() && self.puppet.is_none() && !self.frozen;
+        free && self.realm.settled().is_some() && !self.player_health.dying()
+    }
+
+    /// While he holds the button of the glyphs, each of these uses a power at once, whatever
+    /// he does, unless his hands hold something.
+    fn shortcut(&self) -> Option<(InputButton, usize)> {
+        let input = self.current_input;
+        if !input.is_held(InputButton::Glyphs) || self.wave.is_some() || !self.can_use_powers() {
+            return None;
+        }
+        let hands = self.player_use.is_none()
+            && self.player_hold.is_none()
+            && self.player_lift.is_none()
+            && self.player_grip.is_none()
+            && self.player_stab.is_none()
+            && self.player_shove.is_none()
+            && self.player_swim.as_ref().is_none_or(Swim::is_free);
+        SHORTCUTS.into_iter().find(|(button, _)| input.is_pressed(*button)).filter(|(_, slot)| hands && self.is_ready(*slot))
+    }
+
     /// The ring: while it is open the world stands still. Returns whether it does.
     pub(super) fn tick_ring(&mut self) -> bool {
         let Some(at) = self.player_position().filter(|_| self.guest_view.is_none()) else { return false };
-        let asked = self.current_input.is_pressed(InputButton::Glyphs);
+        // The button opens and closes it when he lets it go.
+        self.ring_armed |= self.current_input.is_pressed(InputButton::Glyphs);
+        let asked = self.current_input.is_released(InputButton::Glyphs) && std::mem::take(&mut self.ring_armed);
         let Some(mut ring) = self.ring.take() else {
+            if let Some((button, slot)) = self.shortcut() {
+                self.current_input = self.current_input.without_press(button);
+                (self.player_swing, self.told) = (None, None);
+                self.drops_his_hands();
+                // He lets go of what he hangs on, and off the ground he falls on meanwhile.
+                self.let_go_of_wall |= self.player_climb.take().is_some() | self.player_ledge.take().is_some();
+                (self.player_jump, self.player_drops, self.player_air_clip, self.player_glided) = (None, None, None, None);
+                (self.player_flinch, self.blow_waits, self.player_slide) = (None, None, None);
+                self.use_power(slot);
+                return false;
+            }
             let still = self.player_toss.is_none() && (self.free() || self.player_devour.is_none() && self.player_swim.as_ref().is_some_and(Swim::is_free));
-            let ready = still && self.player_rite.is_none() && self.gate().is_none() && self.puppet.is_none() && !self.frozen;
-            if asked && ready && !self.player_health.dying() {
+            let ready = still && self.can_use_powers();
+            if asked && ready && self.hears_hands() {
+                self.told = Some(InputButton::Glyphs);
+            }
+            // On his way he comes to a stop first.
+            if self.told == Some(InputButton::Glyphs) && (!ready || self.player_swim.is_some() || matches!(self.stride, Stride::Still)) {
+                self.told = None;
+                if !ready {
+                    return false;
+                }
                 self.ring = Some(Ring::open());
                 // In the water he floats then, also from its surface.
                 if let (Some(swim), Some(swims)) = (&mut self.player_swim, self.player_moves.swims.as_ref()) {
@@ -162,10 +221,28 @@ impl FrameState {
     /// The wave goes on, and does its work on what it comes to.
     pub(super) fn tick_wave(&mut self) {
         let Some(mut wave) = self.wave.take_if(|_| !self.frozen) else { return };
-        let goes_on = wave.tick();
+        // Its last tick still goes over the units around.
+        if wave.over() {
+            return;
+        }
+        wave.tick();
+        self.meets_wave(&mut wave);
+        self.wave = Some(wave);
+    }
+
+    /// His wave also goes over a unit beside his, which is `shift` away.
+    pub(super) fn wave_beside(&mut self, unit: &mut Self, shift: [i32; 3]) {
+        let Some(wave) = self.wave.as_mut().filter(|_| !self.frozen && self.ring.is_none()) else { return };
+        wave.travels(shift);
+        unit.meets_wave(wave);
+        wave.travels(shift.map(|axis| -axis));
+    }
+
+    /// The wave does its work on what it comes to in this unit.
+    fn meets_wave(&mut self, wave: &mut Wave) {
         let there = self.monsters.iter().filter(|(id, brain)| (self.reachable(brain) || self.awake(brain) && brain.lurk.is_hidden()) && !self.cast.away(**id));
         let there: Vec<_> = there.filter_map(|(&id, _)| Some((id, self.live.get(id).ok()?.position))).collect();
-        let reached: Vec<_> = there.into_iter().filter(|&(id, at)| wave.reaches(id, at)).collect();
+        let reached: Vec<_> = there.into_iter().filter(|&(id, at)| wave.reaches(self.who(id), at)).collect();
         for (id, at) in reached {
             let Some(brain) = self.monsters.get_mut(&id) else { continue };
             let spell = brain.enchant(wave.slot, at, wave.at);
@@ -186,11 +263,10 @@ impl FrameState {
         if wave.slot == glyphs::FIRE {
             let burn = self.touches.iter().filter(|(id, touch)| touch.burns && !self.cast.away(**id));
             let burn: Vec<_> = burn.filter_map(|(&id, _)| Some((id, self.live.get(id).ok().filter(|object| object.visible)?.position))).collect();
-            for (id, _) in burn.into_iter().filter(|&(id, at)| wave.reaches(id, at)).collect::<Vec<_>>() {
+            for (id, _) in burn.into_iter().filter(|&(id, at)| wave.reaches(self.who(id), at)).collect::<Vec<_>>() {
                 self.break_up(id, Splinters::PLAIN);
             }
         }
-        self.wave = goes_on.then_some(wave);
     }
 }
 
@@ -298,6 +374,80 @@ mod tests {
         assert!(frame.ring().is_none());
         run(&mut frame, 42, 30);
         assert_ne!(frame.player_position(), before);
+    }
+
+    /// He holds the button of the glyphs and presses `button`.
+    fn with_held(frame: &mut FrameState, button: InputButton) {
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        tick(frame, 1);
+        assert!(frame.ring().is_none(), "only letting it go opens the ring");
+        frame.queue_input(InputEvent::press(button));
+        tick(frame, 2);
+    }
+
+    #[test]
+    fn with_the_button_held_each_other_button_uses_a_power_at_once() {
+        for (button, slot) in SHORTCUTS.into_iter().filter(|(_, slot)| *slot != SHIFT) {
+            let (mut frame, _) = with_powers(&[FORCE, STONE, SOUND, WATER, FIRE, SUNLIGHT], 0x42);
+            with_held(&mut frame, button);
+            assert_eq!(frame.player_rite.as_ref().map(|rite| rite.slot), Some(slot), "{button:?}");
+            assert!(frame.player_toss.is_none() && frame.player_jump.is_none() && frame.player_swing.is_none() && !frame.player_crouching);
+            frame.queue_input(InputEvent::release(InputButton::Glyphs));
+            run(&mut frame, 3, 4);
+            assert!(frame.ring().is_none(), "he is still at it");
+        }
+        let (mut frame, _) = with_powers(&[], 0x42);
+        with_held(&mut frame, InputButton::Map);
+        assert!(frame.player_rite.is_some() && frame.realm.player_plane() == Plane::Spectral);
+    }
+
+    #[test]
+    fn a_shortcut_ends_his_attack_and_without_the_power_the_button_does_its_own() {
+        let (mut frame, _) = with_powers(&[STONE], 0x42);
+        press(&mut frame, InputButton::Action, 1);
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        tick(&mut frame, 3);
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        tick(&mut frame, 4);
+        assert!(frame.player_rite.is_some() && frame.player_swing.is_none());
+
+        let (mut frame, _) = with_powers(&[STONE], 0x42);
+        with_held(&mut frame, InputButton::Jump);
+        assert!(frame.player_rite.is_none() && frame.player_jump.is_some());
+    }
+
+    #[test]
+    fn in_the_air_a_shortcut_works_as_he_falls() {
+        let (mut frame, _) = with_powers(&[SOUND], 0x42);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        run(&mut frame, 1, 20);
+        let height = |frame: &FrameState| frame.player_position().expect("player")[UP];
+        let high = height(&frame);
+        assert!(high > 0);
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        frame.queue_input(InputEvent::press(InputButton::Devour));
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        run(&mut frame, 21, 1);
+        assert!(frame.player_rite.is_some() && frame.player_jump.is_none());
+        let at = frame.player_position().expect("player");
+        run(&mut frame, 22, 30);
+        let now = frame.player_position().expect("player");
+        assert!(now[UP] < high && now[..2] == at[..2] && frame.player_rite.is_some(), "{high} {now:?}");
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        run(&mut frame, 52, 60);
+        assert_eq!(frame.player_position().map(|[.., z]| z), Some(0), "{now:?}");
+        assert_eq!((frame.player_rite.is_none(), frame.player_grounded, frame.energy.now), (true, true, 16));
+    }
+
+    #[test]
+    fn a_pause_does_not_open_the_ring() {
+        let (mut frame, _) = with_powers(&[], 0x42);
+        frame.queue_input(InputEvent::press(InputButton::Glyphs));
+        tick(&mut frame, 1);
+        frame.forgets_ring();
+        frame.queue_input(InputEvent::release(InputButton::Glyphs));
+        run(&mut frame, 2, 4);
+        assert!(frame.ring().is_none());
     }
 
     #[test]
