@@ -86,8 +86,8 @@ camera: 60 frames at half strength.
   which what the sun burns has too, under the white.
 - In the original, fire on a monster without the byte for fire is as sunlight. All shipped
   monsters that burn in the sun have the byte, so it is never seen.
-- In the original, a vampire that waits hidden (state 26) with the byte for the sun is
-  only stunned by sunlight, with the same white light. Here it feels nothing there (`monster-lurk.md`).
+- A vampire that waits hidden (state 26) with the byte for the sun is
+  only stunned by sunlight, with the same white light ([monster-lurk](monster-lurk.md) §4).
 - Fire also burns the two objects with the flag `0x4000` at `+0x06` of their physical
   record: the eggs `eggsac` and `wcegg`.
 

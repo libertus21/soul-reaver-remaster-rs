@@ -2,11 +2,12 @@
 //! burst out of it (`docs/notes/monster-lurk.md`).
 
 use crate::engine::live::LiveId;
-use crate::engine::monster::{MonsterBrain, TICKS_PER_SECOND};
+use crate::engine::glyphs;
+use crate::engine::monster::{MonsterBrain, CRAWLER, TICKS_PER_SECOND};
 use crate::engine::monster_ambush::SPRINGING;
 use crate::engine::monster_burrow::SKINNER;
 use crate::engine::monster_fight::distance;
-use crate::engine::monster_hurt::FALLING;
+use crate::engine::monster_hurt::{Exposure, Spell, FALLING};
 use crate::engine::perception::{Prey, Sensed, HEARD};
 
 pub const LURKING: i32 = 26;
@@ -17,6 +18,8 @@ const DENS: [&str; 4] = ["moregg", "eggsac", "wcegg", "mound"];
 /// It shakes them this long after the last time, or up to this much later, ms.
 const SHAKES_AFTER: u64 = 2000;
 const SHAKES_WITHIN: i64 = 0x1000;
+/// How fast a `wallcr` goes ahead as it falls out of its egg, per 1/30 s.
+pub const DRIFT: i64 = 15;
 
 /// An object that it can hide in, and where.
 pub type Den = (LiveId, [i32; 3]);
@@ -28,6 +31,9 @@ pub struct Lurk {
     /// The one it is in, and whether nothing is under it there.
     den: Option<Den>,
     hangs: bool,
+    /// It is in the water there.
+    wet: bool,
+    drifts: bool,
     /// The level has some, or had.
     has_dens: bool,
     breaks: Option<LiveId>,
@@ -51,6 +57,11 @@ impl Lurk {
     /// The den that it has just burst out of.
     pub fn takes_break(&mut self) -> Option<LiveId> {
         self.breaks.take()
+    }
+
+    /// Whether it has just begun to fall out, and goes ahead as it does.
+    pub fn takes_drift(&mut self) -> bool {
+        std::mem::take(&mut self.drifts)
     }
 }
 
@@ -94,9 +105,41 @@ impl MonsterBrain {
         (self.lurk.den, shaken)
     }
 
-    /// Whether nothing is under it where it is now.
-    pub fn hangs_there(&mut self, hangs: bool) {
-        self.lurk.hangs = hangs;
+    /// Whether nothing is under it where it is now, and whether that is in the water.
+    pub fn hangs_there(&mut self, hangs: bool, wet: bool) {
+        (self.lurk.hangs, self.lurk.wet) = (hangs, wet);
+    }
+
+    /// Everybody sees it now, and what it was in breaks.
+    fn bares_itself(&mut self) {
+        self.lurk.hidden = false;
+        self.lurk.breaks = self.lurk.den.map(|(id, _)| id);
+    }
+
+    fn falls_out(&mut self) {
+        self.switch(FALLING);
+        self.lurk.drifts = self.setup.model_flags == CRAWLER;
+    }
+
+    /// The wave of the glyph `slot` comes to it where it hides. Only three reach it.
+    pub(super) fn is_found_by(&mut self, slot: usize) -> Spell {
+        let burns = slot == glyphs::FIRE && self.fears(Exposure::Fire) != 0 && !self.lurk.wet;
+        let spell = match slot {
+            _ if burns => Spell::Burns,
+            glyphs::WATER if self.fears(Exposure::Water) != 0 => Spell::Nothing,
+            glyphs::FIRE | glyphs::SUNLIGHT if self.fears(Exposure::Sun) != 0 => Spell::Dazzled,
+            _ => return Spell::Nothing,
+        };
+        self.bares_itself();
+        if self.lurk.hangs {
+            self.falls_out();
+        }
+        if burns {
+            self.killed_by(Exposure::Fire);
+        } else if !self.lurk.hangs {
+            self.is_dazed_by(spell);
+        }
+        spell
     }
 
     /// State 26. Hidden it only waits to hear him near.
@@ -118,15 +161,14 @@ impl MonsterBrain {
         if !self.near_its_mark(prey) && !heard.is_some_and(|record| self.near_itself(record)) {
             return;
         }
-        self.lurk.hidden = false;
-        self.lurk.breaks = self.lurk.den.map(|(id, _)| id);
+        self.bares_itself();
         self.fight.play = None;
         self.play_action(BURSTS_OUT, false);
         if self.setup.model_flags == SKINNER {
             self.lies_under();
             self.switch(SPRINGING);
         } else if self.lurk.hangs {
-            self.switch(FALLING);
+            self.falls_out();
         }
     }
 }
@@ -138,6 +180,7 @@ mod tests {
     use crate::engine::monster::Footing;
     use crate::engine::monster_ghost::tests::prey;
     use crate::engine::monster_hurt::tests::wounded;
+    use crate::engine::monster_hurt::{DYING, STUNNED};
 
     const NEAR: Den = (LiveId { index: 7, generation: 0 }, [0, -400, 0]);
     const FAR: Den = (LiveId { index: 8, generation: 0 }, [0, 700, 0]);
@@ -196,9 +239,41 @@ mod tests {
     #[test]
     fn it_falls_out_of_one_that_hangs() {
         let mut brain = lurker();
-        brain.hangs_there(true);
+        brain.hangs_there(true, false);
         ticks(&mut brain, &[NEAR], -1000, HEARD, 2);
-        assert!(brain.falls());
+        assert!(brain.falls() && !brain.lurk.takes_drift());
+        let mut crawler = lurker();
+        crawler.setup.model_flags = CRAWLER;
+        crawler.hangs_there(true, false);
+        ticks(&mut crawler, &[NEAR], -1000, HEARD, 2);
+        assert_eq!((crawler.lurk.takes_drift(), crawler.lurk.takes_drift()), (true, false));
+    }
+
+    #[test]
+    fn three_glyphs_find_it_and_the_sun_only_stuns_it() {
+        let found = |slot, [fire, water, sun]: [u8; 3], hangs, wet| {
+            let mut brain = lurker();
+            let moves = std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+            moves.variants[0].vulns = crate::monster_moves::Vulns { fire, water, sun, sound: 1, ..Default::default() };
+            brain.picks_den(&[NEAR], true, &prey(-3000));
+            brain.hangs_there(hangs, wet);
+            let spell = brain.enchant(slot, [0; 3], [0; 3]);
+            assert_eq!(brain.lurk.takes_break().is_some(), !brain.is_unseen(), "its den breaks as it shows");
+            (spell, brain.state())
+        };
+        let all = [1; 3];
+        for slot in [glyphs::FORCE, glyphs::STONE, glyphs::SOUND] {
+            assert_eq!(found(slot, all, false, false), (Spell::Nothing, LURKING));
+        }
+        assert_eq!(found(glyphs::WATER, all, false, false), (Spell::Nothing, STUNNED));
+        assert_eq!(found(glyphs::SUNLIGHT, all, false, false), (Spell::Dazzled, STUNNED));
+        assert_eq!(found(glyphs::FIRE, all, false, false), (Spell::Burns, DYING));
+        assert_eq!(found(glyphs::FIRE, all, false, true), (Spell::Dazzled, STUNNED), "no fire under water");
+        assert_eq!(found(glyphs::FIRE, all, true, false), (Spell::Burns, FALLING), "it dies when it lands");
+        assert_eq!(found(glyphs::SUNLIGHT, all, true, false).1, FALLING);
+        for slot in [glyphs::WATER, glyphs::FIRE, glyphs::SUNLIGHT] {
+            assert_eq!(found(slot, [0; 3], false, false), (Spell::Nothing, LURKING), "it does not feel it");
+        }
     }
 
     #[test]

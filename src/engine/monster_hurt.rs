@@ -87,6 +87,8 @@ const STONE_TICKS: u64 = 420;
 const STONE_FADES: u64 = 60;
 /// Its clip when the glyph of sound takes its health.
 const DEAFENED: usize = 0x2B;
+/// Stunned by the light of the sun.
+const DAZZLED: usize = 0x2C;
 /// The state of a monster the world only hurts (empty in the original).
 pub const HARMED: i32 = 17;
 
@@ -121,6 +123,8 @@ pub enum Spell {
     Burns,
     /// It writhes and gets up again.
     Writhes,
+    /// The sun stuns it, which only one that hides outlives.
+    Dazzled,
     /// It flies off.
     Thrown,
 }
@@ -474,7 +478,7 @@ impl MonsterBrain {
         false
     }
 
-    fn killed_by(&mut self, exposure: Exposure) {
+    pub(super) fn killed_by(&mut self, exposure: Exposure) {
         let burns = exposure != Exposure::Water;
         self.hurt.lost = self.combat().map_or(0, |combat| combat.health) << 12;
         self.hurt.cause = Some(exposure);
@@ -492,6 +496,9 @@ impl MonsterBrain {
     pub fn enchant(&mut self, slot: usize, position: [i32; 3], from: [i32; 3]) -> Spell {
         if self.setup.boss || self.defeated() || self.petrified() || self.hurt.cause.is_some() || self.held() {
             return Spell::Nothing;
+        }
+        if self.lurk.is_hidden() {
+            return self.is_found_by(slot);
         }
         let sound = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or(0, |variant| variant.vulns.sound);
         match slot {
@@ -525,6 +532,11 @@ impl MonsterBrain {
     /// The bones that the light of its burning body goes along.
     pub fn light_bones(&self) -> Option<[[usize; 2]; 5]> {
         self.setup.moves.as_ref().map(|moves| moves.burns.glows)
+    }
+
+    /// What the water, or else the sun, does to one that hides.
+    pub(super) fn is_dazed_by(&mut self, spell: Spell) {
+        self.daze(if spell == Spell::Dazzled { DAZZLED } else { AGONY }, true);
     }
 
     fn daze(&mut self, clip: usize, looping: bool) {
@@ -925,6 +937,8 @@ impl MonsterBrain {
             REELING => self.react(position, true),
             STUNNED => {
                 let (stun, weak) = self.combat().map_or((0, 0), |combat| (ticks(combat.stun_ms), ticks(combat.weak_ms)));
+                // Dazzled, it stands so for twice as long.
+                let stun = if matches!(self.hurt.dazed, Some((DAZZLED, _))) { 2 * stun } else { stun };
                 (self.hurt.stunned_until, self.hurt.weak_until) = (self.clock() + stun, self.clock() + weak);
                 match self.hurt.dazed {
                     Some((clip, looping)) => {
