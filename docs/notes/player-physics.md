@@ -45,7 +45,9 @@ the glide state itself.
    - The **idle** state plays the crouch clip `34` (start 0, 2 interpolation
      frames, once) and enters the jump state.
    - The **move** state plays clip `26` (no interpolation) and enters the jump
-     state in running mode.
+     state in running mode. So do the **start** of a walk and the **turn on the spot**, with the
+     crouch button too.
+   - The **stop** state plays clip `26` as well, but the jump is the standing one.
 2. **Take-off** happens when the crouch clip's **done** message arrives. The
    done message is section callback kind 1, which the player relays as its own
    animation-done message. A clip played once ends at
@@ -106,8 +108,9 @@ Diagonals keep the same speed (`181/256` per axis, 21 units).
 Two other move-state records use **keyframed** root motion instead: clip `1`
 (the button run, 36 units per 177-unit key) and clip `74` (57 per 322-unit
 key). They are sneaking and walking crouched, and the clip's motion carries him
-(`raziel-animation.md` §3d). The running-jump crouch `26` also moves (176 then
-65), which the engine does not apply yet.
+(`raziel-animation.md` §3d). The crouch clip `26` also moves: 240 units in its 4
+ticks, before the jump takes off. The other crouches, the jumps, the fall and the
+plain glide do not.
 
 Effect on the engine:
 - `frame::PLAYER_SPEED_UNITS_PER_TICK` is 30 (was a synthetic 4).
@@ -137,7 +140,7 @@ In the engine:
 - Stage 9 keeps `player_facing`, turns it with `turn_step`/`approach`, and
   walks along it with `step_along` (`f64` cosine and sine, rounded to whole
   units; deterministic on one platform).
-- Jumps are in "Facing in a jump" below.
+- Jumps are in "Facing in a jump" below, and falling off an edge after it.
 - The model faces `player_facing`. It is drawn a quarter turn
   further, because the models look along their own `-y` and this angle's `0` is
   world `+x`.
@@ -158,7 +161,33 @@ In the engine:
 - **The leap out of the water** is of the second kind, with `40` forward from the stick.
 
 In the engine: `FrameState::turn_in_jump` and `flies_to`. In the fall after a glide he goes on turning
-as in the glide. The turning in a fall without a jump is not done.
+as in the glide.
+
+**The button in a running jump.** Once it is let go, before or after he takes off, he gains `4`
+units a frame, every frame, on top of his `83` (CONFIRMED). In the standing and the high jump it does nothing in
+the air.
+
+### Off an edge (CONFIRMED)
+
+Falling off an edge is not a jump. As soon as nothing holds him:
+
+- gravity pulls him, and he gains `4` forward a frame, from `0`;
+- he **goes on with what he was doing**: walking he walks on in the air, with its full step, and the
+  jump button is still a jump from the ground. While he crouches for it he does not go down;
+- once he goes down faster than `32` a frame the **fall state** begins, with clip 36 (4 blend
+  frames). His walk ends there, so of his speed only what he has gained is left: he drops almost
+  straight down. In this state the jump button glides;
+- in the fall he turns to the stick at the rate of a walk. When he stood still he does not turn.
+
+After his first attack the limit is `96` and no longer `32`: leaving the attack state sets it, and
+only making his object sets it back. So he then walks on for four frames more.
+
+**The clip that starts a walk** is different. In its first 7 keys he ignores that nothing holds him, so he
+does not go down at all. After them the limit is always `32`.
+
+In the engine: `FrameState::goes_off_an_edge`. An attack or a use of his hands in the air goes on
+to its end before the fall; which of them the original cuts short was not compared. In a level without any floor
+none of this is done.
 
 ### The short jump (CONFIRMED)
 
@@ -403,10 +432,8 @@ not checked. Its dust (`dusta`) is an object of its own.
 
 ## 6. Not reproduced / UNKNOWN
 
-- **Ground speed and turning** are now the original's (§5, §5b). The
-  keyframed root motion of the button gaits (§5) is not reproduced. A large
-  reversal may enter a turn-around state in the original (not traced); the
-  engine just turns while walking.
+- **Ground speed and turning** are now the original's (§5, §5b). There
+  is no state for turning round: walking he only turns faster when there is more to turn.
 - **Other moves.** Swimming is in `swimming.md`, hanging from ledges in `ledges.md` and climbing
   walls in `wall-climbing.md`.
 - **Body against walls.** His two body spheres meet them where the clip of his legs has

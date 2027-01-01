@@ -61,6 +61,19 @@ pub const GLIDE_TURN_PER_FRAME: i64 = 0x60;
 /// below this; a jump press made earlier in the air waits until then.
 pub const FALL_STATE_BELOW: i64 = -32;
 
+/// The same for walking or standing off an edge, once he has attacked.
+pub const FALL_AFTER_ATTACK_BELOW: i64 = -96;
+
+/// How far he turns in a tick of the turn on the spot: `0x100` a frame.
+pub const TURN_ON_SPOT: i64 = 0x80;
+
+/// What a fall that did not begin with a jump gives him forward, and a running jump once its
+/// button is let go (units per frame squared).
+pub const DRIFT: i64 = 4;
+
+/// The keys of the clip that starts a walk in which nothing pulls him down.
+pub const START_HOLDS_KEYS: i64 = 7;
+
 /// Ticks of its opening clip in which letting go of the button does not end the glide: the 5
 /// blend frames and 13 more.
 pub const GLIDE_KEPT_TICKS: u32 = 36;
