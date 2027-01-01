@@ -54,7 +54,7 @@ python -B tools/py/progress.py --write
 - [x] Pushing, pulling, shoving and rolling blocks ([notes](notes/push-blocks.md))
 - [x] Going through bars in the spectral realm ([notes](notes/bars.md))
 - [x] Looking round from his shoulder and aiming by hand ([notes](notes/look.md))
-- [~] The camera behind him, and how it keeps off walls: no button to put it behind him yet ([notes](notes/follow-camera.md))
+- [x] The camera behind him, how it keeps off walls, and the button that puts it behind him ([notes](notes/follow-camera.md))
 
 ## Animation
 

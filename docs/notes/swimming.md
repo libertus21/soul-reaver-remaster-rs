@@ -192,7 +192,9 @@ is a camera flag (`0x10000`).
   - it looks at his bone 1;
   - it follows him up and down as it does across;
   - it no longer goes round behind him on its own when he stands still.
-- Under water and at the surface it turns behind him at `0x40` a frame.
+- Under water and at the surface it goes behind him: the angle it wants by `0x40` a frame,
+  and after that by a sixteenth of what is left, `8` to `0x20` a frame, or `0x40` when a
+  quarter turn is left and nothing is beside it. The player cannot turn it.
 - Its tilt follows his (`CAMERA_FollowPlayerTilt`; KAIN2 has it only as a
   stub, the binary has its body):
   - under water it goes to `his tilt - 0x380`;

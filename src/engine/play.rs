@@ -5240,6 +5240,7 @@ impl PlayApp {
             whole as i32
         });
         if whole != [0; 2] {
+            self.frame.camera_by_mouse(false);
             self.turn_view(i64::from(whole[0]), whole[1]);
         }
     }
@@ -5745,6 +5746,7 @@ impl ApplicationHandler for PlayApp {
         let speed = turning.map(|speed| speed * f64::from(self.settings.sensitivity) / 5.0);
         let turned = |pixels: f64, back: bool, speed: f64| ((if back { -pixels } else { pixels }) * speed).round();
         let (across, up) = (turned(-dx, self.settings.invert_across, speed[0]), turned(dy, self.settings.invert_up, speed[1]));
+        self.frame.camera_by_mouse(true);
         self.turn_view(across as i64, up as i32);
     }
 

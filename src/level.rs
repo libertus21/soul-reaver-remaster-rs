@@ -634,6 +634,8 @@ pub struct RoomTriangles {
     pub stings: Vec<bool>,
     /// The faces with [`TEXTURE_NO_HOLD`], a flag each.
     pub no_hold: Vec<bool>,
+    /// The faces with [`crate::engine::follow_camera::TEXTURE_SLOPE`], a flag each.
+    pub slopes: Vec<bool>,
 }
 
 /// Whom a wall stops: some groups of faces are only for one of them
@@ -1015,6 +1017,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
             triangles.no_hold.push(has_texture_attribute(data, record, at, TEXTURE_NO_HOLD));
             triangles.shaded.push(has_texture_attribute(data, record, at, crate::engine::lighting::TEXTURE_SHADED));
+            triangles.slopes.push(has_texture_attribute(data, record, at, crate::engine::follow_camera::TEXTURE_SLOPE));
             triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));
         }
     }

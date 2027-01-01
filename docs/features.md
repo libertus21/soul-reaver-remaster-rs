@@ -22,7 +22,9 @@ lets go ([notes](notes/ledges.md)).
 ## Camera behind Raziel, steering
 
 `W` goes away from the camera, the mouse or the right stick of a pad turns it. It slides
-round what comes between it and him, and with no room it goes to another side ([notes](notes/follow-camera.md)).
+round what comes between it and him, and with no room it goes to another side. The look button
+puts it behind him while he cannot look. It tilts with the slopes and in a glide, looks down ahead of
+him as he falls, and shows him and the enemy he faces together ([notes](notes/follow-camera.md)).
 
 ## Raziel against walls, steps and slopes
 

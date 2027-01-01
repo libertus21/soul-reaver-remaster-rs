@@ -171,7 +171,8 @@ Evidence: `docs/notes/level-geometry.md`, `docs/notes/realm-morph.md`,
 `+8, +9`. In the `u16` at `+0xA` the bit `0x1000` marks bars, which Melchiah passes
 (`notes/melchiah.md`), and `0x0100` the faces of `cathy55` out of which the sting of
 Zephon comes (`notes/zephon.md`) and the ground that skinners go under (`notes/monster-burrow.md`), and `0x4000` the faces in the shade, which halve the light of
-whoever comes down on them (`notes/object-lighting.md` 4). The rest is UNKNOWN; copy it.
+whoever comes down on them (`notes/object-lighting.md` 4), and `0x8000` the ground that tilts the camera where it is steep
+(`notes/follow-camera.md` §3). The rest is UNKNOWN; copy it.
 
 **A page is a mosaic.** The box around a face's corners is the texture it shows.
 In the 372 released units 529,000 of 571,000 faces show one of 64 by 64 texels,

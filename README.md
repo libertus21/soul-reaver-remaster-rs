@@ -17,13 +17,13 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 80%** `████████░░` · **1:1 with the original: 66%** `██████░░░░`
+**Playable: 81%** `████████░░` · **1:1 with the original: 67%** `██████░░░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
 | [World and levels](docs/state.md#world-and-levels) | `████████░░` | 87% | 75% | 6 · 2 · 0 |
 | [Realms](docs/state.md#realms) | `██████████` | 100% | 100% | 5 · 0 · 0 |
-| [Raziel's movement](docs/state.md#raziels-movement) | `█████████░` | 95% | 90% | 10 · 1 · 0 |
+| [Raziel's movement](docs/state.md#raziels-movement) | `██████████` | 100% | 100% | 11 · 0 · 0 |
 | [Animation](docs/state.md#animation) | `█████████░` | 90% | 80% | 4 · 1 · 0 |
 | [Combat and weapons](docs/state.md#combat-and-weapons) | `████████░░` | 86% | 73% | 11 · 4 · 0 |
 | [Monsters](docs/state.md#monsters) | `███████░░░` | 78% | 60% | 15 · 9 · 1 |
@@ -34,7 +34,7 @@ Soul Reaver 1:
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 129 lines** | | **80%** | **66%** | 86 · 36 · 7 |
+| **All 129 lines** | | **81%** | **67%** | 87 · 35 · 7 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
@@ -84,11 +84,11 @@ The way from one of those rooms to the next is what remains to be played.
 The most important things, from the most to the least urgent:
 
 1. Playing the whole game from start to end, one zone after another.
-2. Some orders of the scripts, and the small differences of the bosses and of Raziel's movement.
+2. Some orders of the scripts, and the small differences of the bosses.
 3. Some sounds that the code plays (gliding, souls, some voices), and the reverb of the sound effects.
 4. The films: the intro, the logos and the ending.
 5. The map, the photo mode, and the switch between old and new graphics.
-6. Sucking the soul of a human that is alive, and a button to put the camera behind Raziel.
+6. Sucking the soul of a human that is alive.
 
 The whole list is in [docs/state.md](docs/state.md), and the technical limits in
 [docs/known-limits.md](docs/known-limits.md).
@@ -132,6 +132,7 @@ These are the keys of the original. The options of the game change them, and an 
 | Left click | attack, or use what is near: a door, a block, a weapon, a stunned vampire |
 | `Q` held | aim; let go to throw, or finish a weak vampire with the Soul Reaver |
 | Right click held | look around from his shoulder |
+| Right click on the run | put the camera behind him; held in the air, go round him |
 | `E` held | drink souls |
 | `Tab` | the ring of the glyphs: `A` and `D` turn it, a left click uses the power. It begins at the shift between realms |
 | `Esc` | pause, options and saving |

@@ -1031,10 +1031,15 @@ impl CollisionMesh {
 
     /// The same, and how much its normal points up, of 4096.
     pub fn highest_slope(&self, h0: i32, h1: i32, max_up: i32) -> Option<(i32, i32)> {
+        self.highest_normal(h0, h1, max_up).map(|(height, normal)| (height, normal[UP]))
+    }
+
+    /// The same, and its normal, upward and 4096 long.
+    pub fn highest_normal(&self, h0: i32, h1: i32, max_up: i32) -> Option<(i32, [i32; 3])> {
         let (height, floor) = self.highest_surface(h0, h1, max_up, true)?;
         let normal = floor.normal.map(|axis| axis as f64);
-        let length = normal.iter().map(|axis| axis * axis).sum::<f64>().sqrt();
-        Some((height, (normal[UP].abs() * 4096.0 / length).round() as i32))
+        let length = normal.iter().map(|axis| axis * axis).sum::<f64>().sqrt() * normal[UP].signum();
+        Some((height, normal.map(|axis| (axis * 4096.0 / length).round() as i32)))
     }
 
     /// Where a jump that went from `from` to `to` in one tick is, when the ground
