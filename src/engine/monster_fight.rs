@@ -479,6 +479,11 @@ impl MonsterBrain {
         self.path.is_some()
     }
 
+    /// Where its path has it go. `None` where nothing is planned.
+    pub(super) fn lead(&self) -> Option<Lead> {
+        if self.pathless { Some(Lead::None) } else { self.path.as_ref().map(|path| path.lead) }
+    }
+
     /// 1/30 s of its path to `target`.
     pub fn plan(&mut self, planner: &mut Planner, around: &Around, position: [i32; 3], target: [i32; 3]) {
         let path = self.path.get_or_insert_default();
@@ -555,7 +560,7 @@ impl MonsterBrain {
         let gait = if !homeward && near { WALK } else { RUN };
         let anim = self.action(gait);
         let goes_on = self.gait_goes_on();
-        let place = match self.path.as_ref().map(|path| path.lead) {
+        let place = match self.lead() {
             None => Some(target),
             Some(Lead::Goes(place)) => Some(place),
             // Once it runs it goes on while the next path is looked for.
@@ -1038,6 +1043,22 @@ pub(crate) mod tests {
         }
         assert_eq!(brain.state(), 2);
         assert!((-1100..0).contains(&position[1]), "too far from home itself, it went back first");
+    }
+
+    #[test]
+    fn without_a_path_to_be_had_it_stands_until_he_is_in_reach() {
+        let (mut brain, mut position) = (fighter(6), [0; 3]);
+        enter(&mut brain, 1);
+        brain.pathless = true;
+        run(&mut brain, &mut position, &prey(-2500), 60);
+        assert_eq!((brain.state(), position), (1, [0; 3]));
+        brain.pathless = false;
+        run(&mut brain, &mut position, &prey(-2500), 30);
+        assert!(position[1] < -300, "{position:?}");
+        brain.pathless = true;
+        let near = prey(position[1] - 300);
+        run(&mut brain, &mut position, &near, 3);
+        assert!([6, 13].contains(&brain.state()), "it fights");
     }
 
     #[test]

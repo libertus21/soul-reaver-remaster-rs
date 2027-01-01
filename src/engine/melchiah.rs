@@ -671,7 +671,7 @@ impl MonsterBrain {
         if approx_distance(part(0), part(1)) < self.reach() && level && record.senses & SEEN != 0 {
             return self.switch(FIGHTING);
         }
-        let goal = match self.path.as_ref().map_or(Lead::Goes(prey.position), |path| path.lead) {
+        let goal = match self.lead().unwrap_or(Lead::Goes(prey.position)) {
             Lead::Goes(place) => place,
             Lead::Looks | Lead::None => {
                 self.melchiah.iter_mut().for_each(|boss| boss.walking = false);

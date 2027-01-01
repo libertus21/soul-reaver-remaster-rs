@@ -95,7 +95,7 @@ python -B tools/py/progress.py --write
 - [x] Wraiths that enter the body of a dead vampire, and drowned ones that rise when the water goes ([notes](notes/weapons.md))
 - [x] Adult vampires with their own body, and each kind with its own size ([notes](notes/monster-params.md))
 - [x] Being thrown back, stunned, healing and dying
-- [~] Finding a way round what is between ([notes](notes/path-planner.md))
+- [x] Finding a way round what is between ([notes](notes/path-planner.md))
 - [~] Shots from far: arrows, bolts, knives, flames
 - [x] Humans leave Raziel alone until he strikes them
 - [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))

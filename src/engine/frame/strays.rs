@@ -156,7 +156,7 @@ impl FrameState {
                 block.shift(shift);
                 (object.position, object.rotation) = block.drawn();
                 let id = self.live.spawn(object);
-                self.solids.insert(id, block.solid());
+                self.solids.insert(id, std::sync::Arc::new(block.solid()));
                 self.blocks.insert(id, block);
                 (id, None)
             }
@@ -201,7 +201,7 @@ impl FrameState {
     /// This unit as a side of the player's, `shift` away from it.
     pub fn side(&self, shift: [i32; 3]) -> Side {
         let vertices = self.room_vertices();
-        let of = |who: Who| self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.clone()).chain([self.world.walls_by_a_block(who, &vertices).into_owned()]).collect();
+        let of = |who: Who| self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| CollisionMesh::clone(solid)).chain([self.world.walls_by_a_block(who, &vertices).into_owned()]).collect();
         Side { shift, block: of(Who::Block), him: of(Who::Mover) }
     }
 

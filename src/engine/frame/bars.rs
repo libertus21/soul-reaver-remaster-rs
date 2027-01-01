@@ -66,7 +66,7 @@ impl FrameState {
         let ahead = step_along(2 * REACH, self.player_facing?);
         let mut to = from;
         (to[HORIZONTAL_A], to[HORIZONTAL_B]) = (from[HORIZONTAL_A] + ahead[0], from[HORIZONTAL_B] + ahead[1]);
-        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         let hits = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).filter_map(|walls| walls.line_face(from, to));
         let (part, normal) = hits.min_by(|one, other| one.0.total_cmp(&other.0))?;
         let gratings = self.world.gratings.iter().chain([&self.gratings_beyond]).filter_map(|gratings| gratings.line_face(from, to));

@@ -21,7 +21,7 @@ impl FrameState {
             return Vec::new();
         }
         let gates = self.solids.iter().filter(|(id, _)| !self.cast.away(**id) && self.live.get(**id).is_ok_and(|object| object.name.trim_end_matches('_') == GATE));
-        gates.map(|(_, gate)| gate.clone()).collect()
+        gates.map(|(_, gate)| CollisionMesh::clone(gate)).collect()
     }
 
     /// Kain is of a small unit beside the one of the fight, whose marks are

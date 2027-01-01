@@ -92,11 +92,11 @@ impl FrameState {
     pub fn take_solids_beyond(&mut self, unit: &Self, shift: [i32; 3]) {
         let Some(at) = self.player_position() else { return };
         let there = [0, 1, 2].map(|axis| at[axis] - shift[axis]);
-        let solids = unit.solids.iter().filter(|(id, _)| !unit.cast.away(**id)).map(|(_, solid)| solid);
+        let solids = unit.solids.iter().filter(|(id, _)| !unit.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         for solid in solids.clone().filter(|solid| solid.is_near(there, SOLID_REACH)) {
             self.floor_beyond.take_surfaces(solid, shift, at, SOLID_REACH);
         }
-        for solid in unit.interaction.closed().chain(solids) {
+        for solid in unit.interaction.closed().map(AsRef::as_ref).chain(solids) {
             self.walls_beyond.take_walls(solid, shift, at, WALL_REACH, false);
             self.walls_beyond.take_sight(solid, shift, at, WALL_REACH);
         }

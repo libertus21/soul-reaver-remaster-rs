@@ -570,7 +570,7 @@ impl MonsterBrain {
             self.rests_now();
             return self.switch(RETURNING);
         }
-        let place = match self.path.as_ref().map_or(Lead::Goes(prey.position), |path| path.lead) {
+        let place = match self.lead().unwrap_or(Lead::Goes(prey.position)) {
             Lead::Goes(place) => place,
             Lead::Looks | Lead::None => {
                 self.dumah.iter_mut().for_each(|boss| boss.walking = false);
