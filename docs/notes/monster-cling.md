@@ -63,7 +63,6 @@ go up from one on the floor, none on a floor above, and the nearest `wallcr` is 
 ## 5. Differences
 
 - §4, and holding on when thrown at a wall.
-- One that comes out of an egg on a wall falls; the original's looks for the wall first.
 
 ## 6. Checked
 

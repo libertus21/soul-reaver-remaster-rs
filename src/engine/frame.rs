@@ -3755,6 +3755,9 @@ impl FrameState {
             if let Some(speed) = brain.cling.takes_launch() {
                 self.flights.insert(id, Flight::leap(speed));
             }
+            if brain.lurk.takes_drift() {
+                self.flights.insert(id, Flight::drifts(brain.facing() - 0x400, crate::engine::monster_lurk::DRIFT));
+            }
         }
         let hangs = |id: LiveId, brain: &MonsterBrain| self.live.get(id).is_ok_and(|body| self.footing(body.position, &brain.setup) == Footing::Air && !self.lies_beyond(id, body.position));
         let limp = self.monsters.iter().filter(|(id, brain)| brain.limp() && !waits(**id, brain) && !self.flights.contains_key(id));

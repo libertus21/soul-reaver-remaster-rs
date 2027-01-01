@@ -163,19 +163,19 @@ impl FrameState {
     pub(super) fn tick_wave(&mut self) {
         let Some(mut wave) = self.wave.take_if(|_| !self.frozen) else { return };
         let goes_on = wave.tick();
-        let there = self.monsters.iter().filter(|(id, brain)| self.reachable(brain) && !self.cast.away(**id));
+        let there = self.monsters.iter().filter(|(id, brain)| (self.reachable(brain) || self.awake(brain) && brain.lurk.is_hidden()) && !self.cast.away(**id));
         let there: Vec<_> = there.filter_map(|(&id, _)| Some((id, self.live.get(id).ok()?.position))).collect();
         let reached: Vec<_> = there.into_iter().filter(|&(id, at)| wave.reaches(id, at)).collect();
         for (id, at) in reached {
             let Some(brain) = self.monsters.get_mut(&id) else { continue };
             let spell = brain.enchant(wave.slot, at, wave.at);
-            let lit = glyphs::light_on(wave.slot).zip(brain.light_bones()).filter(|_| matches!(spell, Spell::Burns | Spell::Writhes));
+            let lit = glyphs::light_on(wave.slot).zip(brain.light_bones()).filter(|_| matches!(spell, Spell::Burns | Spell::Writhes | Spell::Dazzled));
             // Without a window nobody takes them.
             if let Some((colour, along)) = lit.filter(|_| self.touched.len() < super::MAX_SOUND_ORDERS) {
                 self.touched.push(Touched { id, along, colour });
             }
             match spell {
-                Spell::Nothing | Spell::Writhes => {}
+                Spell::Nothing | Spell::Writhes | Spell::Dazzled => {}
                 Spell::Burns => {
                     let wound = brain.own_wound(id, super::WORLD_DROPS);
                     self.wound(wound);

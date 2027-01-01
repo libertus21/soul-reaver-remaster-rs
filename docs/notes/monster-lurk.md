@@ -17,7 +17,7 @@ The byte at `+0x17` of the monster record says which object of the level it hide
 
 ## 2. Hidden
 
-- It is not drawn and nothing touches it.
+- It is not drawn and nothing touches it, except three glyphs (§4).
 - Each frame it goes to the one of those objects that is nearest to Raziel, of those nearer than the
   distance of command 4 to its first place. So it can come out of any of them.
 - Now and then it makes one play its clip 0, a shake. The first time is 2 to 6 s after it began, and so
@@ -33,20 +33,35 @@ It comes out when Raziel is within the distance of command 22, measured from the
 
 - It plays action 28 once, turning to him, and then its triggered behaviour begins.
 - A `skinner` springs at once (state 21), as from under the ground (`monster-burrow.md` §4).
-- With nothing under it, it falls (state 4).
+- With nothing under it, it falls (state 4). A `wallcr` goes ahead by 15 in each 1/30 s meanwhile. It
+  does not look for the wall: only one that is placed without an object does, when it is created.
 
-## 4. For a level
+## 4. What finds it
+
+The waves of three glyphs reach it where it hides, each if its variant has the byte for it. It shows
+at once, without action 28, and the object ends in pieces.
+
+| Glyph | Byte | What it does |
+|---|---|---|
+| water | `+0x4E` | stuns it, with action 27, and leaves no light on it |
+| fire | `+0x4D` | kills it. In the water, or without the byte, it is as sunlight |
+| sunlight | `+0x4C` | stuns it for twice as long, with action 44, and leaves the white light on it ([glyphs](glyphs.md) §4). It does not kill it |
+
+- All `aluka` and the young of the others have the byte for the sun. Grown, a `skinner`, a `morlock` and a `wallcr` do not
+  feel it where they hide.
+- Over nothing it falls at once, and then it is not stunned. Burning, it dies when it lands.
+- Force, stone, sound, blows and the sun of the world do nothing.
+- It hears the call of its kind and knows its enemy from then on. It still comes out only as in §3.
+
+## 5. For a level
 
 Place the monster with command 1 = 16, commands 4 and 22, and some objects of its kind within the
 distance of command 4. The more there are, the harder it is to guess where it is.
-
-## 5. Differences
-
-- In the original the light of the sun, or of its glyph, stuns it where it hides, if its variant feels
-  it. Here nothing does.
-- Its `wallcr` first look for the wall. Here they fall.
 
 ## 6. Checked
 
 Without a window, with Raziel walking by up to two objects of each monster (in `tower5`, by it), all twelve came out. Those of the
 walls fell to the ground, and the `aluka` of `aluka3` came out under water.
+
+In `out4`, from 1050 away, the wave of water stunned the hidden `skinner`, that of fire killed it, and that of
+sunlight did nothing to it.
