@@ -447,6 +447,33 @@ mod tests {
     }
 
     #[test]
+    fn one_lap_stuns_a_vampire_of_the_next_unit_and_hurts_a_human() {
+        use crate::engine::monster_hurt::{DYING, STUNNED};
+        let after = |flags: u32, ability: u32| {
+            let mut main = FrameState::new(world_with_floor(0, 0));
+            tick(&mut main, 0);
+            main.player_abilities = ability;
+            let mut unit = beside([-5000, 0, 0], wounded(flags).setup.clone());
+            let id = *unit.monsters.keys().next().expect("a monster");
+            unit.cast.enter(9, id, 0, crate::engine::cast::Manner { circled: true, ..Default::default() });
+            let health = unit.monsters[&id].health();
+            for step in 0..66u64 {
+                let turn = step as f64 * std::f64::consts::TAU / 64.0;
+                assert!(main.place_player([(400.0 * turn.cos()) as i32, (400.0 * turn.sin()) as i32, 0]));
+                (main.player_moving, main.stride, main.player_grounded, main.ticks) = (true, super::super::Stride::Walk, true, step);
+                main.tick_circling();
+                main.circle_beside(&mut unit, SHIFT.map(|part| -part));
+            }
+            (unit.monsters[&id].state(), unit.monsters[&id].health() == health, main.circle().map(|circle| circle.closed))
+        };
+        let constrict = crate::engine::constrict::CONSTRICT;
+        assert_eq!(after(0x42, constrict), (STUNNED, true, Some(None)));
+        assert_eq!(after(8, constrict).0, DYING);
+        let none = after(0x42, 0);
+        assert!(none.0 != STUNNED && none.2.is_none());
+    }
+
+    #[test]
     fn the_wave_of_a_glyph_goes_over_the_next_unit_once_and_crosses_with_him() {
         use crate::engine::glyphs::{FORCE, Wave};
         let mut main = FrameState::new(world_with_floor(0, 0));

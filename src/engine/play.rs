@@ -5118,7 +5118,7 @@ impl PlayApp {
         }
         self.set_mode(self.mode);
         self.let_go();
-        let can_save = !self.frame.in_scene();
+        let can_save = self.frame.can_save();
         self.title_menu = Some(Title::pause(&self.bigfile, self.settings.clone(), shelf(&self.options), can_save));
         self.apply_settings();
         if let Some(sounds) = &mut self.sounds {

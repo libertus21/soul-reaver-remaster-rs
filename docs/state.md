@@ -127,7 +127,7 @@ python -B tools/py/progress.py --write
 - [x] The ring of the glyphs and their energy ([notes](notes/glyphs.md))
 - [x] The powers of the glyphs, with their cost, wave, light and shortcuts ([notes](notes/glyphs.md))
 - [x] Abilities given by the levels, and kept ([notes](notes/abilities.md))
-- [~] Constricting: two laps at a run ([notes](notes/constrict.md))
+- [x] Constricting: one lap at a run stuns, two turn a dial ([notes](notes/constrict.md))
 - [x] The objects that give health
 - [x] Sucking the soul of a human that is alive ([notes](notes/souls.md))
 

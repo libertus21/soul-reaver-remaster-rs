@@ -86,6 +86,9 @@ impl Piece {
     }
 }
 
+/// The ticks until all the light of a closed circle is in the middle.
+pub const WINDS_IN: u32 = 46;
+
 /// The band of light behind one that runs in circles. When the circle closes, all
 /// of it winds into the middle.
 #[derive(Debug, Clone, Default, PartialEq)]
