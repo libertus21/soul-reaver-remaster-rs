@@ -61,6 +61,14 @@ pub const GLIDE_TURN_PER_FRAME: i64 = 0x60;
 /// below this; a jump press made earlier in the air waits until then.
 pub const FALL_STATE_BELOW: i64 = -32;
 
+/// Ticks of its opening clip in which letting go of the button does not end the glide: the 5
+/// blend frames and 13 more.
+pub const GLIDE_KEPT_TICKS: u32 = 36;
+
+/// Forward speed of a glide that the sneak button slows, and the frames it takes to get there.
+pub const GLIDE_SLOW_FORWARD: i64 = 24;
+pub const GLIDE_SLOWS: i64 = 4;
+
 /// The glide turn of one tick (`0x60 * t >> 12`, 48 binary units).
 pub fn glide_turn_step() -> i64 {
     (GLIDE_TURN_PER_FRAME * TIME_MULT_PER_TICK) >> 12

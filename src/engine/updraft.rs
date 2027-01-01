@@ -1,7 +1,7 @@
 //! The columns of rising air (`updraft`) that carry Raziel up while he glides
 //! (`docs/notes/player-physics.md` §5h).
 
-use crate::engine::player_physics::{GLIDE_DESCENT, GLIDE_FORWARD};
+use crate::engine::player_physics::{GLIDE_DESCENT, GLIDE_FORWARD, GLIDE_SLOW_FORWARD, GLIDE_SLOWS};
 use crate::object;
 
 const TUNING: usize = 0x1C;
@@ -86,6 +86,8 @@ pub struct Draft {
 pub struct Lift {
     second: bool,
     riding: bool,
+    /// The sneak button slows the glide.
+    slow: bool,
     push: i64,
     /// Back to the plain glide: a step of the vertical and the forward speed,
     /// and how many frames are left.
@@ -100,11 +102,21 @@ impl Lift {
         self.forward.unwrap_or(GLIDE_FORWARD)
     }
 
+    /// The sneak button slows the glide, or no longer.
+    pub fn slows(&mut self, slow: bool, velocity: i64) {
+        if slow != self.slow && !self.riding {
+            let wanted = if slow { GLIDE_SLOW_FORWARD } else { GLIDE_FORWARD };
+            let steps = [GLIDE_DESCENT - velocity, wanted - self.forward()].map(|left| left / GLIDE_SLOWS);
+            self.settling = Some((steps, GLIDE_SLOWS));
+        }
+        self.slow = slow;
+    }
+
     /// One tick in the air: what it adds to his vertical acceleration.
     /// `velocity` is his vertical speed, `steers` whether the stick is held.
     pub fn tick(&mut self, draft: Option<Draft>, gliding: bool, steers: bool, velocity: i64) -> i64 {
         if !gliding {
-            (self.riding, self.settling, self.forward) = (false, None, None);
+            (self.riding, self.slow, self.settling, self.forward) = (false, false, None, None);
         }
         self.second = !self.second;
         if !self.second {
@@ -166,6 +178,19 @@ pub(crate) mod tests {
         assert_eq!([push([320, 0, 800]), push([0, 0, 0]), push([0, 0, 1600])], [None; 3]);
         let wide = Updraft { sideways: 4096, ..column() };
         assert_eq!(wide.at([160, 0, 1500]).map(|draft| draft.push), Some(4));
+    }
+
+    #[test]
+    fn the_sneak_button_slows_the_glide_in_four_frames() {
+        let mut lift = Lift::default();
+        let mut speeds = |slow: bool| {
+            (0..5).map(|_| {
+                lift.slows(slow, GLIDE_DESCENT);
+                assert_eq!([0; 2].map(|_| lift.tick(None, true, true, GLIDE_DESCENT)), [0; 2], "he sinks as before");
+                lift.forward()
+            }).collect::<Vec<_>>()
+        };
+        assert_eq!((speeds(true), speeds(false)), (vec![45, 38, 31, 24, 24], vec![31, 38, 45, 52, 52]));
     }
 
     #[test]
