@@ -252,6 +252,7 @@ pub(crate) mod tests {
             reave: None,
             blade: None,
             hand: [0; 3],
+            wrist: 0,
             pelvis: 0,
         }
     }

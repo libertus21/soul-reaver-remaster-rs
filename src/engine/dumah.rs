@@ -331,10 +331,10 @@ impl MonsterBrain {
         }
     }
 
-    /// A thrown weapon takes all the health that he has, which is back before the next
+    /// The Soul Reaver takes all the health that he has, which is back before the next
     /// blow counts: he lets go and begins again what he did, but does not reel.
     /// `None` for others.
-    pub(super) fn dumah_pelted(&mut self) -> Option<bool> {
+    pub(super) fn dumah_shorn(&mut self) -> Option<bool> {
         let (clock, over) = (self.clock(), matches!(self.state(), DYING | DEAD));
         let boss = self.dumah.as_mut()?;
         if over || clock <= boss.open_at {
@@ -344,6 +344,12 @@ impl MonsterBrain {
         boss.lets_go();
         self.switch(self.state());
         Some(true)
+    }
+
+    /// Raziel can go at him with the Soul Reaver as at a weak vampire once nothing binds
+    /// him. `None` for others.
+    pub(super) fn dumah_open(&self) -> Option<bool> {
+        self.dumah.as_ref().map(|boss| boss.loose() && !matches!(self.state(), DYING | DEAD))
     }
 
     /// Weapons do not hurt him. A blow makes him reel, but not again for a while.
@@ -720,6 +726,7 @@ impl MonsterBrain {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::engine::monster_hurt::STUNNED;
     use crate::engine::collision::CollisionMesh;
     use crate::engine::monster::{Footing, MonsterSetup};
     use crate::monster_data::{tests::synthetic_monster, MonsterAttributes};
@@ -871,14 +878,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_thrown_weapon_frees_his_victim_but_does_not_make_him_reel() {
+    fn the_soul_reaver_frees_his_victim_but_does_not_make_him_reel() {
         let (mut brain, mut at, _) = fight([0, -1500, 0], 300);
         assert!(brain.dumah.as_ref().is_some_and(|boss| boss.binds != Binds::Not));
-        assert_eq!(brain.dumah_pelted(), Some(true));
+        brain.setup.model_flags |= 2;
+        assert!(brain.open_to_the_reaver() && brain.invites_a_try());
+        brain.quail();
+        assert!(brain.state() != STUNNED && brain.tear());
         assert!(brain.dumah.as_ref().is_some_and(|boss| boss.binds == Binds::Not));
         tick(&mut brain, &mut at, [0, -1500, 0]);
         assert_ne!(brain.state(), REELING);
-        assert_eq!(brain.dumah_pelted(), Some(false), "not again at once");
+        assert!(!brain.tear(), "not again at once");
+        let mut bound = dumah();
+        bound.setup.model_flags |= 2;
+        assert!(!bound.open_to_the_reaver() && !bound.invites_a_try());
     }
 
     #[test]

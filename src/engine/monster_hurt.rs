@@ -240,26 +240,29 @@ impl MonsterBrain {
         !self.setup.boss && !busy && !self.entry_pending() && (self.state() == STUNNED || unaware)
     }
 
-    /// The Soul Reaver finishes it: a human always, a vampire while it cannot heal
-    /// after a stun, which is longer than it lies stunned.
+    /// The Soul Reaver finishes it: a human and what is stone always, a vampire while
+    /// it cannot heal after a stun, which is longer than it lies stunned.
     pub fn open_to_the_reaver(&self) -> bool {
         if self.kain().is_some() {
             return !self.vanished();
         }
+        if let Some(open) = self.dumah_open() {
+            return open;
+        }
         let busy = self.defeated() || self.falls() || matches!(self.state(), GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING);
         let weak = self.setup.model_flags & VAMPIRE != 0 && self.clock() < self.hurt.weak_until;
-        !self.setup.boss && !busy && self.hurt.cause.is_none() && (self.mortal() || weak)
+        !self.setup.boss && !busy && self.hurt.cause.is_none() && (self.mortal() || weak || self.petrified())
     }
 
-    /// He can try to finish it, whether that works or not.
+    /// He can try to finish it, whether that works or not. With Kain it always works.
     pub fn invites_a_try(&self) -> bool {
-        !self.setup.boss && self.setup.model_flags & (VAMPIRE | HUMAN) != 0 && !self.defeated() && !self.petrified() && self.hurt.cause.is_none()
+        self.kain().is_none() && self.dumah_open().unwrap_or(true) && self.setup.model_flags & (VAMPIRE | HUMAN) != 0 && !self.defeated() && !self.petrified() && self.hurt.cause.is_none()
     }
 
     /// He tried it too soon: it looks at him and steps aside, unless it is busy with
     /// something else.
     pub fn dodge(&mut self, toward: i64) {
-        if matches!(self.state(), 1 | 2 | 5 | 13) {
+        if !self.setup.boss && matches!(self.state(), 1 | 2 | 5 | 13) {
             self.face(toward);
             self.switch(DODGING);
         }
@@ -267,7 +270,7 @@ impl MonsterBrain {
 
     /// `0x1000023`: he begins to finish it, and it stands stunned.
     pub fn quail(&mut self) {
-        if self.petrified() || self.kain().is_some() {
+        if self.petrified() || self.kain().is_some() || self.is_dumah() {
             return;
         }
         (self.hurt.blow, self.hurt.push) = (None, (0, 0, 0));
@@ -277,7 +280,7 @@ impl MonsterBrain {
     /// The same message with its blow: it is torn. Returns whether it counted.
     pub fn tear(&mut self) -> bool {
         self.feels_the_reaver();
-        if let Some(counts) = self.kain_struck() {
+        if let Some(counts) = self.kain_struck().or_else(|| self.dumah_shorn()) {
             return counts;
         }
         if self.defeated() || self.hurt.cause.is_some() {
