@@ -996,6 +996,8 @@ pub struct FrameState {
     player_swim: Option<crate::engine::swim::Swim>,
     /// Raziel sucking souls in (`soul.rs`).
     player_devour: Option<Devour>,
+    /// He was told to suck souls on his way, and comes to a stop.
+    devours_next: bool,
     /// The living human whose soul he sucks.
     player_sips: Option<LiveId>,
     /// Raziel holding a stunned monster (`grip.rs`).
@@ -1291,6 +1293,7 @@ impl FrameState {
             player_ledge: None,
             player_swim: None,
             player_devour: None,
+            devours_next: false,
             player_sips: None,
             player_grip: None,
             player_held: None,
@@ -3357,7 +3360,7 @@ impl FrameState {
         let acts = |id: LiveId, brain: &MonsterBrain| !self.frozen && self.cast.free(id) || (brain.duty() || brain.obeys() || brain.rounds()) && !self.cast.away(id) || brain.is_crushed();
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
-        let mouth = self.mouth().filter(|_| spectral);
+        let mouth = self.mouth().filter(|_| spectral).map(|[mouth, _]| mouth);
         let (mut eaten, mut left, mut screams, mut draughts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut births = Vec::new();
         let mut wounds = Vec::new();
@@ -3528,7 +3531,7 @@ impl FrameState {
                 object.position[UP] = over_floor(self.world.monster_walls(), self.grounds.get(id).map(|ground| &ground.mesh), [object.position[0], object.position[1], object.position[UP] + act.rises]);
             }
             if let Some(soul) = brain.rival().filter(|_| act.eats) {
-                let sucker = Sucker { soul: soul.id, monster: me, at: object.position, body: brain.body(object.position) };
+                let sucker = Sucker { soul: soul.id, monster: me, at: object.position, waist: brain.waist(object.position), body: brain.body(object.position) };
                 hits.push(Hit::new(soul, me, Harm::Sucks(sucker)));
             }
             // `MON_CheckEnvironment`: its bone 1 at or under the surface is in
@@ -3604,7 +3607,7 @@ impl FrameState {
                 blow = blow.or(Some((damage, object.position)));
             }
             if let Some(juice) = brain.soul() {
-                let mut soul = Soul::born(object.position, juice);
+                let mut soul = Soul::born(brain.waist(object.position), juice);
                 soul.body = Some(*id);
                 // A corpse's soul has long been in the spectral realm.
                 soul.spectral = brain.corpse();
@@ -4789,7 +4792,7 @@ impl FrameState {
     fn tick_souls(&mut self) {
         let eaters = std::mem::take(&mut self.suckers);
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
-        let mouth = self.mouth();
+        let (mouth, belt) = self.mouth().map_or((None, [0; 3]), |[mouth, belt]| (Some(mouth), belt));
         let prey = self.guest.or_else(|| self.prey());
         let his = prey.and_then(|prey| prey.body);
         // They run from him and from the `sluagh`.
@@ -4812,9 +4815,9 @@ impl FrameState {
                 let gap = [0, 1, 2].map(|axis| f64::from(point[axis] - object.position[axis]));
                 (gap.iter().map(|part| part * part).sum::<f64>().sqrt() as i64) < crate::engine::soul::REACH
             };
-            let his = mouth.filter(|&point| near(point)).map(|point| (point, his.as_ref().map_or(&[][..], |body| &body[..])));
+            let his = mouth.filter(|&point| near(point)).map(|point| (point, belt, his.as_ref().map_or(&[][..], |body| &body[..])));
             let other = eaters.iter().find(|eater| eater.soul == *id && near(eater.at)).filter(|_| his.is_none());
-            let drawn_to = his.or(other.map(|eater| (eater.at, &eater.body[..])));
+            let drawn_to = his.or(other.map(|eater| (eater.at, eater.waist, &eater.body[..])));
             match soul.tick(drawn_to, &foes, self.world.monster_walls()) {
                 Fate::Floats => {}
                 Fate::Eaten => {
@@ -4850,11 +4853,15 @@ impl FrameState {
         }
     }
 
-    /// His bone 15 while he sucks.
-    fn mouth(&self) -> Option<[i32; 3]> {
+    /// His bone 15 while he sucks, and his bone 2.
+    fn mouth(&self) -> Option<[[i32; 3]; 2]> {
         let (devours, devour) = (self.player_moves.devours.as_ref()?, self.player_devour.as_ref()?);
         let feet = self.player_position().filter(|_| devour.sucking())?;
-        Some(crate::engine::weapons::in_hand(feet, self.player_facing.unwrap_or(1024), self.leaned([0, 0, devours.height])))
+        let strokes = self.player_moves.swims.as_ref().zip(self.player_swim.as_ref());
+        let legs = strokes.map_or_else(|| (0, devour.stood(&devours.reach)), |(swims, swim)| (swim.stroke.gait(swims).clips[0], swim.play.time()));
+        let chest = (devour.stage.gait(devours).clips[1], devour.play.time());
+        let bones = devours.reach.at(chest, legs).unwrap_or([[0, 0, devours.height]; 2]);
+        Some(bones.map(|bone| crate::engine::weapons::in_hand(feet, self.player_facing.unwrap_or(1024), self.leaned(bone))))
     }
 
     /// What he sucked in feeds him.
@@ -4887,7 +4894,20 @@ impl FrameState {
             && self.player_use.is_none()
             && self.player_hold.is_none()
             || self.floats();
-        if free && self.current_input.is_pressed(InputButton::Devour) {
+        if !free {
+            self.devours_next = false;
+        } else if self.current_input.is_pressed(InputButton::Devour) && !self.floats() {
+            // Turning on the spot, or without a sound, he does not hear the button.
+            self.devours_next = !matches!(self.stride, Stride::Turn { .. } | Stride::Creep { low: false, .. });
+        }
+        // On his way he comes to a stop first, and hears nothing until he stands. Then he
+        // sucks if the button is still held.
+        if self.devours_next && !matches!(self.stride, Stride::Still) {
+            self.current_input = self.current_input.only(InputButton::Devour);
+            return false;
+        }
+        let begins = std::mem::take(&mut self.devours_next) && held || self.floats() && self.current_input.is_pressed(InputButton::Devour);
+        if free && begins {
             if let Some(who) = self.human_to_sip() {
                 return self.takes_hold(who, Deed::Sip);
             }
@@ -6654,6 +6674,10 @@ impl FrameState {
         self.tick_blow_that_waits();
         self.tick_stun_that_waits();
         let reels = self.player_flinch.is_some();
+        self.devours_next &= !slides && !reels;
+        if self.devours_next {
+            self.current_input = self.current_input.only(InputButton::Devour);
+        }
         if !slides && !reels {
             self.tick_look();
             self.special = self.special_button();
@@ -10345,7 +10369,7 @@ pub(crate) mod tests {
             looping: clip == 79,
             motion: MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] },
         };
-        let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500 };
+        let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500, reach: Default::default() };
         frame.set_player_moves(super::PlayerMoves { devours: Some(devours), ..Default::default() });
         run(&mut frame, 0, 10);
         frame.player_health.hit(0x4000);
@@ -10371,6 +10395,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn on_his_way_he_stops_before_he_sucks_and_only_if_the_button_is_held() {
+        use crate::player_moves::{Devours, Gait};
+        let begin = || {
+            let mut frame = with_gaits();
+            let gait = |clip: usize| Gait {
+                clips: [0, clip, 0],
+                blend: 0,
+                looping: clip == 79,
+                motion: crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] },
+            };
+            let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500, reach: Default::default() };
+            frame.set_player_moves(super::PlayerMoves { devours: Some(devours), ..gait_moves() });
+            run(&mut frame, 1, 9);
+            frame.queue_input(InputEvent::press(InputButton::Forward));
+            run(&mut frame, 10, 60);
+            assert!(matches!(frame.stride, super::Stride::Pace(_)), "{:?}", frame.stride);
+            frame.queue_input(InputEvent::press(InputButton::Devour));
+            tick(&mut frame, 70);
+            assert!(frame.player_devour.is_none() && matches!(frame.stride, super::Stride::Stop(_)), "the stick does not count: {:?}", frame.stride);
+            frame
+        };
+        let mut frame = begin();
+        let begun = (71..200).find(|&index| {
+            tick(&mut frame, index);
+            frame.player_devour.is_some()
+        });
+        assert!(begun.is_some_and(|index| index > 74), "{begun:?}");
+        let mut frame = begin();
+        frame.queue_input(InputEvent::release(InputButton::Devour));
+        run(&mut frame, 71, 100);
+        assert!(frame.player_devour.is_none() && frame.player_moving, "he walks on");
+    }
+
+    #[test]
     fn he_sucks_at_a_living_villager_as_long_as_he_holds_the_button() {
         use crate::engine::monster_hurt::{DEAD, STUNNED};
         use crate::player_moves::{Devours, Gait};
@@ -10382,7 +10440,7 @@ pub(crate) mod tests {
                 looping: clip == 79,
                 motion: crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] },
             };
-            let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500 };
+            let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500, reach: Default::default() };
             frame.set_player_moves(super::PlayerMoves { devours: Some(devours), ..Default::default() });
             frame.player_held = None;
             frame.weapons.remove(&torch);
@@ -10440,7 +10498,7 @@ pub(crate) mod tests {
         let mut frame = wading(0);
         let motion = crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] };
         let upper = |clip: usize, looping: bool| crate::player_moves::Gait { clips: [0, clip, 0], blend: 4, looping, motion: motion.clone() };
-        let devours = crate::player_moves::Devours { draw: upper(78, false), armed: upper(94, false), hold: upper(79, true), gulp: upper(80, false), close: upper(47, false), height: 500 };
+        let devours = crate::player_moves::Devours { draw: upper(78, false), armed: upper(94, false), hold: upper(79, true), gulp: upper(80, false), close: upper(47, false), height: 500, reach: Default::default() };
         frame.set_player_moves(super::PlayerMoves { pelvis: 317, swims: Some(crate::engine::swim::tests::swims()), force: Some(toss_moves()), devours: Some(devours), ..Default::default() });
         frame.obey_scene(crate::engine::scenes::PlayerOrder::Ability(4));
         frame.player_abilities |= crate::engine::force::FORCE;
@@ -10492,7 +10550,7 @@ pub(crate) mod tests {
         assert_eq!(chest(&frame), Some(79));
         frame.player_swim.as_mut().expect("he swims").pitch = 0x400;
         frame.tick_look();
-        let (at, feet) = (frame.mouth().expect("he sucks"), frame.player_position().expect("player"));
+        let ([at, _], feet) = (frame.mouth().expect("he sucks"), frame.player_position().expect("player"));
         assert_eq!([0, 1, 2].map(|axis| at[axis] - feet[axis]), [0, 500, 0], "before him, as he lies level: {at:?} {feet:?}");
         frame.queue_input(InputEvent::press(InputButton::Jump));
         run(&mut frame, 32, 3);

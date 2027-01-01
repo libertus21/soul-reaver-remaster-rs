@@ -346,6 +346,12 @@ pub struct Swims {
     pub dart: Gait,
 }
 
+impl Swims {
+    fn strokes(&self) -> [&Gait; 10] {
+        [&self.float, &self.float_after_kick, &self.kick, &self.stroke, &self.tread, &self.surf_kick, &self.surf_stroke, &self.dive, &self.coil, &self.dart]
+    }
+}
+
 fn swims(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Swims> {
     let word = |index: usize| -> Option<i64> {
         let at = block + SWIM_TUNING + 4 * index;
@@ -503,22 +509,73 @@ pub struct Devours {
     pub close: Gait,
     /// How high his bone 15, which the souls fly to, is at rest.
     pub height: i32,
+    pub reach: Reach,
+}
+
+/// Where his bone 15 is, while his chest plays one clip and his legs another, in his
+/// model's frame.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Reach {
+    /// His bones 1 and 2 at every key of the clips of his legs, and how long a key is.
+    pub hips: BTreeMap<usize, (Vec<[[[i32; 4]; 3]; 2]>, i64)>,
+    /// His bone 15 from his bone 1, for the clips of his chest.
+    pub chests: BTreeMap<usize, (Vec<[i32; 3]>, i64)>,
+}
+
+/// The bones of his hips, and two of his chest: the souls fly to the last.
+const WAIST: usize = 1;
+const BELT: usize = 2;
+const CHEST: usize = 14;
+const MOUTH: usize = 15;
+
+impl Reach {
+    fn read(model: &ObjectModel, animation: &SraAnimation, legs: &[usize], uppers: &[usize]) -> Option<Self> {
+        let key_time = |clip: usize| Some(i64::from(animation.divisor_of(clip).ok()?));
+        let hips = |&clip: &usize| {
+            let keys = bone_keys(model, animation, clip, None)?;
+            let keys = keys.iter().map(|bones| Some([rows(bones.get(WAIST)?), rows(bones.get(BELT)?)])).collect::<Option<_>>()?;
+            Some((clip, (keys, key_time(clip)?)))
+        };
+        let chain = BoneHierarchy::from_parents(vec![-1, 0]);
+        let locals = [model.bones.get(CHEST)?, model.bones.get(MOUTH)?].map(|bone| bone.local.map(f32::from));
+        let chests = |&clip: &usize| {
+            let chest_bone = |key| {
+                let slots = animation.poses(&animation.decode_clip_index(clip, key).ok()?);
+                let bones = pose::compose_with_locals(&chain, slots.get(CHEST..=MOUTH)?, &locals);
+                Some(bones.get(1)?.translation.map(|axis| axis.round() as i32))
+            };
+            Some((clip, ((0..animation.frame_count_of(clip).ok()?).map(chest_bone).collect::<Option<_>>()?, key_time(clip)?)))
+        };
+        Some(Self { hips: legs.iter().filter_map(hips).collect(), chests: uppers.iter().filter_map(chests).collect() })
+    }
+
+    /// His bones 15 and 2, with his chest and his legs at a time of their clips.
+    pub fn at(&self, chest: (usize, i64), legs: (usize, i64)) -> Option<[[i32; 3]; 2]> {
+        let ((chests, chest_time), (hips, hip_time)) = (self.chests.get(&chest.0)?, self.hips.get(&legs.0)?);
+        let plain = |&[x, y, z]: &[i32; 3]| [[0x1000, 0, 0, x], [0, 0x1000, 0, y], [0, 0, 0x1000, z]];
+        let chest_bone = held_at(&chests.iter().map(plain).collect::<Vec<_>>(), *chest_time, [0; 3], chest.1)?;
+        let bone = |index: usize| hips.iter().map(|hips| hips[index]).collect::<Vec<_>>();
+        Some([held_at(&bone(0), *hip_time, chest_bone, legs.1)?, held_at(&bone(1), *hip_time, [0; 3], legs.1)?])
+    }
 }
 
 /// The event (type 2, value 3) of clips 78 and 94 that starts the suck.
 pub const DEVOUR_FROM: [i64; 2] = [450, 765];
 
-fn devours(model: &ObjectModel, animation: &SraAnimation) -> Option<Devours> {
+fn devours(model: &ObjectModel, animation: &SraAnimation, swims: Option<&Swims>) -> Option<Devours> {
     let upper = |clip: usize, blend: u8, looping: bool| {
         Some(Gait { clips: [0, clip, 0], looping, ..Gait::of([clip; 3], blend, animation)? })
     };
+    let strokes = swims.into_iter().flat_map(Swims::strokes).map(|gait| gait.clips[0]);
+    let legs: Vec<usize> = std::iter::once(0).chain(strokes).collect();
     Some(Devours {
         draw: upper(78, 4, false)?,
         armed: upper(94, 4, false)?,
         hold: upper(79, 0, true)?,
         gulp: upper(80, 2, false)?,
         close: upper(47, 3, false)?,
-        height: rest_height(model, 15),
+        height: rest_height(model, MOUTH),
+        reach: Reach::read(model, animation, &legs, &[78, 94, 79, 80, 47]).unwrap_or_default(),
     })
 }
 
@@ -903,7 +960,7 @@ impl PlayerMoves {
         let shove = |index: usize| Gait::of([SHOVES[index].0; 3], SHOVES[index].1, animation);
         let shoves = shove(0).zip(shove(1)).zip(shove(2)).map(|((push, back), through)| [push, back, through]);
         let swims = swims(data, block, animation);
-        let devours = devours(model, animation);
+        let devours = devours(model, animation, swims.as_ref());
         let grips = grips(data, block, model, animation);
         let torso = |clips: &[usize]| clips.iter().map(|&clip| (clip != 0).then(|| Gait::of([clip; 3], LIFT_BLEND, animation)).flatten()).collect();
         let lifts: Vec<Option<Gait>> = torso(&LIFTS);
@@ -1005,4 +1062,19 @@ fn read_clip(attack: &PlayerAttack, model: &ObjectModel, animation: &SraAnimatio
         .collect();
     switches.sort_by_key(|&(time, _, _)| time);
     Some(AttackClip { motion, switches, hands, held, arm })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_souls_fly_to_follows_his_chest_and_his_legs() {
+        let plain = |x: i32, z: i32| [[0x1000, 0, 0, x], [0, 0x1000, 0, 0], [0, 0, 0x1000, z]];
+        let hips = (vec![[plain(0, 300), plain(40, 327)], [plain(0, 400), plain(40, 427)]], 100);
+        let reach = Reach { hips: [(0, hips)].into(), chests: [(79, (vec![[0, 20, 100], [0, 60, 100]], 100))].into() };
+        assert_eq!(reach.at((79, 50), (0, 0)), Some([[0, 40, 400], [40, 0, 327]]));
+        assert_eq!(reach.at((79, 0), (0, 50)), Some([[0, 20, 450], [40, 0, 377]]));
+        assert_eq!(reach.at((78, 0), (0, 0)), None);
+    }
 }

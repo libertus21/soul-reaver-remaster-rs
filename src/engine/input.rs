@@ -140,6 +140,12 @@ impl InputFrame {
         self.released
     }
 
+    /// The same, with only this button heard.
+    pub fn only(self, button: InputButton) -> Self {
+        let bit = button.bit();
+        Self { held: self.held & bit, pressed: self.pressed & bit, released: self.released & bit, stick: [0; 2] }
+    }
+
     pub fn is_held(self, button: InputButton) -> bool {
         self.held & button.bit() != 0
     }

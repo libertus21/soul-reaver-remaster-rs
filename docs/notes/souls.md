@@ -27,6 +27,7 @@ Time is in milliseconds. Speeds are per 1/30 s frame, as in the original.
 
 ## 2. Floating and fading (CONFIRMED)
 
+- **Walls** and floors push its sphere out, whatever it does, and its speed stays: it goes along them.
 - **Bobbing**: every frame its vertical acceleration is `+4`, or `-4` when
   its frame counter `& 31` is 16 or more.
 - **Idle** (state 2): across, it brakes by at most 3 a frame.
@@ -53,8 +54,11 @@ Time is in milliseconds. Speeds are per 1/30 s frame, as in the original.
 
 ## 3. The soul suck (CONFIRMED)
 
-**The button.** In the standing, crouching and walking states it starts the
-soul suck state.
+**The button.** In the standing and crouching states it starts the soul suck state.
+- As he walks or runs it stops him. He hears no other button or stick until he stands, and then sucks if
+  it is still held.
+- Turning on the spot, or with the sneak button held, he does not take it.
+- As he swims only his upper body goes into the state: his legs swim on.
 - His upper body plays clip 78 (blend 4), then clip 79 in a loop.
 - The other two sections stand.
 - With the Soul Reaver out, or something in his hand, the draw is clip 94,
@@ -70,8 +74,9 @@ bit.
 - Otherwise each axis accelerates by `delta * k / distance`. `k` is 16 when
   the soul moves away on that axis and 5 otherwise (`SOUL_CalcAccel`).
 - Its largest speeds become 600, 600 and 17, and it still bobs.
-- Every 11 frames, if it goes away from him, a line is drawn from his bone 2 to its own. When a wall is in
-  between, it is put there, on his side.
+- After every 11 frames in a row in which it touches a wall, if it goes away from him, a line is drawn from his bone 2 to its own. When a wall is in
+  between, it is put there, on his side. A soul has only two bones, so what is read for its own is
+  not its own; the engine takes its middle.
 - A frame without a call sends it back to idle, or away from him: it knows him by now.
 
 **When it touches him** (its collision message): its sphere, 65, meets one of the two of his body, 107 and 108
@@ -103,7 +108,8 @@ of a bar.
     goes back to its body (`wake_body`).
 - A soul is drawn and ticked only in its own realm.
 - `soul::Devour` is his state.
-  - `PlayerMoves.devours` holds its clips and his bone 15's rest height.
+  - `PlayerMoves.devours` holds its clips, and his bones 15 and 2 at their keys. His legs have a
+    clip of their own, so the two are put together as he plays them.
 - `Health::devour` adds the juice.
 - The window binds `E` to the button, as the original; `--input-script` calls it
   `devour`.
@@ -112,6 +118,9 @@ of a bar.
   - `left_alone_it_fades_into_the_spectral_realm`;
   - `drawn_to_him_it_flies_to_his_bone_and_is_his`;
   - `holding_the_button_he_sucks_in_a_soul_and_gains_health`;
+  - `on_his_way_he_stops_before_he_sucks_and_only_if_the_button_is_held`;
+  - `what_souls_fly_to_follows_his_chest_and_his_legs`;
+  - `drawn_through_a_wall_it_stays_at_its_side_of_it`;
   - `it_strolls_about_its_place`, `it_keeps_away_from_him_and_from_walls`,
     `it_flies_back_to_its_body_and_he_does_not_draw_it`;
   - `he_runs_a_stunned_vampire_through_and_wakes_it_by_taking_the_staff_back`, with its soul on the way.
@@ -155,15 +164,9 @@ In the engine: `monster_sip.rs`.
 
 - A vampire's soul comes out when the water, the sun, fire or a spike kills it
   (`vampire-deaths.md`) or a weapon runs it through (`weapons.md` §6).
-- The soul is born at the body's feet, not at its bone 1. It is his rest
-  bone 15 it flies to, not the animated one.
+- While a clip blends into the next, his bone 15 is already where the next has it.
 - Without his model on disk, it reaches him within 150 of that point.
 - It looks for him every 4 ticks (ours). In the original each monster has its turn.
-- While it floats about, it stops 100 before a wall (INFERRED). The original keeps its body out of the
-  terrain by its collision, and that response was not read for souls.
 - In the original, a body whose weapon is gone takes the nearest one within 1000 that nobody holds, so one laid
   down there before the soul is back kills it again. Not here.
 - The green lights that wind in to him are in `particles.md` §21.
-- The line that looks for a wall goes from the point that draws it to its middle, not between the bones 2.
-- He stands while he sucks. Started from the walk, the original keeps his
-  legs going.

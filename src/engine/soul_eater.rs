@@ -19,6 +19,8 @@ pub struct Sucker {
     pub soul: LiveId,
     pub monster: Who,
     pub at: [i32; 3],
+    /// Its middle, where the line that looks for walls begins.
+    pub waist: [i32; 3],
     pub body: Vec<([i32; 3], i32)>,
 }
 
