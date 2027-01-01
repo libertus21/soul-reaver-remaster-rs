@@ -162,13 +162,18 @@ impl Soul {
     }
 
     /// It looks for him now and then, and remembers him for a while.
-    fn looks(&mut self, prey: Option<&Prey>, walls: &CollisionMesh) {
+    /// Raziel, who is first among `foes`, comes before the others.
+    fn looks(&mut self, foes: &[Prey], walls: &CollisionMesh) {
         if self.age % LOOKS != 0 {
             return;
         }
-        self.knows = self.knows.filter(|&(_, until)| until >= self.age).map(|(was, until)| (prey.map_or(was, |prey| prey.position), until));
+        let gap = |was: [i32; 3], foe: &Prey| (0..3).map(|axis| i64::from(was[axis] - foe.position[axis]).pow(2)).sum::<i64>();
+        self.knows = self.knows.filter(|&(_, until)| until >= self.age).map(|(was, until)| {
+            let same = foes.iter().min_by_key(|foe| gap(was, foe));
+            (same.map_or(was, |foe| foe.position), until)
+        });
         let at = self.position();
-        let found = prey.filter(|prey| sense(&SENSES, at, at, 0, prey, walls).is_some_and(|(.., bits)| bits != 0));
+        let found = foes.iter().find(|prey| sense(&SENSES, at, at, 0, prey, walls).is_some_and(|(.., bits)| bits != 0));
         if let Some(prey) = found {
             self.knows = Some((prey.position, self.age + REMEMBERS));
         }
@@ -270,33 +275,39 @@ impl Soul {
         self.rests = self.age;
     }
 
+    /// As the monsters sense it.
+    pub fn as_prey(&self) -> Prey {
+        crate::engine::soul_eater::as_prey(self.position(), matches!(self.phase, Phase::Strolls(_) | Phase::Flees))
+    }
+
     /// How transparent it is in the world as it is now, 4096 for all.
     pub fn haze(&self, realm: &Realm) -> i32 {
         fading::one_realm(self.fading.now(), self.spectral, realm)
     }
 
-    /// One tick. `drawn_to` is his bone 15 while he sucks, when it is in his
-    /// realm and within [`REACH`]; `prey` is him, whom it may notice.
-    pub fn tick(&mut self, drawn_to: Option<[i32; 3]>, prey: Option<&Prey>, walls: &CollisionMesh) -> Fate {
+    /// One tick. `drawn_to` is the bone 15 of Raziel while he sucks, or where a monster is
+    /// that does, when it is in the realm of the soul and within [`REACH`], and the body that
+    /// it has to touch; `foes` are those it runs from, him first.
+    pub fn tick(&mut self, drawn_to: Option<([i32; 3], &[([i32; 3], i32)])>, foes: &[Prey], walls: &CollisionMesh) -> Fate {
         self.age += 1;
         self.fade();
-        self.looks(prey, walls);
+        self.looks(foes, walls);
         let frame = (self.age - 1) / 2;
         let bob = if frame & 31 < 16 { BOB } else { -BOB };
         let mut accel = [0, 0, bob];
         match drawn_to.filter(|_| !matches!(self.phase, Phase::Returns(_))) {
-            Some(target) => {
+            Some((target, flesh)) => {
                 (self.phase, self.most) = (Phase::Drawn, DRAWN);
                 // Whoever draws it, it knows.
                 self.knows = Some((target, self.age + REMEMBERS));
                 let delta = [0, 1, 2].map(|axis| i64::from(target[axis]) - (self.fine[axis] >> 12));
                 let distance = (delta.iter().map(|part| (part * part) as f64).sum::<f64>()).sqrt() as i64;
                 let at = self.position();
-                let touches = |(centre, radius): ([i32; 3], i32)| {
+                let touches = |&(centre, radius): &([i32; 3], i32)| {
                     let gap: i64 = (0..3).map(|axis| i64::from(centre[axis] - at[axis]).pow(2)).sum();
                     gap < (RADIUS + i64::from(radius)).pow(2)
                 };
-                if prey.and_then(|prey| prey.body).map_or(distance < TOUCH, |body| body.into_iter().any(touches)) {
+                if if flesh.is_empty() { distance < TOUCH } else { flesh.iter().any(touches) } {
                     return Fate::Eaten;
                 }
                 for axis in 0..3 {
@@ -410,15 +421,15 @@ mod tests {
 
     /// A tick with nobody there.
     fn alone(soul: &mut Soul) {
-        soul.tick(None, None, &CollisionMesh::default());
+        soul.tick(None, &[], &CollisionMesh::default());
     }
 
     fn drawn(soul: &mut Soul, to: [i32; 3]) -> bool {
-        soul.tick(Some(to), None, &CollisionMesh::default()) == Fate::Eaten
+        soul.tick(Some((to, &[])), &[], &CollisionMesh::default()) == Fate::Eaten
     }
 
     fn him(at: [i32; 3]) -> Prey {
-        Prey { position: at, sight_point: at, silent: true, moving: false, attacking: false, facing: 0, body: None }
+        Prey { position: at, sight_point: at, silent: true, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() }
     }
 
     #[test]
@@ -476,8 +487,8 @@ mod tests {
     fn it_is_his_when_it_touches_his_body() {
         let touches = |x: i32, z: i32| {
             let mut soul = Soul::placed([x, 0, z]);
-            let him = Prey { body: Some([([0, 0, 317], 107), ([0, 0, 407], 108)]), ..him([0; 3]) };
-            soul.tick(Some([0, 0, 417]), Some(&him), &CollisionMesh::default()) == Fate::Eaten
+            let body = [([0, 0, 317], 107), ([0, 0, 407], 108)];
+            soul.tick(Some(([0, 0, 417], &body)), &[him([0; 3])], &CollisionMesh::default()) == Fate::Eaten
         };
         assert!(touches(165, 400) && touches(0, 570) && !touches(180, 400) && !touches(0, 590));
     }
@@ -498,7 +509,7 @@ mod tests {
         let far = |soul: &Soul| soul.position()[0];
         let runs = |from: i32, walls: &CollisionMesh| {
             let mut soul = Soul::placed([0, 0, 0]);
-            (0..240).for_each(|_| drop(soul.tick(None, Some(&him([from, 0, 0])), walls)));
+            (0..240).for_each(|_| drop(soul.tick(None, &[him([from, 0, 0])], walls)));
             soul
         };
         let open = CollisionMesh::default();
@@ -510,15 +521,27 @@ mod tests {
     }
 
     #[test]
+    fn it_runs_from_a_sluagh_but_from_him_first() {
+        let runs = |foes: &[Prey]| {
+            let mut soul = Soul::placed([0, 0, 0]);
+            (0..120).for_each(|_| drop(soul.tick(None, foes, &CollisionMesh::default())));
+            soul.position()[0]
+        };
+        let sluagh = him([1000, 0, 0]);
+        assert!(runs(&[him([-9000, 0, 0]), sluagh]) < -400);
+        assert!(runs(&[him([-1000, 0, 0]), sluagh]) > 400);
+    }
+
+    #[test]
     fn it_flies_back_to_its_body_and_he_does_not_draw_it() {
         let mut soul = Soul::born([2000, 0, 0], HUMAN_JUICE);
         soul.goes_back([0, 0, 0]);
         let walls = CollisionMesh::default();
-        let fates: Vec<Fate> = (0..600).map(|_| soul.tick(Some([4000, 0, 0]), None, &walls)).take_while(|&fate| fate == Fate::Floats).collect();
+        let fates: Vec<Fate> = (0..600).map(|_| soul.tick(Some(([4000, 0, 0], &[])), &[], &walls)).take_while(|&fate| fate == Fate::Floats).collect();
         assert!((150..240).contains(&fates.len()), "some three seconds: {}", fates.len());
         assert!((-20..=280).contains(&soul.position()[0]) && !soul.spectral);
         let mut near = Soul::born([200, 0, 0], HUMAN_JUICE);
         near.goes_back([0, 0, 0]);
-        assert_eq!(near.tick(None, None, &walls), Fate::Back);
+        assert_eq!(near.tick(None, &[], &walls), Fate::Back);
     }
 }

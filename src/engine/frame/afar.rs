@@ -257,6 +257,27 @@ impl FrameState {
         all
     }
 
+    /// The souls of this unit in the plane of Raziel, as the monsters sense them.
+    pub(super) fn souls_around(&self) -> impl Iterator<Item = Afar> + '_ {
+        let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
+        let here = self.souls.iter().filter(move |(id, soul)| soul.spectral == spectral && !self.cast.away(**id));
+        here.map(|(&id, soul)| Afar {
+            who: self.who(id),
+            at: soul.position(),
+            dead: false,
+            body: Vec::new(),
+            prey: soul.as_prey(),
+            blood: Blood::Blue,
+            kind: crate::engine::soul_eater::SOUL,
+            pelvis: 0,
+            attacks: false,
+            down: true,
+            reachable: true,
+            solid: false,
+            open: Open::default(),
+        })
+    }
+
     /// One monster hurts others. Those of other units hear of it at the end of the tick.
     pub(super) fn hurts(&mut self, hit: Hit) {
         if hit.on.unit != self.unit_number() {

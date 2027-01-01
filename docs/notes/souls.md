@@ -37,7 +37,8 @@ Time is in milliseconds. Speeds are per 1/30 s frame, as in the original.
 - **Keeping away** (state 19): its enemy mask has Raziel's bit, so while it knows of him it goes straight
   away from him, at most 15 a frame on each axis, gaining 2. If 500 that way are not free it takes the
   nearest of eight ways that is. It notices him all round: seen from 2400, heard from 1200, near
-  from 640, and remembers him for 1 s (`monster-perception.md` §1). One that he drew and let go knows him.
+  from 640, and remembers him for 1 s (`monster-perception.md` §1). A `sluagh` is its enemy too.
+  Ghosts eat souls (`monster-combat.md` §8h). One that he drew and let go knows him.
 - **Fading**: 6500 ms after its creation it fades out in 100 frames of 1/30 s. The
   6500 ms begin again while Raziel sucks.
   - Then it gets the instance flag that puts it in the **spectral realm**.

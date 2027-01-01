@@ -165,6 +165,33 @@ mod tests {
     }
 
     #[test]
+    fn a_sluagh_eats_the_soul_near_it() {
+        use crate::engine::monster_ghost::SLUAGH;
+        let mut frame = crate::engine::frame::tests::attack_run(None, 9000, 2).1;
+        frame.realm = crate::engine::realm::Realm::settled_spectral();
+        let mut setup: MonsterSetup = wounded(SLUAGH).setup.clone();
+        std::sync::Arc::make_mut(setup.moves.as_mut().expect("moves")).body = vec![([0, 0, 200], 100)];
+        (setup.variant.food, setup.variant.enemies, setup.spectral) = (crate::engine::soul_eater::SOUL, 1, true);
+        let at = frame.player_position().map(|at| [at[0] + 20_000, at[1], at[2]].map(|axis| axis as i16)).expect("he");
+        frame.queue_spawn_monster("sluagh", None, at, [0; 3], None, Some(setup));
+        frame.queue_spawn_soul(crate::engine::soul::Soul::placed([at[0], at[1] - 600, at[2] + 200].map(i32::from)));
+        frame.stage_post_frame_changes().expect("they appear");
+        crate::engine::frame::tests::tick(&mut frame, 0);
+        let id = *frame.monsters().next().expect("monster").0;
+        frame.monsters.get_mut(&id).expect("brain").switch(2);
+        let health = frame.monsters[&id].health();
+        assert_eq!(frame.souls.len(), 1);
+        for index in 1..900 {
+            crate::engine::frame::tests::tick(&mut frame, index);
+            if frame.souls.is_empty() {
+                break;
+            }
+        }
+        assert!(frame.souls.is_empty(), "state {}", frame.monsters[&id].state());
+        assert_eq!(frame.monsters[&id].health(), health + 0x2000);
+    }
+
+    #[test]
     fn a_body_pushes_raziel_even_if_he_stands() {
         let after = |moved: bool, holds: bool| {
             let mut frame = crate::engine::frame::tests::attack_run(None, 1000, 2).1;

@@ -250,11 +250,12 @@ one that is near the enemy. It ends within 300 of it.
 - A blow that takes the last of their health sends them to state 16. They play
   the clip of the blow, then action `0x18` once, turn to behaviour 9 and run.
 - From then on no blow reaches them, and they are what he can suck in (`souls.md`
-  §3) with the same rules as a soul: from 7000, with the same pull. They stay at
-  their height.
+  §3) with the same rules as a soul: from 7000, with the same pull. A `sluagh` stays at
+  its height.
 - Within `0x500` they turn to him and play action `0x2D` once. Their speed is
   what is left of the way over what is left of the clip. When it ends they are
-  gone and he gets `0x2000`, two fifths of a bar.
+  gone and he gets `0x2000`, two fifths of a bar, and `0x3000` for a `vwraith`.
+- A `vwraith` also comes to the height of his mouth, at most 17 a frame.
 - When he lets go they run on.
 
 ## 8c. Striking from far (CONFIRMED)
@@ -288,7 +289,7 @@ The monster record's `+0x3C` points to a list of 16-byte records. The combat blo
 
 **When.** Chasing, and with behaviour 10 also in state 13, it goes to state 28 when it
 sees its enemy, the enemy is nearer than the record says, its number of the second is
-under the chance, and nobody it knows of is in the way (§8f). In state 13 it first sees whether it
+under the chance, and nobody it knows of is in the way (§8g). In state 13 it first sees whether it
 dodges. One with behaviour 10 makes no other attack there: when it cannot throw, it only steps.
 
 **What flies** leaves the bone of the record, where it is in that frame. It goes 100 in every
@@ -407,7 +408,7 @@ block, on a wall or a ledge, casting a glyph's power, using a switch, or led by 
 (which states these are is INFERRED from their clips and messages).
 All body spheres of the monsters and bosses have the flag (`0x2000`) that this needs.
 
-## 8f. A blow hurts whom it touches (CONFIRMED)
+## 8g. A blow hurts whom it touches (CONFIRMED)
 
 - The sphere that strikes hurts the first body that it touches, also that of another monster and of one
   of its kind, and then the blow is over. It pushes as its record says (§1).
@@ -423,6 +424,45 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
 
 In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hits` for those of other units.
 
+## 8h. Eating souls (CONFIRMED)
+
+`sluagh` and `vwraith` have souls in their third mask: what they feed on.
+- Raziel comes first for them. Without health they take the nearest of all, and a soul does not
+  scare them: they run to it.
+- They eat when the soul is less than 1000 from the distance of their attack. They play action `0x1E`
+  and draw it as Raziel does (`souls.md` §3), from less than 7000.
+- When it touches their body it is gone. They gain its juice, up to a health of `0x6000`, and go to
+  state 2. One that had no health gets its glow and its behaviour back.
+- The soul knows a `sluagh` for an enemy and keeps away from it, but not from a `vwraith`.
+
+## 8i. The wraith flies, and swoops (CONFIRMED)
+
+A `vwraith` does not stand on the floor. Its own data has these numbers, per frame of 1/30 s.
+
+| At | Value | What |
+|---:|---:|---|
+| `+0x02` | 325 | so high over its enemy it swoops |
+| `+0x04` | 25 | its height changes so much on the way |
+| `+0x06` | 8 | the same as it chases |
+| `+0x08` | 15 | the same as it fights |
+| `+0x0A` | 2500 | nearer than this it strikes |
+| `+0x0C` | 2499 | farther than this it swoops |
+| `+0x0E`, `+0x0F` | | the clips of how it begins and goes on |
+| `+0x10` | 2 | the attack at the end |
+
+- It swoops in state 1, when its enemy is not higher than it. Else it chases, and comes to the height
+  of its enemy.
+- The root of the second clip stays where it is. The clip's record says how fast it goes: 80 a frame.
+- In states 6 and 13 it comes to the height of its enemy. Where it is not level with it, it does
+  not strike.
+
+## 8j. When Raziel is left alone (CONFIRMED)
+
+- Nobody begins an attack on him while he faces another one (`facing-an-enemy.md` §2), while he
+  finishes one, or in the pause after a blow.
+- An attack turns to him as it goes on. Once it has gone on for the frames at `+0x0D` of its record it
+  turns no more to him if he is in the stance: then he can step aside.
+
 ## 9. In the engine
 
 - `monster_moves`: attacks, combat blocks and clips, read when a model loads.
@@ -430,6 +470,7 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
   the monster has no clip data.
 - `--actor-census` prints them per model.
 - `monster_hurt`: health, the blow and states 8, 9, 16 and 23.
+- `soul_eater` and `swoop`: §8h and §8i.
 - `flame_thrower`: state 28 of a hunter with flames, and the jet.
 - `thrown`: state 28 of the others. `force::Bolt` flies, `FrameState::flying` has the arrows and
   knives to draw, and `frame::arms` the hands of a `wrshp`.
@@ -470,6 +511,12 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
 - A monster knows of its allies at every tick, not at its turn, and takes no account
   of those without health.
 - The soul lists no clip for its actions, so its state 25 still does not end.
+
+- A monster sees the souls of its own unit and not those of the ones beside it.
+- Villagers do not cower or watch yet.
+
+**Measured**, 15 s in the spectral realm in the 69 units with ghosts and souls: in 41 of them one went for
+a soul, and in 14 a health of `0x2800` had become `0x4800`. Wraiths swooped in 15.
 
 **Measured**, 10 s standing at the start: Raziel is hit in 19 of the game's
 units. With him 1100 from a monster for 500 ticks, `aluka` threw bolts in eight units, `morlock`

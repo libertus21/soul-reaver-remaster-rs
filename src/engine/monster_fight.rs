@@ -83,6 +83,10 @@ pub struct MonsterAct {
     pub drains: Option<i64>,
     /// The ground shakes.
     pub shakes: bool,
+    /// How much higher it is: of one that flies.
+    pub rises: i32,
+    /// It sucks in the soul that is its enemy.
+    pub eats: bool,
 }
 
 /// A bolt of a monster: where it leaves, what it flies at and how far in a frame
@@ -177,6 +181,8 @@ impl Play {
 /// The fight's own memory, reset by every state entry where the original does.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Fight {
+    /// When its attack began.
+    pub(super) began: u64,
     pub play: Option<Play>,
     /// Clips started so far.
     plays: u64,
@@ -667,13 +673,27 @@ impl MonsterBrain {
     /// player's height.
     fn choose(&self, moves: &MonsterMoves, listed: &[usize], position: [i32; 3], prey: &Prey, record: Sensed) -> Option<usize> {
         let height = i64::from(prey.sight_point[2]) - i64::from(position[2]);
+        // To eat it takes the shortest.
+        let food = self.hunts_food();
+        let far = if food { 0 } else { record.distance };
         let aimed = listed.iter().copied().filter(|&index| {
-            (height - i64::from(moves.attacks[index].height)).abs() < HEIGHT_MARGIN
+            food || (height - i64::from(moves.attacks[index].height)).abs() < HEIGHT_MARGIN
         });
         aimed.min_by_key(|&index| {
             let distance = i64::from(moves.attacks[index].distance) * i64::from(self.setup.variant.scale) >> 12;
-            (distance - record.distance).abs()
+            (distance - far).abs()
         })
+    }
+
+    /// Nobody strikes Raziel while he faces somebody else, finishes one or was just hit.
+    pub(super) fn keeps_off(&self, prey: &Prey) -> bool {
+        prey.guard.spared || prey.guard.stance && prey.guard.faces.is_some_and(|who| Some(who) != self.me)
+    }
+
+    /// Turn as fast as it does when it runs.
+    pub(super) fn turns_as_it_runs(&mut self, position: [i32; 3], to: [i32; 3]) {
+        let rate = self.setup.moves.as_ref().and_then(|moves| moves.variants.get(self.setup.variant_index)).map_or(0, |variant| variant.run_turn);
+        self.turn_at(position, to, rate.into());
     }
 
     /// Without `walls` it strikes whatever is in between.
@@ -681,6 +701,16 @@ impl MonsterBrain {
         let leash = i64::from(self.setup.distance_b) + 0x280;
         if self.setup.behaviour == 7 && flat_distance(prey.position, self.home()) > leash {
             return Verdict::Wait;
+        }
+        if self.keeps_off(prey) {
+            return Verdict::Wait;
+        }
+        if self.hunts_food() {
+            return match attack {
+                Some(attack) if self.can_eat(attack.distance.into(), record) => Verdict::Attack,
+                Some(_) => Verdict::TooFar,
+                None => Verdict::Wait,
+            };
         }
         let Some(attack) = attack.filter(|attack| self.fight.roll < chance(self.fight.doing, &attack.chances)) else {
             return Verdict::Wait;
@@ -770,6 +800,10 @@ impl MonsterBrain {
         let attack = self.fight.attack.zip(moves.as_ref()).map(|(index, moves)| &moves.attacks[index]);
         let first = attack.and_then(|attack| attack.chain.first().copied());
         (self.fight.chain_step, self.fight.hitting, self.fight.landed) = (0, false, false);
+        self.fight.began = self.clock();
+        if self.starts_to_eat() {
+            return;
+        }
         if !self.play(first, false) {
             self.stand();
         }
@@ -806,7 +840,10 @@ impl MonsterBrain {
                 self.switch(13);
             }
         }
-        self.turn_toward(position, prey.position);
+        // Once its time has passed, one in the stance can step out of its way.
+        if !prey.guard.stance || self.clock() < self.fight.began + (attack.follows * 33 * 60 / 1000) as u64 {
+            self.turn_toward(position, prey.position);
+        }
         damage
     }
 
@@ -971,7 +1008,7 @@ pub(crate) mod tests {
     fn prey(y: i32) -> Prey {
         let sight_point = [0, y, 317];
         // It looks along +y, at the monster.
-        Prey { position: [0, y, 0], sight_point, silent: false, moving: false, attacking: false, facing: 0x800, body: None }
+        Prey { position: [0, y, 0], sight_point, silent: false, moving: false, attacking: false, facing: 0x800, body: None, guard: Default::default() }
     }
 
     /// Run `ticks` and return the damage dealt.
@@ -1168,6 +1205,41 @@ pub(crate) mod tests {
         let damage = run(&mut brain, &mut position, &prey(-900), 5);
         assert_eq!(damage, []);
         assert_ne!(brain.fight.doing & JUST_MISSED, 0);
+    }
+
+    #[test]
+    fn nobody_strikes_him_while_he_faces_another_or_was_just_hit() {
+        let attacks = |guard: crate::engine::perception::Guard| {
+            let (mut brain, mut position) = (fighter(6), [0; 3]);
+            let him = Prey { guard, ..prey(-400) };
+            run(&mut brain, &mut position, &him, 1);
+            enter(&mut brain, 13);
+            (0..120).any(|_| {
+                run(&mut brain, &mut position, &him, 1);
+                brain.state() == 6
+            })
+        };
+        use crate::engine::perception::Guard;
+        let who = crate::engine::frame::afar::Who { unit: 1, id: crate::engine::live::LiveArena::new().spawn(crate::engine::live::LiveObject { class: crate::engine::class::RenderClass::Unclassified, name: "soul".to_string(), position: [0; 3], rotation: [0; 3], visible: true, slot: None, anim_index: 0, form: Default::default(), actor: None }) };
+        assert!(attacks(Guard::default()) && attacks(Guard { stance: true, ..Guard::default() }));
+        assert!(!attacks(Guard { stance: true, faces: Some(who), ..Guard::default() }), "it is not the one he faces");
+        assert!(!attacks(Guard { spared: true, ..Guard::default() }));
+    }
+
+    #[test]
+    fn one_in_the_stance_can_step_out_of_the_way_of_a_blow() {
+        let turned = |stance: bool, follows: i64| {
+            let (mut brain, mut position) = (fighter(6), [0; 3]);
+            run(&mut brain, &mut position, &prey(-400), 1);
+            Arc::make_mut(brain.setup.moves.as_mut().expect("moves")).attacks[0].follows = follows;
+            brain.fight.attack = Some(0);
+            enter(&mut brain, 6);
+            let guard = crate::engine::perception::Guard { stance, ..Default::default() };
+            let aside = Prey { position: [400, -400, 0], guard, ..prey(0) };
+            (0..3).for_each(|_| drop(brain.think([0; 3], &aside, None, &CollisionMesh::default())));
+            brain.facing() != 0
+        };
+        assert!(turned(false, 0) && turned(true, 30) && !turned(true, 0));
     }
 
     #[test]

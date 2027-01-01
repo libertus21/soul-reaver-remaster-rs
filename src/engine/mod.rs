@@ -82,6 +82,8 @@ pub mod monster_allies;
 pub mod monster_rivals;
 pub mod monster_fight;
 pub mod monster_ghost;
+pub mod soul_eater;
+pub mod swoop;
 pub mod monster_hurt;
 pub mod monster_ambush;
 pub mod monster_burrow;

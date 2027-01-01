@@ -40,6 +40,17 @@ pub struct Prey {
     pub facing: i64,
     /// The two spheres of his body, if its model is known.
     pub body: Option<[([i32; 3], i32); 2]>,
+    pub guard: Guard,
+}
+
+/// What Raziel does that keeps others from striking him.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Guard {
+    /// He is in the stance, and whom he faces.
+    pub stance: bool,
+    pub faces: Option<crate::engine::frame::afar::Who>,
+    /// He finishes somebody, or was hit a moment ago.
+    pub spared: bool,
 }
 
 impl Prey {
@@ -210,7 +221,7 @@ pub(crate) mod tests {
     };
 
     fn prey(x: i32, y: i32, silent: bool) -> Prey {
-        Prey { position: [x, y, 0], sight_point: [x, y, 50], silent, moving: false, attacking: false, facing: 0, body: None }
+        Prey { position: [x, y, 0], sight_point: [x, y, 50], silent, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() }
     }
 
     fn bits(yaw: i64, prey: Prey, walls: &CollisionMesh) -> Option<u8> {

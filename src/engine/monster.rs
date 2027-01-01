@@ -349,6 +349,10 @@ pub struct MonsterBrain {
     pub(super) thirsty: bool,
     pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
+    /// Who it is for the others.
+    pub(super) me: Option<crate::engine::frame::afar::Who>,
+    /// It swoops on its enemy, also after a blow came between.
+    pub(super) swooping: bool,
     pub(super) wander: Wander,
     pub(super) soil: Soil,
     /// Its enemy is where it may not go.
@@ -413,6 +417,8 @@ impl MonsterBrain {
             called: false,
             ally: None,
             ghost: Ghost::default(),
+            me: None,
+            swooping: false,
             wander: Wander::default(),
             fading: Fading::default(),
             peek: Peek::default(),
@@ -569,6 +575,11 @@ impl MonsterBrain {
         self.sensed.as_mut()
     }
 
+    /// Who it is for the others.
+    pub fn is_called(&mut self, me: crate::engine::frame::afar::Who) {
+        self.me = Some(me);
+    }
+
     pub(super) fn is_enemy(&self) -> bool {
         self.wronged || self.setup.variant.enemies & PLAYER_TYPE != 0
     }
@@ -680,8 +691,8 @@ impl MonsterBrain {
         if self.kain_thinks(position, prey, &mut act) {
             return act;
         }
-        if let Some(step) = self.drawn(position) {
-            act.step = step;
+        if let Some([x, y, z]) = self.drawn(position) {
+            (act.step, act.rises) = ([x, y], z);
             return act;
         }
         let known = self.enemy();
@@ -758,9 +769,12 @@ impl MonsterBrain {
             // Its step ends, or it knows none.
             DODGING if !self.entry_pending && (self.shown().is_none() || self.alert_played()) => self.switch(13),
             13 if self.thirsty && enemy.is_some() => self.switch(DRINKING),
-            DRINKING => self.drink(position, prey, enemy, &mut act),
+            DRINKING => {
+                self.drink(position, prey, enemy, &mut act);
+                self.levels(position, prey, &mut act);
+            }
             1 => {
-                if !self.tunnels(position, prey, enemy, &mut act.place) {
+                if !self.swoops(position, prey, enemy, &mut act) && !self.tunnels(position, prey, enemy, &mut act.place) {
                     self.chase(position, prey, enemy, walls);
                 }
             }
@@ -770,7 +784,12 @@ impl MonsterBrain {
             HIDING if self.digs() => self.hides_under(position, prey, enemy, notice.is_some()),
             HIDING => self.hides(position, prey, enemy),
             6 | SPRINGING | 13 if enemy.is_none() => self.switch(2),
-            6 | SPRINGING => act.damage = self.attack(position, prey),
+            6 if self.ghost.eats => act.eats = self.eats(),
+            6 | SPRINGING => {
+                let own = self.own_step();
+                act.step = [0, 1].map(|axis| act.step[axis] + own[axis]);
+                act.damage = self.attack(position, prey);
+            }
             FIRING if self.throws_flames() => act.scorches = self.fire(position, prey, enemy),
             FIRING => act.shot = self.throws(position, prey, enemy.is_some()),
             13 if !allowed => self.switch(1),
@@ -778,6 +797,7 @@ impl MonsterBrain {
                 if let Some(record) = enemy {
                     act.draws = record.distance < self.reach() && self.draws();
                     self.decide(position, prey, record, walls);
+                    self.levels(position, prey, &mut act);
                 }
             }
             _ => {}
@@ -929,7 +949,7 @@ mod tests {
     }
 
     fn prey(x: i32, y: i32, silent: bool) -> Prey {
-        Prey { position: [x, y, 0], sight_point: [x, y, 0], silent, moving: false, attacking: false, facing: 0, body: None }
+        Prey { position: [x, y, 0], sight_point: [x, y, 0], silent, moving: false, attacking: false, facing: 0, body: None, guard: Default::default() }
     }
 
     #[test]

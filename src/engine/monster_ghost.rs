@@ -11,7 +11,7 @@ use crate::engine::monster_wander::WANDERING;
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK as T;
 use crate::engine::realm::Realm;
-use crate::engine::soul::{integrate, pull, DRAWN, REACH};
+use crate::engine::soul::{integrate, pull, DRAWN, PLACED_JUICE, REACH};
 
 pub const FLEEING: i32 = 19;
 /// Behaviour: it runs from whoever comes near.
@@ -19,7 +19,9 @@ pub(super) const TIMID: u8 = 9;
 
 /// The models of `sluagh` and `vwraith`.
 pub(super) const SLUAGH: u32 = 0x802;
-pub(super) const WRAITH: u32 = 0x1002;
+pub const WRAITH: u32 = 0x1002;
+/// What he gets for a `vwraith`. A `sluagh` gives him as much as a soul.
+const WRAITH_JUICE: i16 = 0x3000;
 const GHOSTS: [u32; 2] = [SLUAGH, WRAITH];
 /// The glow of a `sluagh` is this half as wide and high; that of a `vwraith`
 /// goes between two bones.
@@ -54,12 +56,14 @@ pub struct Ghost {
     mouth: Option<[i32; 3]>,
     /// Its speed toward it, in 1/4096 units per 1/30 s, and what is left of
     /// its last step.
-    speed: Option<[i64; 2]>,
-    carry: [i64; 2],
+    speed: Option<[i64; 3]>,
+    carry: [i64; 3],
     swallowed: bool,
     /// The colour of its glow, and how transparent it is.
     tint: Option<[u8; 3]>,
     faint: i32,
+    /// It sucks a soul in.
+    pub(super) eats: bool,
 }
 
 /// The glow that the record of a monster gives it, in no colour yet.
@@ -169,7 +173,7 @@ impl MonsterBrain {
     /// `true` when it runs from an enemy that near.
     pub(super) fn scared(&self, distance: i64) -> bool {
         let near = distance < i64::from(self.setup.variant.close_range);
-        near && (self.setup.behaviour == TIMID || self.flocks() && self.health() < HURT_ENOUGH && !self.has_company() || self.weak())
+        near && !self.hunts_food() && (self.setup.behaviour == TIMID || self.flocks() && self.health() < HURT_ENOUGH && !self.has_company() || self.weak())
     }
 
     /// Where he sucks from in this tick, if he does.
@@ -182,11 +186,17 @@ impl MonsterBrain {
         self.ghost.swallowed
     }
 
-    /// State 10: the step that takes it to his mouth. `None` when he does not
-    /// suck it in.
-    pub(super) fn drawn(&mut self, position: [i32; 3]) -> Option<[i32; 2]> {
-        let delta = self.ghost.mouth.map(|mouth| [0, 1].map(|axis| i64::from(mouth[axis] - position[axis])));
-        let distance = delta.map(|[x, y]| (x as f64).hypot(y as f64) as i64);
+    /// What he gets for it.
+    pub fn juice(&self) -> i16 {
+        if self.flies() { WRAITH_JUICE } else { PLACED_JUICE }
+    }
+
+    /// State 10: the step that takes it to his mouth, in height too if it flies. `None`
+    /// when he does not suck it in.
+    pub(super) fn drawn(&mut self, position: [i32; 3]) -> Option<[i32; 3]> {
+        let flies = self.flies();
+        let delta = self.ghost.mouth.map(|mouth| [0, 1, 2].map(|axis| if axis < 2 || flies { i64::from(mouth[axis] - position[axis]) } else { 0 }));
+        let distance = delta.map(|[x, y, _]| (x as f64).hypot(y as f64) as i64);
         let Some((delta, distance)) = delta.zip(distance.filter(|&distance| distance < REACH)) else {
             if self.ghost.speed.take().is_some() {
                 self.switch(FLEEING);
@@ -195,7 +205,7 @@ impl MonsterBrain {
             return None;
         };
         let mut speed = self.ghost.speed.unwrap_or_default();
-        let mut step = [0; 2];
+        let mut step = [0; 3];
         let last = self.action(SUCKED).filter(|_| distance <= LAST_PULL);
         if let Some(anim) = last {
             let playing = self.fight.play.filter(|play| play.anim() == anim);
@@ -206,20 +216,20 @@ impl MonsterBrain {
             let left = self.fight.play.zip(clip).map_or(0, |(play, clip)| ((clip.duration() - play.time()) << 12) / (clip.speed * 100).max(1));
             if playing.is_some_and(|play| play.ended) || playing.is_none() && distance <= 50 || left <= 0 {
                 self.ghost.swallowed = true;
-                return Some([0; 2]);
+                return Some([0; 3]);
             }
             // It arrives when the clip ends, looking at him.
             speed = delta.map(|part| (part << 12) / left);
             step = speed.map(|part| part * T / 4096);
             self.face(perception::facing_toward(position, [position[0] + delta[0] as i32, position[1] + delta[1] as i32, position[2]]));
         } else {
-            for axis in 0..2 {
+            for axis in 0..3 {
                 let accel = pull(delta[axis], speed[axis] >> 12, distance);
                 step[axis] = integrate(&mut speed[axis], accel, DRAWN[axis]);
             }
         }
         self.ghost.speed = Some(speed);
-        Some([0, 1].map(|axis| {
+        Some([0, 1, 2].map(|axis| {
             let total = self.ghost.carry[axis] + step[axis];
             self.ghost.carry[axis] = total & 0xfff;
             (total >> 12) as i32
@@ -268,7 +278,7 @@ pub(super) mod tests {
     use crate::engine::monster_hurt::{tests::wounded, Blow, DYING};
 
     pub(in crate::engine) fn prey(y: i32) -> Prey {
-        Prey { position: [0, y, 0], sight_point: [0, y, 317], silent: false, moving: false, attacking: false, facing: 0x800, body: None }
+        Prey { position: [0, y, 0], sight_point: [0, y, 317], silent: false, moving: false, attacking: false, facing: 0x800, body: None, guard: Default::default() }
     }
 
     fn run(brain: &mut MonsterBrain, at: &mut [i32; 3], prey: &Prey, ticks: usize) {
@@ -350,6 +360,25 @@ pub(super) mod tests {
         });
         assert!(taken.is_some_and(|ticks| ticks > 30), "it takes a while: {taken:?} {at:?}");
         assert!((-2500 - at[1]).abs() < 400, "its clip here is only two frames: {at:?}");
+    }
+
+    #[test]
+    fn a_wraith_comes_to_his_mouth_in_height_too_and_is_worth_more() {
+        let ends = [0x802, WRAITH].map(|kind| {
+            let mut brain = wounded(kind);
+            let blow = Blow { from: [0, -400, 0], damage: 0x2000, push_distance: 0, push_frames: 0, fire: false };
+            assert!(brain.take_blow([0; 3], blow));
+            let mut at = [0, 0, 1000];
+            for _ in 0..30 {
+                brain.suck(Some([0, -2500, 300]));
+                let step = brain.drawn(at).expect("it is weak");
+                at = [0, 1, 2].map(|axis| at[axis] + step[axis]);
+            }
+            assert!(at[1] < 0, "toward him: {at:?}");
+            (at[2], brain.juice())
+        });
+        assert_eq!(ends[0], (1000, 0x2000), "a sluagh stays at its height");
+        assert!((700..1000).contains(&ends[1].0) && ends[1].1 == 0x3000, "{ends:?}");
     }
 
     #[test]
