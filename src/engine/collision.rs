@@ -1020,13 +1020,21 @@ impl CollisionMesh {
 
     /// The same, with the flags of its terrain group.
     pub fn ground(&self, h0: i32, h1: i32, max_up: i32) -> Option<(i32, u16)> {
-        self.highest_surface(h0, h1, max_up, false)
+        self.highest_surface(h0, h1, max_up, false).map(|(height, floor)| (height, floor.flags))
     }
 
     /// [`Self::ground_height`] over the upward-facing triangles only: a probe
     /// that starts above the feet must not stop on a ceiling.
     pub fn highest_floor(&self, h0: i32, h1: i32, max_up: i32) -> Option<i32> {
         self.highest_surface(h0, h1, max_up, true).map(|(height, _)| height)
+    }
+
+    /// The same, and how much its normal points up, of 4096.
+    pub fn highest_slope(&self, h0: i32, h1: i32, max_up: i32) -> Option<(i32, i32)> {
+        let (height, floor) = self.highest_surface(h0, h1, max_up, true)?;
+        let normal = floor.normal.map(|axis| axis as f64);
+        let length = normal.iter().map(|axis| axis * axis).sum::<f64>().sqrt();
+        Some((height, (normal[UP].abs() * 4096.0 / length).round() as i32))
     }
 
     /// Where a jump that went from `from` to `to` in one tick is, when the ground
@@ -1039,13 +1047,13 @@ impl CollisionMesh {
         (height > to[UP]).then_some(height)
     }
 
-    fn highest_surface(&self, h0: i32, h1: i32, max_up: i32, only_floors: bool) -> Option<(i32, u16)> {
+    fn highest_surface(&self, h0: i32, h1: i32, max_up: i32, only_floors: bool) -> Option<(i32, &FloorTriangle)> {
         if self.surfaces.is_empty() {
             return None;
         }
         let pa = i64::from(h0) * SUBUNITS;
         let pb = i64::from(h1) * SUBUNITS;
-        let mut best: Option<(i32, u16)> = None;
+        let mut best: Option<(i32, &FloorTriangle)> = None;
         for floor in &self.surfaces {
             if only_floors && floor.normal[UP] * i64::from(UP_SIGN) <= 0 {
                 continue;
@@ -1055,7 +1063,7 @@ impl CollisionMesh {
             };
             let world = to_world(height);
             if world <= max_up && best.is_none_or(|current| world > current.0) {
-                best = Some((world, floor.flags));
+                best = Some((world, floor));
             }
         }
         best

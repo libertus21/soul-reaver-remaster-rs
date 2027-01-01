@@ -176,7 +176,7 @@ mod tests {
             let id = *frame.monsters().next().expect("monster").0;
             frame.monsters.get_mut(&id).expect("brain").switch(2);
             if holds {
-                frame.player_hold = Some(crate::engine::blocks::Hold { block: id, toward: [0, 1], ticks: 0, path: None, serial: 0, struck: false });
+                frame.player_hold = Some(crate::engine::blocks::Hold::new(id, [0, 1]));
             }
             let mut prey = frame.prey().expect("prey");
             prey.body = Some([([0, 0, 300], 100); 2]);

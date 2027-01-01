@@ -337,7 +337,7 @@ use crate::engine::touch::{Struck, Touch};
 use crate::engine::hint::Hint;
 use crate::engine::daytime::{Daytime, Phase};
 use crate::level::{TerrainGroup, Who};
-use crate::engine::blocks::{self, Block, Hold};
+use crate::engine::blocks::{self, Block, Doing, Hold};
 use crate::engine::pickups::{Energy, Pickup};
 use crate::engine::movers::Mover;
 use crate::engine::picture::{Fade, Shake};
@@ -1596,7 +1596,7 @@ impl FrameState {
             Some((self.live.despawn(id).ok()?, weapon))
         });
         // So does the block that he holds.
-        let hold = self.player_hold.filter(|hold| !hold.struck);
+        let hold = self.player_hold.filter(|hold| !hold.struck());
         let pushed = hold.and_then(|hold| Some((hold, self.take_block(hold.block, self.number_of(hold.block, self.event_runtime.as_ref()))?)));
         // And the monster that he goes for with what he holds.
         let stab = self.player_stab.take().filter(|stab| !self.skewers.values().any(|body| *body == stab.monster));
@@ -2221,23 +2221,23 @@ impl FrameState {
             return Some(self.with_hand(PlayerClip::looped(4, 8)));
         }
         if let Some(hold) = &self.player_hold {
-            let serial = hold.serial;
-            return Some(match hold.path {
-                Some(path) => {
-                    let clip = match path {
-                        blocks::FLIP_PATH | blocks::FLIP_FALL_PATH => blocks::FLIP_CLIP,
-                        blocks::TIP_PATH => blocks::TIP_CLIP,
-                        blocks::PUSH_PATH => blocks::PUSH_CLIP,
-                        blocks::PULL_PATH => blocks::PULL_CLIP,
-                        blocks::RIGHT_PATH => blocks::RIGHT_CLIP,
-                        blocks::LEFT_PATH => blocks::LEFT_CLIP,
-                        _ => blocks::EDGE_CLIP,
-                    };
-                    PlayerClip { serial, ..PlayerClip::once(clip, 0) }
-                }
-                None if hold.ticks < self.player_moves.grab_ticks => PlayerClip::once(blocks::GRAB_CLIP, blocks::GRAB_BLEND),
-                None => PlayerClip::looped(blocks::HOLD_CLIP, 3),
-            });
+            // His head is free as he holds, pushes or pulls.
+            let free_head = |clip: PlayerClip| PlayerClip { sections: Some([clip.clip, clip.clip, 0]), ..clip };
+            let back = |clip: PlayerClip| PlayerClip { leave_frames: 3, ..clip };
+            let clip = match (hold.doing, hold.path) {
+                (Doing::Takes, _) => PlayerClip::once(blocks::GRAB_CLIP, blocks::GRAB_BLEND),
+                (Doing::Leans, _) => back(PlayerClip::once(blocks::LEAN_CLIP, blocks::LEAN_BLEND)),
+                (Doing::Holds, _) => back(free_head(PlayerClip::looped(blocks::HOLD_CLIP, blocks::HOLD_BLEND))),
+                (Doing::Shoves { tapped: false }, _) => back(PlayerClip::once(blocks::EDGE_CLIP, blocks::LEAN_BLEND)),
+                (Doing::Shoves { tapped: true }, _) => back(free_head(PlayerClip::once(blocks::EDGE_CLIP, blocks::LEAN_BLEND))),
+                (_, Some(blocks::TIP_PATH)) => PlayerClip::once(blocks::TIP_CLIP, 0),
+                (_, Some(blocks::PUSH_PATH)) => free_head(PlayerClip::once(blocks::PUSH_CLIP, 0)),
+                (_, Some(blocks::PULL_PATH)) => free_head(PlayerClip::once(blocks::PULL_CLIP, 0)),
+                (_, Some(blocks::RIGHT_PATH)) => PlayerClip::once(blocks::RIGHT_CLIP, 0),
+                (_, Some(blocks::LEFT_PATH)) => PlayerClip::once(blocks::LEFT_CLIP, 0),
+                _ => PlayerClip::once(blocks::FLIP_CLIP, 0),
+            };
+            return Some(PlayerClip { serial: hold.serial, ..clip });
         }
         if let Some(used) = self.player_use.as_ref().filter(|used| !used.stands()) {
             let (clip, interp_frames, looping) = used.clip();
@@ -2992,8 +2992,8 @@ impl FrameState {
         if matches!(self.player_jump, Some(PlayerJump::Prepare { kind: JumpKind::Running, .. })) {
             doing |= PlayerView::RUNNING_JUMP;
         }
-        if let Some(hold) = self.player_hold.filter(|hold| !hold.struck) {
-            doing |= if hold.ticks == 0 { PlayerView::TAKES_HOLD } else { PlayerView::HOLDS };
+        if let Some(hold) = self.player_hold.filter(|hold| !hold.struck()) {
+            doing |= if hold.doing == Doing::Takes && hold.ticks == 0 { PlayerView::TAKES_HOLD } else { PlayerView::HOLDS };
         }
         if self.player_swim.is_some() {
             doing |= PlayerView::SWIMS;
@@ -4549,15 +4549,9 @@ impl FrameState {
     }
 
     /// The block at `at` goes a square along `axis`, over an edge too, when it can.
-    fn shove(&mut self, id: LiveId, at: [i32; 3], axis: [i32; 2]) {
-        let floor = match self.block_way(id, at, axis) {
-            blocks::Way::Plain => at[UP],
-            blocks::Way::Edge(floor) => floor,
-            blocks::Way::Shut => return,
-        };
-        if let Some(block) = self.blocks.get_mut(&id) {
-            block.start(at, axis, blocks::EDGE_PATH, floor);
-        }
+    fn shove(&mut self, id: LiveId, at: [i32; 3], axis: [i32; 2]) -> bool {
+        let (blocks::Way::Plain(floor) | blocks::Way::Edge(floor)) = self.block_way(id, at, axis) else { return false };
+        self.blocks.get_mut(&id).is_some_and(|block| block.start(at, axis, blocks::EDGE_PATH, floor))
     }
 
     fn drop_missile(&mut self, id: LiveId, travel: [i32; 3]) {
@@ -5483,8 +5477,7 @@ impl FrameState {
     }
 
     /// One tick of the moving blocks: each goes on with its move, and Raziel
-    /// with the one he holds. Over an edge he stays, and lets go once it
-    /// lands.
+    /// with the one he holds, until it falls. What he shoves he does not follow.
     fn tick_blocks(&mut self) {
         let stacks: Vec<(LiveId, Vec<LiveId>)> = self.blocks.iter().filter(|(_, block)| block.moving()).map(|(&id, _)| (id, self.stacked_on(id))).collect();
         let moved: Vec<(LiveId, [i32; 3], [i32; 3], bool)> = self
@@ -5507,18 +5500,12 @@ impl FrameState {
                 object.position = block.drawn().0;
                 self.solids.insert(above, block.solid());
             }
-            let Some(hold) = self.player_hold.as_mut().filter(|hold| hold.block == id) else { continue };
-            if hold.struck {
-                continue;
-            }
-            if hold.path == Some(blocks::EDGE_PATH) {
-                if over {
-                    self.player_hold = None;
-                }
-                continue;
-            }
+            let falls = self.blocks.get(&id).is_some_and(Block::falls);
+            let Some(hold) = self.player_hold.as_mut().filter(|hold| hold.block == id && hold.doing == Doing::Moves) else { continue };
             if over {
-                hold.path = None;
+                hold.now(Doing::Holds, None);
+            } else if falls {
+                self.player_hold = None;
             }
             if let Some(player) = self.player.and_then(|player| self.live.get_mut(player).ok()) {
                 player.position[0] += at[0] - was[0];
@@ -5552,36 +5539,58 @@ impl FrameState {
         // What is stacked on it goes with it, and needs its way free too.
         let stack = self.stacked_on(id);
         let free = stack.iter().filter_map(|above| Some((above, self.blocks.get(above)?.base()))).all(|(&above, at)| {
-            let middle = [at[0], at[1], at[2] + blocks::SQUARE / 4];
-            std::iter::once(collision).chain(self.solids_but(above)).all(|solid| blocks::clear_ahead(middle, axis, solid))
+            std::iter::once(collision).chain(self.solids_but(above)).all(|solid| blocks::clear_stacked(at, axis, solid))
         });
         if self.blocks.values().any(Block::moving) || !clear || !free {
             return blocks::Way::Shut;
         }
         let ground = others().chain([collision]).filter_map(|mesh| blocks::ground_ahead(at, axis, mesh)).max();
-        if ground.is_none() { self.way_beyond(at, axis) } else { blocks::Way::of(at, ground) }
+        let way = if ground.is_none() { self.way_beyond(at, axis) } else { blocks::Way::of(at, ground) };
+        // A live monster ahead is pushed on, and needs room too.
+        let mut live = self.monsters.iter().filter(|(id, brain)| !brain.is_dead() && !self.cast.away(**id)).filter_map(|(&id, _)| self.live.get(id).ok());
+        let stopped = matches!(way, blocks::Way::Plain(_))
+            && live.any(|monster| monster.visible && blocks::in_next_square(at, axis, monster.position))
+            && !others().chain([collision]).all(|solid| blocks::clear_past_creature(at, axis, solid));
+        if stopped { blocks::Way::Shut } else { way }
     }
 
     /// Raziel and the blocks (`docs/notes/push-blocks.md`): the button takes
-    /// hold of one in front of him. While he holds it, forward pushes it, back
-    /// pulls it and the sides move it one square across; a push where the
-    /// floor ends shoves it over the edge. Letting go of the button lets go of
-    /// it. Returns the world step while he holds one.
+    /// hold of one in front of him, and a tap of it shoves that one a square away.
+    /// While he holds it, forward pushes it, back pulls it and the sides move it
+    /// one square across; a push where the floor ends shoves it over the edge.
+    /// Letting go of the button lets go of it. Returns the world step while he
+    /// has one.
     fn tick_hold(&mut self, player: LiveId) -> Option<[i32; 2]> {
         let at = self.player_position()?;
         if let Some(mut hold) = self.player_hold {
             hold.ticks += 1;
-            if hold.struck {
+            if hold.struck() {
                 // His blow plays out; the block rolls on by itself.
                 let ticks = if hold.path == Some(blocks::TIP_PATH) { self.player_moves.tip_ticks } else { self.player_moves.flip_ticks };
                 self.player_hold = (hold.ticks < ticks).then_some(hold);
                 return Some([0; 2]);
             }
-            let block_at = self.blocks.get(&hold.block).map(Block::base);
-            let busy = hold.path.is_some() || hold.ticks < self.player_moves.grab_ticks;
-            if !busy && (!self.current_input.is_held(InputButton::Action) || block_at.is_none()) {
+            let Some(block_at) = self.blocks.get(&hold.block).map(Block::base) else {
                 self.player_hold = None;
                 return Some([0; 2]);
+            };
+            // He can lean only on one at his height; a shove needs less.
+            let held = self.current_input.is_held(InputButton::Action) && (block_at[UP] - at[UP]).abs() <= blocks::FLIP_HEIGHT;
+            if hold.doing == Doing::Takes && hold.ticks >= self.player_moves.grab_ticks {
+                if held { hold.now(Doing::Leans, None) } else { hold.now(Doing::Shoves { tapped: true }, Some(blocks::EDGE_PATH)) }
+            }
+            if let Doing::Shoves { tapped } = hold.doing {
+                let refused = tapped && hold.ticks == blocks::SHOVE_AT && !self.shove(hold.block, block_at, blocks::path_axis(blocks::EDGE_PATH, hold.toward));
+                let over = hold.ticks >= self.player_moves.shove_ticks && !(tapped && hold.ticks <= blocks::SHOVE_AT);
+                self.player_hold = (!refused && !over).then_some(hold);
+                return Some([0; 2]);
+            }
+            if matches!(hold.doing, Doing::Leans | Doing::Holds) && !held {
+                self.player_hold = None;
+                return Some([0; 2]);
+            }
+            if hold.doing == Doing::Leans && hold.ticks >= self.player_moves.lean_ticks {
+                hold.now(Doing::Holds, None);
             }
             let path = match self.own_way() {
                 [_, 1] => Some(blocks::PUSH_PATH),
@@ -5590,29 +5599,26 @@ impl FrameState {
                 [-1, _] => Some(blocks::LEFT_PATH),
                 _ => None,
             };
-            if let (false, Some(block_at), Some(path)) = (busy, block_at, path) {
+            if let (Doing::Holds, Some(path)) = (hold.doing, path) {
                 let axis = blocks::path_axis(path, hold.toward);
                 // Unless he pushes, he steps a square along with it himself.
                 let his_way = path == blocks::PUSH_PATH || {
-                    let his = [block_at[0] + hold.toward[0] * blocks::SQUARE, block_at[1] + hold.toward[1] * blocks::SQUARE, block_at[2]];
                     let walls = self.world.walls_by_a_block(Who::Mover, &self.room_vertices());
                     // The other blocks stop him too, and he can stand on them.
                     let meshes: Vec<&CollisionMesh> = self.solids_but(hold.block).chain([walls.as_ref()]).collect();
-                    let clear = meshes.iter().all(|mesh| blocks::clear_ahead(his, axis, mesh));
-                    match meshes.iter().filter_map(|mesh| blocks::ground_ahead(his, axis, mesh)).max() {
-                        None => clear && self.steps_beyond(his, axis),
-                        ground => clear && blocks::Way::of(his, ground) == blocks::Way::Plain,
-                    }
+                    let (clear, floor) = blocks::he_goes(at, axis, meshes.iter().copied());
+                    clear && (floor || self.steps_beyond(at, axis))
                 };
                 let start = match self.block_way(hold.block, block_at, axis) {
-                    blocks::Way::Plain => Some((path, block_at[2])),
+                    blocks::Way::Plain(floor) => Some((path, floor)),
                     blocks::Way::Edge(floor) if path == blocks::PUSH_PATH => Some((blocks::EDGE_PATH, floor)),
+                    blocks::Way::Edge(floor) if path == blocks::PULL_PATH => Some((path, floor)),
                     _ => None,
                 };
                 if let Some((path, floor)) = start.filter(|_| his_way)
                     && self.blocks.get_mut(&hold.block).is_some_and(|block| block.start(block_at, axis, path, floor))
                 {
-                    (hold.path, hold.serial) = (Some(path), hold.serial + 1);
+                    hold.now(if path == blocks::EDGE_PATH { Doing::Shoves { tapped: false } } else { Doing::Moves }, Some(path));
                 }
             }
             self.player_hold = Some(hold);
@@ -5623,7 +5629,7 @@ impl FrameState {
         }
         let (id, place) = self.block_in_front(at, blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT)?;
         let toward = self.stand_at(player, place);
-        self.player_hold = Some(Hold { block: id, toward, ticks: 0, path: None, serial: 0, struck: false });
+        self.player_hold = Some(Hold::new(id, toward));
         Some([0; 2])
     }
 
@@ -5682,7 +5688,7 @@ impl FrameState {
         let meshes: Vec<&CollisionMesh> = self.solids_but(id).chain([walls.as_ref()]).collect();
         let room = |over_edge: bool| meshes.iter().all(|mesh| blocks::room_to_roll(place, axis, over_edge, mesh));
         let (path, floor) = match self.block_way(id, place, axis) {
-            blocks::Way::Plain if room(false) => (blocks::FLIP_PATH, place[2]),
+            blocks::Way::Plain(floor) if room(false) => (blocks::FLIP_PATH, floor),
             blocks::Way::Edge(floor) if room(true) => (blocks::FLIP_FALL_PATH, floor),
             blocks::Way::Shut if !self.blocks.values().any(Block::moving) => {
                 let Some(floor) = blocks::floor_up(place, axis, meshes.iter().copied()) else { return };
@@ -5699,7 +5705,7 @@ impl FrameState {
         self.player_swing = None;
         let toward = self.stand_at(player, place);
         let serial = self.player_hold.map_or(0, |hold| hold.serial) + 1;
-        self.player_hold = Some(Hold { block: id, toward, ticks: 0, path: Some(path), serial, struck: true });
+        self.player_hold = Some(Hold { doing: Doing::Strikes, path: Some(path), serial, ..Hold::new(id, toward) });
     }
 
     /// One tick of the objects that move along a path. Those of the other
@@ -9350,7 +9356,7 @@ pub(crate) mod tests {
         assert_eq!(frame.player_view().doing, super::PlayerView::TAKES_HOLD);
         assert_eq!(frame.player_hold().map(|hold| hold.toward), Some([0, -1]));
         assert_eq!(frame.player_position(), Some([0, 500 - crate::engine::blocks::HOLD_AT, 0]), "he stands at his distance");
-        assert_eq!(clip_of(&frame), Some(crate::engine::blocks::HOLD_CLIP), "no grab clip in the test moves");
+        assert_eq!(clip_of(&frame), Some(crate::engine::blocks::GRAB_CLIP));
         frame.queue_input(InputEvent::press(InputButton::Forward));
         tick(&mut frame, 2);
         assert_eq!(frame.player_view().doing, super::PlayerView::HOLDS);
@@ -9768,7 +9774,43 @@ pub(crate) mod tests {
         run(&mut frame, 3, 150);
         assert_eq!(block_at(&frame, id), [0, 500 + crate::engine::blocks::SQUARE, -1000], "over and down");
         assert_eq!(frame.player_position().map(|at| at[1]), Some(500 - crate::engine::blocks::HOLD_AT), "he stays");
-        assert!(frame.player_hold().is_none(), "and lets go once it lands");
+        assert!(frame.player_hold().is_none(), "and lets go");
+    }
+
+    #[test]
+    fn a_tap_of_the_button_shoves_a_block_a_square() {
+        use crate::engine::blocks::{Doing, EDGE_CLIP, HOLD_AT, SQUARE};
+        for (from, to, goes) in [(0, 5000, true), (100, 5000, true), (0, 1200, false)] {
+            let (mut frame, id) = with_block(500, to);
+            frame.blocks.get_mut(&id).expect("block").place([0, 500, from], [0; 3]);
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 1);
+            if from == 0 {
+                frame.queue_input(InputEvent::release(InputButton::Action));
+            }
+            tick(&mut frame, 2);
+            assert_eq!(frame.player_hold().map(|hold| hold.doing), Some(Doing::Shoves { tapped: true }), "one that is not at his height too");
+            assert_eq!(clip_of(&frame), Some(EDGE_CLIP));
+            run(&mut frame, 3, 13);
+            assert_eq!(frame.blocks[&id].base()[1], 500, "his arms come first");
+            run(&mut frame, 16, 100);
+            assert_eq!(frame.blocks[&id].base()[1], if goes { 500 + SQUARE } else { 500 });
+            assert_eq!(frame.player_position().map(|at| at[1]), Some(500 - HOLD_AT), "he stays");
+            assert!(frame.player_hold().is_none());
+        }
+    }
+
+    #[test]
+    fn he_loses_a_block_that_falls_as_he_pushes_it() {
+        use crate::engine::blocks::{HOLD_AT, SQUARE};
+        let (mut frame, id) = with_block_on(500, &[(0, -5000, 5000, -5000, 1000), (-400, -5000, 5000, 1000, 5000)]);
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        run(&mut frame, 2, 150);
+        assert_eq!(block_at(&frame, id), [0, 500 + SQUARE, -400], "a whole push, and down");
+        assert!(frame.player_hold().is_none());
+        assert!(frame.player_position().is_some_and(|at| at[1] >= 500 + SQUARE - HOLD_AT));
     }
 
     #[test]
@@ -10630,7 +10672,7 @@ pub(crate) mod tests {
                 frame.player_hold().copied()
             })
             .expect("the blow rolled it");
-        assert!(hold.struck && hold.path == Some(crate::engine::blocks::FLIP_PATH));
+        assert!(hold.struck() && hold.path == Some(crate::engine::blocks::FLIP_PATH));
         assert_eq!(frame.player_position().map(|at| at[1]), Some(600 - crate::engine::blocks::HOLD_AT), "he stands at it");
         run(&mut frame, 31, 120);
         let turned = frame.script_place(id).expect("block");

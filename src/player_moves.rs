@@ -205,6 +205,9 @@ pub struct PlayerMoves {
     pub fidget_ticks: u64,
     /// How long his clip of taking hold of a block takes, in ticks.
     pub grab_ticks: u64,
+    /// The same for leaning on it, and for shoving it.
+    pub lean_ticks: u64,
+    pub shove_ticks: u64,
     /// How long his clip after a blow rolled a block over takes, in ticks.
     pub flip_ticks: u64,
     /// The same when it tipped the block up a wall.
@@ -855,8 +858,10 @@ impl PlayerMoves {
         }
         let fidget = MonsterClip::read(animation, FIDGET_CLIP, 0x1000, FIDGET_BLEND, 0);
         let fidget_ticks = fidget.map_or(0, |clip| (clip.duration() / 100 + FIDGET_BLEND) as u64 * 2);
-        let grab = MonsterClip::read(animation, crate::engine::blocks::GRAB_CLIP, 0x1000, i64::from(crate::engine::blocks::GRAB_BLEND), 0);
-        let grab_ticks = grab.map_or(0, |clip| (clip.duration() / 100 + i64::from(crate::engine::blocks::GRAB_BLEND)) as u64 * 2);
+        use crate::engine::blocks;
+        let [grab_ticks, lean_ticks, shove_ticks] = [(blocks::GRAB_CLIP, blocks::GRAB_BLEND), (blocks::LEAN_CLIP, blocks::LEAN_BLEND), (blocks::EDGE_CLIP, blocks::LEAN_BLEND)]
+            .map(|(clip, blend)| (MonsterClip::read(animation, clip, 0x1000, i64::from(blend), 0), i64::from(blend)))
+            .map(|(clip, blend)| clip.map_or(0, |clip| (clip.duration() / 100 + blend) as u64 * 2));
         let [flip_ticks, tip_ticks] = [crate::engine::blocks::FLIP_CLIP, crate::engine::blocks::TIP_CLIP]
             .map(|clip| MonsterClip::read(animation, clip, 0x1000, 0, 0).map_or(0, |clip| (clip.duration() / 100) as u64 * 2));
         let hand_radius = hands.map(|hand| hand.map_or(0, |hand| hand.radius));
@@ -899,7 +904,7 @@ impl PlayerMoves {
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, lean_ticks, shove_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

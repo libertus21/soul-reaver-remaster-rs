@@ -17,13 +17,13 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 80%** `████████░░` · **1:1 with the original: 65%** `██████░░░░`
+**Playable: 80%** `████████░░` · **1:1 with the original: 66%** `██████░░░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
 | [World and levels](docs/state.md#world-and-levels) | `████████░░` | 87% | 75% | 6 · 2 · 0 |
 | [Realms](docs/state.md#realms) | `██████████` | 100% | 100% | 5 · 0 · 0 |
-| [Raziel's movement](docs/state.md#raziels-movement) | `█████████░` | 90% | 81% | 9 · 2 · 0 |
+| [Raziel's movement](docs/state.md#raziels-movement) | `█████████░` | 95% | 90% | 10 · 1 · 0 |
 | [Animation](docs/state.md#animation) | `█████████░` | 90% | 80% | 4 · 1 · 0 |
 | [Combat and weapons](docs/state.md#combat-and-weapons) | `████████░░` | 86% | 73% | 11 · 4 · 0 |
 | [Monsters](docs/state.md#monsters) | `███████░░░` | 78% | 60% | 15 · 9 · 1 |
@@ -34,7 +34,7 @@ Soul Reaver 1:
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 129 lines** | | **80%** | **65%** | 85 · 37 · 7 |
+| **All 129 lines** | | **80%** | **66%** | 86 · 36 · 7 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.

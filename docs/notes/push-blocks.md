@@ -50,6 +50,20 @@ body of 3 to 5 bones: with 2 their masks do not read.
 
 ## 3. A push
 
+**Taking hold.** The button starts clip 21 (blend 6) and puts him at his
+distance. What he does at its end depends on the button and the block:
+
+| At the end of clip 21 | What he does |
+|---|---|
+| The button is held, and the block is less than 640 away and at most 15 above or below | he leans on it: clip 20 once (blend 3, 78 ticks), then holds with clip 22 (blend 2) |
+| Otherwise | he shoves it: clip 23 (blend 3), and when the clip is at 400 the block goes a square with path 6, over an edge too. If it cannot go he stops at once |
+
+So a tap of the button moves a block one square, and one that is 15 to 255
+above or below him can only be shoved. He moves a block only from clip 22.
+Letting go of the button in clip 20 or 22 lets go of the block, and so does a
+block that is no longer at his height, as one that fell. His head plays its own
+clip as he holds, pushes, pulls or shoves with a tap.
+
 **Raziel's side.** In his push state, the direction pressed asks the block
 for a path:
 
@@ -65,13 +79,13 @@ along t. Looking at the block, (−t₁, t₀) is his right, so path 2 goes righ
 and path 3 left. Which button sends which message is not read; the engine
 goes by the axis.
 
-Before a sideways or backward move, a probe looks at the floor beside or
-behind him, and he moves only if that answer allows it.
+Before a sideways or backward move, a probe from the middle of his body, where
+he stands, goes 704 the way of the move and then 640 down. Nothing may be in
+the way and there must be a floor.
 
 **Over an edge.** A push answered with bit `0x2` but not `0x4` is an edge:
 he plays clip 23 (`0x17`) and asks the block for path 6. When clip 23 ends
-he leaves the push state. He enters the
-state with clip 21 when he grabs a block.
+he leaves the push state, also when the block still falls.
 
 **The block's side.** A block takes the push message (direction, path,
 who):
@@ -82,7 +96,8 @@ who):
 3. It checks the move:
    - The push message clears the flip mode (bit `0x8` of its state); only a
     flip sets it.
-  - Blocks stacked on it must be free to go too.
+   - Blocks stacked on it must be free to go too: a line from the middle of each, 320
+     above its base, to 704 ahead.
    - A line goes from its middle, 160 above its base, to 704 ahead (`0x2C0` a
      square of the axis). A face or object there is a wall. Otherwise a second line
      goes 640 down from that end, for a floor. The wall of a room may so stand up to
@@ -100,11 +115,13 @@ who):
        - in the flip mode the block goes over the edge with path 14;
        - any other path starts as asked.
        A steeper floor below refuses the move.
-     - A floor: the move goes on.
+     - A floor, up to 480 under the base: the move goes on if it is level (`0xFFD` to
+       `0x1003`). Where it is lower, the block falls after its path.
    - Some objects can stand in the square ahead, ±320 around: those with
-     the object flag `0x80000`, not hidden, and whose query 0 lacks bit
-     30. A probe 1344 (`0x540`) ahead then refuses the move if it hits.
-   - The flat case with a block on a slope probes its own corners first.
+     the object flag `0x80000` (the monsters, and the souls), not hidden, and whose query 0
+     lacks bit 30. A line 1344 (`0x540`) ahead from the block's middle then refuses
+     the move if it hits.
+   - A block that stands on a slope of 26 degrees does not go along it.
    - Which of these branches each retail puzzle takes is not checked.
 4. A good move:
    - keeps where it started (`+0x12`..`+0x16` of its state);
@@ -112,7 +129,10 @@ who):
    - answers with bits `0x1` (accepted), `0x2` (moving) and `0x4` (a plain
      move) or `0x8` (over an edge).
 5. While it moves, the clip runs. When its section pauses, the block is put
-   back on the grid and is free again (mode `0x1`).
+   back on the grid (640 across, 160 up and down) and is free again (mode `0x1`).
+6. With no floor under it, it falls by 10 a frame² from a stand, or from 50 a frame after
+   path 14 and for the objects with the flag `0x400` (`tubblka` and `tubsca`). Its top speed
+   is 640 a frame.
 
 ## 4. A roll
 
@@ -170,8 +190,8 @@ blow, not by a hold:
   Raziel and the other blocks collide with it.
 - Taking hold: the button, with a block nearer than 525, at most 255 above or
   below, and within `0x3C7` of his facing. He stands 461 from its centre on
-  the nearest side, faces it, plays clip 21 (blend 6), then holds clip 22.
-  Letting go of the button lets go of the block.
+  the nearest side, faces it and plays clip 21. Then he leans on it, holds it or
+  shoves it as in §3 (`blocks::Doing`).
 - Forward, from his own facing (`ledges.md`), pushes it (clip 46), back pulls
   it (clip 31). Some walls stop only blocks, or only him while he moves one
   (`terrain-groups.md`). Right and left
@@ -179,15 +199,18 @@ blow, not by a hold:
   of 640 in its clip's keys as ticks (92, 82, 102), and he goes with it. A
   move starts when:
   - the level, or the top of another block, has a floor 704 ahead of the
-    block's base, at most 160 below;
+    block's base, level and at most 480 below. From more than 80 down it falls there after its
+    path, and he lets go;
   - the original's line, 160 above its base to 704 ahead, meets no wall and no
     other block;
   - no block is moving;
-  - unless he pushes, the same holds for his own square along the move: other blocks
+  - no live monster stands in the next square, or there is room behind it;
+  - unless he pushes, his own way is free and has a floor: other blocks
     stop him there, and he can stand on them.
-- A push where that floor is more than 160 down, however far, goes over the edge:
+- A push where that floor is more than 480 down, however far, goes over the edge:
   he plays clip 23 and stays, and the block goes one square in 62 ticks
-  (path 6), then falls to the floor. He lets go once it lands.
+  (path 6), then falls to the floor. He is free when the clip ends. He cannot move one
+  sideways over an edge.
 - Each move follows its clip of `PATHS.SRA`, a key a tick (`blocks::Paths`).
 - What is stacked on a block goes along as it moves, also over an edge and down. In the
   original each thing remembers the object that it rests on and follows it. Every block of
@@ -217,18 +240,16 @@ blow, not by a hold:
 
 ## Limits
 
-- **The fall is ours:** Raziel's gravity and top speed. After path 14 it starts at 50 a
-  frame, as in KAIN2.
-- **Edges:** with no floor at all below the original lets the block go; ours
-  refuses. The slope of the floor below is not checked. Raziel lets
-  go when the block lands, not when clip 23 ends.
-- **Not checked:** the line 320 ahead of Raziel before he takes hold, and the
-  second look, 1344 ahead, when some objects stand in the next square. A floor
-  between 160 and 480 down is an edge here, and a plain move in the original.
+- **Edges:** with no floor at all below, in his unit or the next ones, the original lets
+  the block go, out of the level; ours refuses.
+- **Not checked:** the line 320 ahead of Raziel before he takes hold. A soul that is not a
+  monster's body does not count as a creature in the next square, and what query 0 says with
+  bit 30 was not read: here a dead monster does not count.
+- **Slopes:** the rule for a block that itself stands on a slope is not done. At the start
+  of the released levels, none of the ways of the 89 blocks is refused for a slope.
 - **Between units** is ours: how the original hands a block over was not read. A blow
   does not roll one through a doorway, and a script does not draw, hide or move one
   that came from another unit.
 - **Not done, and not needed:** `object.26 = 1` locks a block and `object.27 = 1` unlocks it (state
   bit `0x2000`). No script of the released levels, the cut ones or the demo does it to a block.
-- **Not read yet:** the record's two words, and the exact probe of the
-  stacked blocks.
+- **Not read yet:** the record's two words.

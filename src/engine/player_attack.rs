@@ -223,6 +223,8 @@ pub(crate) mod tests {
             hand_radius: [47; 2],
             fidget_ticks: 0,
             grab_ticks: 0,
+            lean_ticks: 0,
+            shove_ticks: 0,
             flip_ticks: 0,
             tip_ticks: 0,
             gaits: None,
