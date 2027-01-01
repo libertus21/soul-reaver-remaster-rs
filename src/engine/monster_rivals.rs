@@ -253,8 +253,11 @@ mod tests {
         assert_eq!(brain.enemy().map(|record| record.fresh), Some(true));
         brain.switch(2);
         brain.run_pending_entry();
+        let before = brain.setup.behaviour;
+        brain.setup.triggered_behaviour = before + 1;
         brain.think([0; 3], &prey(-500), None, &CollisionMesh::default());
         assert!(matches!(brain.state(), 24 | 25), "it notices it: {}", brain.state());
+        assert_eq!(brain.setup.behaviour, before, "only Raziel changes that");
         brain.knows_only(|who| who != near);
         brain.picks_enemy();
         assert_eq!(brain.rival(), Some(far));

@@ -114,9 +114,12 @@ unit stay hostile. The message `0x100000D` about a death was not followed.
    state 13; otherwise turn toward it.
 
 **The notice message.** A new enemy record sends one message before the state
-runs. State 2 answers it after the steps above, so it wins over them:
-- the current behaviour becomes the **triggered behaviour** (command 2);
-- the state becomes 24 (closer than the notice range) or 25.
+runs. States 2 and 5 answer it after the steps above, so it wins over them: the state becomes 24 (closer than
+the notice range) or 25.
+
+**Of Raziel**, and of no other monster, the message does more, whatever the state is: the current behaviour
+becomes the **triggered behaviour** (command 2), if there is one. When one that runs away has lost its enemy,
+its first behaviour comes back.
 
 **States 24 and 25.** Both turn toward the enemy at the variant's turn rate.
 State 24 lasts the alert time; state 25 lasts one clip. Both go to state 13, or

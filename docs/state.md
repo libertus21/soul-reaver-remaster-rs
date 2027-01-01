@@ -104,7 +104,7 @@ python -B tools/py/progress.py --write
 - [ ] Villagers that cower before an enemy, and that watch him
 - [x] What a monster does before it notices him: rests, walks about, rounds by marks ([notes](notes/monster-wander.md))
 - [x] Monsters that keep off ground that hurts them, stop at a deep edge and go down a lower one ([notes](notes/monster-wander.md))
-- [~] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
+- [x] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
 - [~] Skinners that go under the ground ([notes](notes/monster-burrow.md))
 - [~] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
 - [~] Vampires that hold on to a wall and leap at him ([notes](notes/monster-cling.md))

@@ -10,7 +10,7 @@ use crate::engine::rahab::Rahab;
 use crate::engine::zephon::Zephon;
 use crate::engine::melchiah::Melchiah;
 use crate::engine::flame_thrower::{Jet, FIRING};
-use crate::engine::monster_ambush::{HIDING, SPRINGING};
+use crate::engine::monster_ambush::{HIDING, NONE, SPRINGING};
 use crate::engine::monster_burrow::Burrow;
 use crate::engine::monster_lurk::{Lurk, LURKING};
 use crate::engine::monster_cling::Cling;
@@ -727,7 +727,11 @@ impl MonsterBrain {
         let enemy = self.enemy();
         self.thirsty &= enemy.is_some();
         let called = std::mem::take(&mut self.called);
-        let notice = enemy.filter(|record| record.fresh).map(|record| {
+        // Each new enemy is told apart, also one that is not the one it goes for.
+        let of_him = self.is_enemy() && self.sensed.is_some_and(|record| record.fresh);
+        let others = self.rivals.iter().filter(|rival| rival.enemy).map(|rival| rival.record);
+        let new = enemy.into_iter().chain(self.sensed.filter(|_| of_him)).chain(others).find(|record| record.fresh);
+        let notice = new.map(|record| {
             match self.setup.variant.notice_range {
                 Some(range) if !called && i64::from(range) > record.distance => 24,
                 _ => 25,
@@ -781,7 +785,7 @@ impl MonsterBrain {
             FLEEING => self.flee(position, prey, enemy, allowed, walls),
             WANDERING => self.wanders(position, prey, enemy, walls),
             LURKING => self.lurks(position, prey, enemy),
-            HIDING if self.digs() => self.hides_under(position, prey, enemy, notice.is_some()),
+            HIDING if self.digs() => self.hides_under(position, prey, enemy),
             HIDING => self.hides(position, prey, enemy),
             6 | SPRINGING | 13 if enemy.is_none() => self.switch(2),
             6 if self.ghost.eats => act.eats = self.eats(),
@@ -803,9 +807,11 @@ impl MonsterBrain {
             _ => {}
         }
         if let Some(state) = notice.filter(|_| calm) {
-            // Noticing the player also installs the triggered behaviour.
-            self.setup.behaviour = self.setup.triggered_behaviour;
             self.switch(state);
+        }
+        // Whatever it does, to notice Raziel calls up what it was placed for. Another monster does not.
+        if of_him && self.setup.triggered_behaviour != NONE {
+            self.setup.behaviour = self.setup.triggered_behaviour;
         }
         self.run_pending_entry();
         act

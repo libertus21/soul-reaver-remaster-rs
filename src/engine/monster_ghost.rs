@@ -245,7 +245,10 @@ impl MonsterBrain {
 
     /// State 19: away from the enemy, and from walls, until he is far.
     pub(super) fn flee(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, allowed: bool, walls: &CollisionMesh) {
-        let Some(record) = enemy else { return self.switch(2) };
+        let Some(record) = enemy else {
+            self.setup.behaviour = self.setup.initial_behaviour;
+            return self.switch(2);
+        };
         // One of its kind is nearer than the enemy: they go for him.
         if self.flocks() && self.ally.is_some_and(|ally| ally.distance < record.distance) && !self.weak() {
             return self.switch(1);
@@ -390,6 +393,17 @@ pub(super) mod tests {
         brain.suck(None);
         run(&mut brain, &mut at, &prey(-3000), 1);
         assert_eq!(brain.state(), FLEEING);
+    }
+
+    #[test]
+    fn when_it_has_lost_him_it_is_as_it_was_placed() {
+        let mut brain = wounded(10);
+        brain.setup.initial_behaviour = 2;
+        brain.switch(FLEEING);
+        brain.run_pending_entry();
+        brain.setup.behaviour = TIMID;
+        brain.think([0; 3], &prey(-90_000), None, &CollisionMesh::default());
+        assert_eq!((brain.state(), brain.setup.behaviour), (2, 2));
     }
 
     #[test]
