@@ -10,6 +10,7 @@
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::monster_fight::Play;
+use crate::monster_moves::MonsterClip;
 use crate::engine::climb;
 use crate::player_moves::{Gait, SwimTuning, Swims};
 
@@ -30,6 +31,8 @@ const MAX_SPEED: i64 = 256;
 const TURN: i64 = 32;
 const TILT: i64 = 48;
 const MAX_TILT: i64 = 0x800;
+/// Aiming, straight down or up.
+const MOST_AIMED: i64 = 0x400;
 /// The kick's alarm: 1500 clip time units, after its 5 blend frames.
 const KICK_ALARM_TICKS: u64 = (500 + 1500) / 50;
 /// The dart's alarm: 300 clip time units, after its 3 blend frames.
@@ -109,7 +112,12 @@ pub struct Buttons {
     pub jump_held: bool,
     pub crouch_pressed: bool,
     pub crouch_held: bool,
+    pub sneak_pressed: bool,
+    pub sneak_held: bool,
 }
+
+/// The pace of his clips when nothing slows them.
+const FULL: i64 = 0x1000;
 
 /// The bubbles that some of his bones leave in a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +171,8 @@ pub struct Swim {
     pub pelvis: [i64; 3],
     /// His tilt: `0` upright, `0x400` level, `0x800` head down.
     pub pitch: i64,
+    /// The same before he aimed something.
+    was_tilted: i64,
     pub facing: i64,
     /// His speed along his body (1/4096 units per 1/30 s frame), its
     /// acceleration (units per frame) and the speed it stops at (units).
@@ -176,8 +186,10 @@ pub struct Swim {
     pub stroke: Stroke,
     pub play: Play,
     plays: u64,
-    /// Ticks since the clip started.
-    ticks: u64,
+    /// Time since the clip started, in 1/4096 ticks of the full pace.
+    gone: u64,
+    /// How fast his clips and he go: slower with the sneak button, of 4096.
+    pace: i64,
     /// A kick asked for while kicking, or held at a dive's end.
     queued: bool,
     /// A coil asked for before the clip's second frame.
@@ -232,6 +244,7 @@ impl Swim {
             phase: Phase::Sink,
             pelvis: pelvis.map(|part| i64::from(part) << 12),
             pitch: 0,
+            was_tilted: 0,
             facing,
             speed: 0,
             accel: 0,
@@ -241,7 +254,8 @@ impl Swim {
             stroke: Stroke::Float,
             play: Play::new(0, &swims.float.motion, true, 0),
             plays: 0,
-            ticks: 0,
+            gone: 0,
+            pace: FULL,
             queued: false,
             coil_asked: false,
             rocks: 0,
@@ -279,7 +293,7 @@ impl Swim {
             Phase::Surface if self.stroke == Stroke::SurfKick && SURF_BREATH.contains(&time) => leaves(&LIMBS, 1, false),
             Phase::Dive if DIVE_BREATH.contains(&time) => leaves(&LIMBS, 1, false),
             Phase::Coil if self.stroke == Stroke::Dart && DART_BREATH.contains(&time) => leaves(&LIMBS, 6, true),
-            Phase::Coil if self.stroke == Stroke::Coil && self.ticks < COIL_BREATH => leaves(&LIMBS, 3, true),
+            Phase::Coil if self.stroke == Stroke::Coil && self.gone < COIL_BREATH << 12 => leaves(&LIMBS, 3, true),
             _ => None,
         }
     }
@@ -287,20 +301,43 @@ impl Swim {
     fn switch(&mut self, swims: &Swims, stroke: Stroke) {
         self.plays += 1;
         self.stroke = stroke;
-        self.ticks = 0;
+        self.gone = 0;
         let gait = stroke.gait(swims);
         self.play = Play::new(gait.clips[0], &gait.motion, gait.looping, self.plays);
     }
 
     /// `razSetSwimVelocity`.
     fn set_velocity(&mut self, target: i64, accel: i64) {
-        self.target = target;
+        self.target = target * self.pace >> 12;
         self.accel = if target << 12 < self.speed { -accel } else { accel };
     }
 
-    fn start_under(&mut self, swims: &Swims) {
+    /// He aims something, lying as his camera looks: `down` from level. He hangs where he is.
+    pub fn aims(&mut self, swims: &Swims, down: i64) {
+        self.start_under(swims);
+        self.was_tilted = std::mem::replace(&mut self.pitch, down.clamp(-MOST_AIMED, MOST_AIMED));
+    }
+
+    /// He has thrown it, or not.
+    pub fn aimed(&mut self, swims: &Swims) {
+        self.pitch = self.was_tilted;
+        self.start_under(swims);
+    }
+
+    /// He is free in the water: neither diving nor coiled.
+    pub fn is_free(&self) -> bool {
+        self.floats() || self.phase == Phase::Surface
+    }
+
+    /// He is under it, and can use his hands.
+    pub fn floats(&self) -> bool {
+        matches!(self.phase, Phase::Sink | Phase::Under)
+    }
+
+    pub fn start_under(&mut self, swims: &Swims) {
         self.phase = Phase::Under;
         self.rocks = 0;
+        self.pace = FULL;
         self.set_velocity(0, swims.tuning.under_deceleration);
         self.switch(swims, Stroke::Float);
     }
@@ -416,6 +453,11 @@ impl Swim {
     fn press(&mut self, tuning: &SwimTuning, swims: &Swims, buttons: Buttons) {
         match self.phase {
             Phase::Under => {
+                if buttons.sneak_pressed {
+                    self.pace = tuning.stealth;
+                } else if !buttons.sneak_held {
+                    self.pace = FULL;
+                }
                 self.coil_asked |= buttons.crouch_pressed;
                 if self.coil_asked && self.play.time() >= SECOND_FRAME {
                     self.coil_asked = false;
@@ -461,9 +503,9 @@ impl Swim {
 
     /// The speed has come to its target: the coil and the dart slow down.
     fn reached(&mut self, tuning: &SwimTuning) {
-        if self.target == tuning.coil_velocity {
+        if self.target == tuning.coil_velocity * self.pace >> 12 {
             self.set_velocity(0, tuning.coil_deceleration_out);
-        } else if self.target == tuning.shot_velocity {
+        } else if self.target == tuning.shot_velocity * self.pace >> 12 {
             self.set_velocity(0, tuning.shot_acceleration_out);
         }
     }
@@ -475,11 +517,31 @@ impl Swim {
         self.set_velocity(0, tuning.shot_acceleration_out);
     }
 
+    /// One tick of his clip.
+    pub fn goes_on(&mut self, swims: &Swims) {
+        let motion = &self.stroke.gait(swims).motion;
+        if self.pace == FULL {
+            self.play.advance(motion);
+        } else {
+            self.play.advance(&MonsterClip { speed: motion.speed * self.pace >> 12, ..motion.clone() });
+        }
+        self.gone += self.pace as u64;
+    }
+
+    /// How long the clip has gone, its blend with it, in its own time units.
+    pub fn clock(&self) -> u64 {
+        self.gone * 50 >> 12
+    }
+
+    /// Whether it has just gone so many ticks.
+    fn alarm(&self, ticks: u64) -> bool {
+        (self.gone - self.pace as u64..self.gone).contains(&((ticks << 12) - 1))
+    }
+
     /// The clip's tick, its alarm and its loop's end.
     fn play_on(&mut self, tuning: &SwimTuning, swims: &Swims, buttons: Buttons, at_surface: bool) {
-        self.play.advance(&self.stroke.gait(swims).motion);
-        self.ticks += 1;
-        if self.stroke == Stroke::Dart && self.ticks == DART_ALARM_TICKS {
+        self.goes_on(swims);
+        if self.stroke == Stroke::Dart && self.alarm(DART_ALARM_TICKS) {
             self.set_velocity(tuning.shot_velocity, tuning.shot_acceleration_in);
         }
         if self.stroke == Stroke::SurfKick && SURF_PUSH.contains(&self.play.time()) {
@@ -491,7 +553,7 @@ impl Swim {
                 self.pitch = (self.pitch + DIVE_TILT * T / 4096).min(MAX_TILT);
             }
         }
-        if self.stroke == Stroke::Kick && self.ticks == KICK_ALARM_TICKS {
+        if self.stroke == Stroke::Kick && self.alarm(KICK_ALARM_TICKS) {
             if buttons.jump_held {
                 self.set_velocity(tuning.under_velocity, tuning.under_kick_decel);
             } else {
@@ -598,7 +660,6 @@ impl Swim {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::monster_moves::MonsterClip;
 
     pub(crate) fn swims() -> Swims {
         let gait = |clip: usize| Gait {
@@ -631,6 +692,7 @@ pub(crate) mod tests {
                 surf_min_rotation: 256,
                 surf_max_rotation: 512,
                 surf_kick_decel: 3,
+                stealth: 2560,
             },
             float: gait(63),
             float_after_kick: gait(63),
@@ -724,6 +786,20 @@ pub(crate) mod tests {
         let mut swim = Swim::sink(&swims, [0, 0, -depth], 1024, 0, 0);
         swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
         (swims, swim)
+    }
+
+    #[test]
+    fn with_the_sneak_button_he_swims_slower() {
+        let after_a_kick = |sneaks: bool| {
+            let swims = swims();
+            let mut swim = Swim::sink(&swims, [0, 0, -2000], 1024, 0, 0);
+            swim.tick(&swims, Buttons::default(), 0, &[&open_water()]);
+            let held = Buttons { sneak_held: sneaks, jump_held: true, ..Buttons::default() };
+            swim.tick(&swims, Buttons { sneak_pressed: sneaks, jump_pressed: true, ..held }, 0, &[&open_water()]);
+            (0..20).for_each(|_| drop(swim.tick(&swims, held, 0, &[&open_water()])));
+            (swim.speed(), swim.clock())
+        };
+        assert_eq!((after_a_kick(false), after_a_kick(true)), ((48, 1050), (30, 656)));
     }
 
     #[test]

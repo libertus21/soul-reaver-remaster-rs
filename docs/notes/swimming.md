@@ -43,7 +43,7 @@ block. Speeds are units per 1/30 s frame.
 | 20, 21 | surface: least and most tilt | 256, 512 |
 | 22 | surface: kick deceleration | 3 |
 
-Word 8 (2560) is the stealth speed.
+Word 8 (2560) is how fast he goes with the sneak button, of 4096.
 
 ## 3. The states
 
@@ -82,6 +82,10 @@ When he no longer falls, the swim state starts. His tilt starts at `0`.
   - Forward tilts him head down; right turns him to the right.
 - Rising with bone 1 at the surface starts the surface state.
 - Bone 1 above the water is the fall state (clip 35).
+
+- The sneak button slows him to word 8 of 4096, 62 %: his clips at once, and his speed from
+  the next kick, stroke or coil on. Letting go under water ends it, and so does floating
+  again after the surface or a coil; at the surface it stays as it was.
 
 **At the surface.**
 
@@ -136,6 +140,36 @@ When he no longer falls, the swim state starts. His tilt starts at `0`.
 - Out of the water while coiled or darting, he leaps:
   - gravity, with 21 forward and 195 up;
   - clip 35, and the jump state.
+
+## 3b. What he does with his hands (CONFIRMED unless marked)
+
+| Button | Under water, also while he sinks | At the surface | Dive, coil |
+|---|---|---|---|
+| throw | aims, and throws when it is let go | nothing | nothing |
+| suck souls | sucks, and his legs swim on | nothing | ends it |
+| glyphs | the ring, where only the shift works | the same | nothing |
+| look | looks around, and swims on | the same | nothing |
+| action, attack | nothing | nothing | nothing |
+
+**The throw.** A weapon, the force bolt or that of the Soul Reaver, each with its record
+(`look.md` §3).
+
+- He hangs where he is: neither his speed nor the water moves him.
+- His legs play clip 63 (blend 16) and his head 61 (blend 3). Only his chest plays the clips of
+  the throw.
+- The camera goes to his shoulder by itself, without the look button, and he aims by hand. His
+  body turns to lie as the camera looked: upright when it looked level, at most straight
+  down or up (`0x400`). Which sign is down is INFERRED.
+- The limits of the aim count from there, and what he throws goes where the camera looks.
+  With a staff or a torch the camera looks `0xB8` (16°) higher than his chest (record `+0x1C`).
+- Crouching gives up a weapon. A bolt he cannot give up, on the ground neither.
+- At the end he has the tilt of before and floats.
+
+**The souls.** Only his chest plays the clips of `souls.md` §3, so he can kick and steer
+meanwhile. The surface, a dive and a coil end it. The ring does not open during it.
+
+**The ring.** He floats while it is open, and after it: also at the surface, where he has to come
+up again.
 
 ## 4. His tilt (INFERRED)
 
@@ -192,7 +226,11 @@ is a camera flag (`0x10000`).
   - `forward_with_the_button_held_dives_from_the_surface`;
   - `a_coil_and_a_dart_shoot_him_along_his_body`;
   - `a_dart_out_of_the_water_is_a_leap`;
-  - `the_surface_kick_pushes_at_its_event`.
+  - `the_surface_kick_pushes_at_its_event`;
+  - `with_the_sneak_button_he_swims_slower`;
+  - `under_water_he_aims_as_his_camera_looks_and_throws_from_where_he_hangs`;
+  - `his_legs_swim_on_while_he_sucks_souls`;
+  - `he_looks_around_as_he_swims`.
 - Headless:
   - `lost:aluka13`: walking into the pool, he sinks, kicks up, treads and
     swims along the surface.
@@ -205,9 +243,10 @@ is a camera flag (`0x10000`).
 CONFIRMED in the binary:
 
 - He swims with a weapon in his hand, and it stays there. A torch goes out.
-- With one of class 3 (urns, boulders) he does not swim. The original also slows him; ours
-  only leaves him on the bottom.
-- He can throw it from the water (not done here).
+- With one of class 3 (urns, boulders) he does not swim. On the bottom
+  his clips go at half their speed, and his walk takes him as far as ever. Here only the clip of
+  his walk does.
+- He can throw it from the water (§3b).
 - The action button does nothing while he swims: he cannot pick anything up.
 
 Tried headless from `fire2` with a torch: he swims up, leaps out into `fire3`, opens its
@@ -215,10 +254,8 @@ door and reaches `fire5` with the torch still in his hand, and out.
 
 ## Limits
 
-- Not reproduced yet:
-  - throwing, glyphs and soul eating in water.
-- The headless `--input-script` presses one button at a time, so the dive
-  (jump and forward together) is checked by the tests only.
+- With the sneak button his hands go as fast as ever while he sucks souls.
+- What he throws leaves from his hand without the bend of his chest, as on the ground.
 - The original does not colour the picture under water. The levels have a fog for it
   (`level-format.md` §3), which its code never reads, and only the camera, the bodies, the
   bubbles and the monsters ask for the height of the water. The bubbles and the splashes are in

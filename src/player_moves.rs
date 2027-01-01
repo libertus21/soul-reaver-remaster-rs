@@ -313,6 +313,8 @@ pub struct SwimTuning {
     pub surf_min_rotation: i64,
     pub surf_max_rotation: i64,
     pub surf_kick_decel: i64,
+    /// How fast he goes with the sneak button, of 4096.
+    pub stealth: i64,
 }
 
 /// The swim clips, each with the blend its state switches it in with.
@@ -364,6 +366,7 @@ fn swims(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Swims> {
         surf_min_rotation: word(20)?,
         surf_max_rotation: word(21)?,
         surf_kick_decel: word(22)?,
+        stealth: word(8)?,
     };
     let gait = |clips: [usize; 3], blend: u8| Some(Gait { looping: true, ..Gait::of(clips, blend, animation)? });
     let once = |clips: [usize; 3], blend: u8| Gait::of(clips, blend, animation);
@@ -559,6 +562,8 @@ pub struct TossMoves {
     pub speed: i64,
     /// How far he can aim it by hand: down and up, right and left.
     pub reach: [[i64; 2]; 2],
+    /// Swimming, his camera looks this much higher than his chest.
+    pub higher: i64,
     /// Bone 49, or the one of the Soul Reaver, at that time: its rotation (`0x1000` = 1) and its place.
     pub hand: [[i32; 4]; 3],
 }
@@ -566,7 +571,7 @@ pub struct TossMoves {
 fn toss(data: &[u8], block: usize, (class, bone): (usize, usize), model: &ObjectModel, animation: &SraAnimation) -> Option<TossMoves> {
     let table = u32_at(data, block + THROWS).filter(|&table| table != 0)?;
     let record = u32_at(data, table + 4 * (class - 1)).filter(|&record| record != 0)?;
-    let record = data.get(record..record + 0x1A)?;
+    let record = data.get(record..record + 0x1E)?;
     let gait = |clip: u8, blend: u8| Gait::of([usize::from(clip); 3], blend, animation);
     let half = |at: usize| i16::from_le_bytes([record[at], record[at + 1]]);
     let turned = |at: usize| (i64::from(half(at)) + 0x800 & 0xfff) - 0x800;
@@ -586,6 +591,7 @@ fn toss(data: &[u8], block: usize, (class, bone): (usize, usize), model: &Object
         leave_blend: record[9],
         speed: i64::from(half(0x18)),
         reach: [[turned(0x12), turned(0x10)], [turned(0x16), turned(0x14)]],
+        higher: i64::from(half(0x1C)),
         hand: rows(world.get(bone)?),
     })
 }

@@ -15,6 +15,7 @@ use crate::engine::realm::Plane;
 use crate::engine::scenes::PlayerOrder;
 use crate::engine::shatter::Splinters;
 use crate::engine::soundscape::Cue;
+use crate::engine::swim::Swim;
 
 /// The wave of force lifts a monster this much and throws it: across, and up.
 const LIFTED: i32 = 0x78;
@@ -44,10 +45,14 @@ impl FrameState {
         let Some(at) = self.player_position().filter(|_| self.guest_view.is_none()) else { return false };
         let asked = self.current_input.is_pressed(InputButton::Glyphs);
         let Some(mut ring) = self.ring.take() else {
-            let still = self.player_toss.is_none() && self.free() || self.player_swim.is_some();
+            let still = self.player_toss.is_none() && (self.free() || self.player_devour.is_none() && self.player_swim.as_ref().is_some_and(Swim::is_free));
             let ready = still && self.player_rite.is_none() && self.gate().is_none() && self.puppet.is_none() && !self.frozen;
             if asked && ready && !self.player_health.dying() {
                 self.ring = Some(Ring::open());
+                // In the water he floats then, also from its surface.
+                if let (Some(swim), Some(swims)) = (&mut self.player_swim, self.player_moves.swims.as_ref()) {
+                    swim.start_under(swims);
+                }
                 self.cue([Cue::ring_opens(at)]);
             }
             return self.ring.is_some();

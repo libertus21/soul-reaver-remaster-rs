@@ -167,7 +167,7 @@ impl Swing {
             torso: self.running(),
             sections: None,
             kept: false,
-            paced: None,
+            paced: None, chest: None,
         })
     }
 }

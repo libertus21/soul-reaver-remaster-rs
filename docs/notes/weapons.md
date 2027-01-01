@@ -189,7 +189,7 @@ calls its soul, which flies back (`souls.md` §2). Then it plays action `0x17` a
 ## 7. Throwing it (CONFIRMED unless marked)
 
 **Button.** While the special button is held he aims; when it is let go he
-throws. Crouching gives up. It is `Q`, as in the original. By a
+throws. Crouching gives up what he holds, but not a bolt. It is `Q`, as in the original. By a
 vampire he can run through, both buttons do §6.
 
 **The records.** His data block's `+0x14` points at a table of throw records,

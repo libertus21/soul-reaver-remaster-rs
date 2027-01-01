@@ -6,7 +6,8 @@
 
 - Only while the button is held.
 - He stands on the floor, in his idle clip, or he aims something he throws.
-  Swimming he can too (not done here).
+  Swimming he can too, under water and at the surface, and then he swims on. What he throws
+  there is always aimed this way ([swimming](swimming.md) §3b).
 - While he looks he does not walk. The aim button takes him straight to aiming, and
   he goes on looking.
 
@@ -63,6 +64,5 @@ Tried headless with the force bolt:
 
 ## Limits
 
-- Not in the water.
 - With a monster in his hand he throws it as before.
 - What leaves his hand starts where the clip has it, without the bend.

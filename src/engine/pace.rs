@@ -27,11 +27,13 @@ pub struct Pace {
     /// The last foot that came down in this gait.
     foot: Option<usize>,
     pub serial: u64,
+    /// Deep water holds his legs back: his clip goes at half its speed, and he as far.
+    pub drags: bool,
 }
 
 impl Pace {
     pub fn new(magnitude: i64, blend: u8, serial: u64) -> Self {
-        Self { gait: gait_index(magnitude), blend, first: 0, played: 0, foot: None, serial }
+        Self { gait: gait_index(magnitude), blend, first: 0, played: 0, foot: None, serial, drags: false }
     }
 
     pub fn clip(&self) -> usize {
@@ -60,12 +62,12 @@ impl Pace {
             *serials += 1;
             let blend = if magnitude < KEYBOARD_MAGNITUDE { CHANGE_BLEND } else { 0 };
             let first = GOES_ON[wanted][foot] * BLEND as u16;
-            *self = Self { gait: wanted, first, ..Self::new(magnitude, blend, *serials) };
+            *self = Self { gait: wanted, first, drags: self.drags, ..Self::new(magnitude, blend, *serials) };
         }
         let gait = GAITS[self.gait];
         let speed = gait_speed(gait, magnitude);
         let before = self.time();
-        self.played += PER_TICK * speed;
+        self.played += PER_TICK * speed >> u8::from(self.drags);
         self.foot = gaits.steps[self.gait].crossed(before, self.time()).or(self.foot);
         (speed * gait.forward) >> 12
     }
@@ -100,6 +102,12 @@ mod tests {
         // And from there he needs another one.
         pace.tick(0x1000, &gaits, &mut serials);
         assert!(!pace.is_full());
+    }
+
+    #[test]
+    fn in_deep_water_only_his_legs_are_slow() {
+        let mut pace = Pace { drags: true, ..Pace::new(0x1000, 0, 0) };
+        assert_eq!((pace.tick(0x1000, &gaits(), &mut 0), pace.clock()), (60, 25));
     }
 
     #[test]
