@@ -186,7 +186,7 @@ goes first (§5). `tools/py/bolt_kinds.py` prints the data.
 
 | It meets | What happens |
 |---|---|
-| a monster | what a blow of the blade takes, without a push; fire sets it alight |
+| a monster | what a blow of the blade takes; fire sets it alight. In the material realm it is thrown as by the force bolt ([force](force.md)) |
 | an object | the mark of a blow (`object.3C`), in both realms |
 | the same, or a part of the level, in the material realm | what the force bolt does: the mark `6A`, and a block slides |
 

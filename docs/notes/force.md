@@ -30,11 +30,16 @@ Its sphere (radius 107) is what meets things, and the first thing ends it.
 
 | It meets | What happens |
 |---|---|
-| a monster | a blow of `0x1000` that pushes it 200 in 4 frames |
+| a monster | a blow of `0x1000`, and in the material realm it is lifted by 120 and thrown away from Raziel, 100 across and 70 up, as by the wave of the glyph ([glyphs](glyphs.md)) |
 | a block to push | it slides a square ([push-blocks](push-blocks.md), path 6), if there is a way, and Raziel is not on it |
 | another object | the mark that `object.6A` reads |
 | a part of the level | the mark that `group.6A` reads, on its terrain group |
 
+- A monster that the blow kills, that is in the air already, that swims or is a boss is not
+  thrown. Walls, spikes, water and fire do to it what they do to one that he throws himself
+  ([vampire-deaths](vampire-deaths.md)). The bolt of the Soul Reaver throws it too.
+- The throw comes before a stun can begin. So one that the bolt leaves without health heals
+  again in the air, and is stunned only if it hits a wall and lands before it has healed.
 - The block goes along the longer axis of the flight, only if the other one is less
   than half of it.
 - Asking for a mark clears it, as with a blow ([struck things](struck-things.md)).
@@ -50,6 +55,10 @@ face along its way does not count is INFERRED.
 
 Monsters throw bolts too: [Rahab](rahab.md), and `morlock`, `aluka` and others ([monster-combat](monster-combat.md) §8c). Theirs hurt Raziel and leave no mark.
 
+Tried headless in `add7` from `-2324,-5400,930` with
+`wait:10,left:6,throw:20,wait:12,wait:6,wait:6,wait:6,wait:12,wait:30`: the `ronin` flies 900 away, hits the
+wall, loses most of its health and lands.
+
 ## Its light
 
 A ring that faces the camera, bright at its outer edge (radius 120) and black at the
@@ -60,9 +69,7 @@ It ends in a ring that grows from 20 to 512 (effect 23 of the rings) and sound 1
 
 ## Limits
 
-- He cannot throw it while he swims, as he can in the original.
-- Some monsters are also knocked in a way of their own; not done.
 - The door of `aluka20` wants a bolt that he throws from another unit. Bolts do go
   through doorways, but the place to throw it from was not found: from `aluka33` a
   grate stops it, from `aluka21` a pillar.
-- The other kind of bolt, which no level gives, is not done.
+- The other kind of bolt, which no level gives, is not done. Nobody can see it in the game.

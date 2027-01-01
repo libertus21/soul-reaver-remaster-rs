@@ -9,6 +9,7 @@ use crate::engine::glows::Shape;
 use crate::engine::glyphs::{self, Ring, Rite, Touched, Wave};
 use crate::engine::hum;
 use crate::engine::input::InputButton;
+use crate::engine::live::LiveId;
 use crate::engine::monster_hurt::Spell;
 use crate::engine::perception;
 use crate::engine::realm::Plane;
@@ -141,6 +142,23 @@ impl FrameState {
         std::mem::take(&mut self.touched)
     }
 
+    /// Force lifts a monster that is `at` a place and throws it away from `from`.
+    fn fling(&mut self, id: LiveId, at: [i32; 3], from: [i32; 3]) {
+        if let Ok(object) = self.live.get_mut(id) {
+            object.position[UP] += LIFTED;
+        }
+        self.throw_monster(id, perception::facing_toward(from, at) - 0x400, THROWN);
+    }
+
+    /// A bolt of Raziel, who is at `from`, has hit it: it is thrown as by the wave.
+    pub(super) fn bolt_flings(&mut self, id: LiveId, at: [i32; 3], from: [i32; 3]) {
+        let material = self.realm.player_plane() == Plane::Material;
+        let Some(brain) = self.monsters.get_mut(&id).filter(|_| material) else { return };
+        if brain.enchant(glyphs::FORCE, at, from) == Spell::Thrown {
+            self.fling(id, at, from);
+        }
+    }
+
     /// The wave goes on, and does its work on what it comes to.
     pub(super) fn tick_wave(&mut self) {
         let Some(mut wave) = self.wave.take_if(|_| !self.frozen) else { return };
@@ -162,12 +180,7 @@ impl FrameState {
                     let wound = brain.own_wound(id, super::WORLD_DROPS);
                     self.wound(wound);
                 }
-                Spell::Thrown => {
-                    if let Ok(object) = self.live.get_mut(id) {
-                        object.position[UP] += LIFTED;
-                    }
-                    self.throw_monster(id, perception::facing_toward(wave.at, at) - 0x400, THROWN);
-                }
+                Spell::Thrown => self.fling(id, at, wave.at),
             }
         }
         if wave.slot == glyphs::FIRE {
