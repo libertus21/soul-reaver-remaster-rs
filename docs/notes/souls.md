@@ -124,6 +124,33 @@ of a bar.
   and keeps to that place.
   The one of `train2` waits for the scene that makes it (flag `8` of its record).
 
+## 5. The soul of a human that is alive (CONFIRMED)
+
+**Who.** Villagers, `hunter` and `wrshp`. One whose health is `0x1000` or less, which is every villager, or
+one that kneels before him (`monster-combat.md` §8k). Not one that is dead or dying, or stone.
+
+**Where.** The nearest of them nearer than 512 across, from `0x63` below his feet to `0x280` above, and at
+most 60 degrees aside, up or down, as he presses the button. Not with something heavy in his hands.
+
+**Raziel.** He goes to 220 from it at once and faces it, and raises his hands with clip 94, whatever he
+holds. In all else it is the state of §3, and souls near him come too. What he gets plays no clip.
+
+**The human**, state 27:
+- It plays action `0x25` once and looks at him.
+- Its juice goes into him, `n * 0x1000 * 33 / 5000` a frame, `n` being its thousands as he began. So
+  whatever it had is his in 5 s. The `0x4000` of a villager is four fifths of a bar.
+- The pad shakes harder the less is left: big, `0x80 - 0x80 * left / (n * 0x1000)`, 15 frames.
+- With nothing left it falls over, dead, and sound 8 plays as for a soul. No soul rises, and its body
+  disappears. He closes his hands.
+- A blow that hits it ends it too. Of one killed then a soul rises with a quarter of what was left,
+  `0x1000` at most.
+
+**Let go** before that it collapses (state 9): action `0x1E`, and then action 5 over and over. After 60 s
+its juice is `0x4000`, and it gets up. Until then he can suck again, and if less than `0x2000` is left
+it dies at once and he gets nothing.
+
+In the engine: `monster_sip.rs`.
+
 ## Limits
 
 - A vampire's soul comes out when the water, the sun, fire or a spike kills it
@@ -138,6 +165,5 @@ of a bar.
   down there before the soul is back kills it again. Not here.
 - The green lights that wind in to him are in `particles.md` §21.
 - The line that looks for a wall goes from the point that draws it to its middle, not between the bones 2.
-- Sucking humans alive (their state 27) is not reproduced.
 - He stands while he sucks. Started from the walk, the original keeps his
   legs going.

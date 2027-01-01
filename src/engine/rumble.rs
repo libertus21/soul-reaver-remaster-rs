@@ -34,6 +34,11 @@ impl Shock {
     pub const HEART: Self = Self::heavy(0x80, 5 * FRAME);
     /// Something that he sucked in is his.
     pub const SWALLOW: Self = Self::heavy(0x80, 5 * FRAME);
+    /// He sucks at a human that is alive.
+    pub const fn sip(strength: i32) -> Self {
+        Self::heavy(strength, 15 * FRAME)
+    }
+
     /// The world goes from one realm to the other.
     pub const SHIFT: Self = Self::heavy(0x40, 15 * FRAME);
 

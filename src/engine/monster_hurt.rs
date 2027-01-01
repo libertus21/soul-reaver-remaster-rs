@@ -209,7 +209,7 @@ impl MonsterBrain {
         self.setup.moves.as_ref()?.variants.get(self.setup.variant_index)?.combat.as_ref()
     }
 
-    fn mortal(&self) -> bool {
+    pub(super) fn mortal(&self) -> bool {
         self.setup.model_flags & HUMAN != 0
     }
 
@@ -325,6 +325,12 @@ impl MonsterBrain {
                 self.switch(DYING);
             }
         }
+    }
+
+    /// All its health goes with its soul.
+    pub(super) fn loses_all(&mut self) {
+        self.hurt.lost = self.combat().map_or(0, |combat| combat.health) << 12;
+        (self.hurt.blow, self.hurt.push, self.hurt.souled) = (None, (0, 0, 0), true);
     }
 
     /// Lose the health of a blow and nothing else. Returns what is left.
@@ -453,7 +459,7 @@ impl MonsterBrain {
             return None;
         }
         (self.hurt.souled, self.hurt.waits) = (true, true);
-        Some(crate::engine::soul::HUMAN_JUICE)
+        Some(self.leftover())
     }
 
     /// `0x100000C`: the world reaches it. Its byte for that says whether it is
@@ -597,7 +603,7 @@ impl MonsterBrain {
 
     /// Stunned, it can be taken: not a monster that never breaks free.
     pub fn grabbable(&self) -> bool {
-        self.state() == STUNNED && !self.entry_pending() && self.combat().is_some_and(|combat| combat.hold_ms > 0)
+        self.state() == STUNNED && !self.entry_pending() && !self.is_faint() && self.combat().is_some_and(|combat| combat.hold_ms > 0)
     }
 
     /// `0x1000002`: in his grip, facing him (`facing` is its own angle).
@@ -971,6 +977,7 @@ impl MonsterBrain {
         match self.state() {
             GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING | FALLING => self.enter_grip(),
             REELING => self.react(position, true),
+            STUNNED if self.is_faint() => self.collapses(),
             STUNNED => {
                 let (stun, weak) = self.combat().map_or((0, 0), |combat| (ticks(combat.stun_ms), ticks(combat.weak_ms)));
                 // Dazzled, it stands so for twice as long.
@@ -987,7 +994,7 @@ impl MonsterBrain {
                 }
             }
             DYING if self.hurt.cause.is_some() => self.enter_agony(),
-            DYING if self.hurt.torn => {
+            DYING if self.hurt.torn || self.is_emptied() => {
                 self.fight.play = None;
                 if !self.play_action(FALL, false) {
                     self.stand();
@@ -1071,6 +1078,7 @@ impl MonsterBrain {
                     self.stand();
                 }
             }
+            STUNNED if self.is_faint() => self.lies_faint(playing),
             STUNNED if self.clock() <= self.hurt.stunned_until => {
                 if !playing && !self.play_action(STUN, false) {
                     self.stand();

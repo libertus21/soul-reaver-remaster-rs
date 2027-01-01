@@ -69,7 +69,7 @@ Raziel's senses look at every instance near him each frame. A liftable
 weapon (type bit `1`) is engaged when:
 
 - it is nearer than `0x200` across;
-- it is from `0xFF` below his feet to `0x280` above them;
+- it is from `0x63` below his feet to `0x280` above them;
 - no one else holds it.
 
 There is no angle check. With several in reach we take the nearest.

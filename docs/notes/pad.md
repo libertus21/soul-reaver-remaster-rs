@@ -104,6 +104,7 @@ What asks for it (a frame is `0x1000`):
 | A blow that lands on Raziel | small, 1, 9000 | CONFIRMED |
 | The world changes realm, in every frame of it | big, `0x40`, 15 frames | CONFIRMED |
 | Something that he sucked in is his (`souls.md` §3) | big, `0x80`, 5 frames | CONFIRMED |
+| He sucks at a living human (`souls.md` §5) | big, harder the less is left, 15 frames | CONFIRMED |
 | His heart, under half a bar in material (`player-health.md` §2) | big, `0x80`, 5 frames | CONFIRMED |
 | The camera shakes (`game.42.5D`) | big, half of the strength of 4096 but at most `0xFF`; its time, at least 4 frames | CONFIRMED |
 | `game.A2(a, b, c, d)`, 102 times in 19 units | small, a, b frames; big, c, d frames | CONFIRMED |

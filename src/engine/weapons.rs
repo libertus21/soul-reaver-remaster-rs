@@ -21,10 +21,11 @@ pub const LIFTABLE: u16 = 1;
 const STICKS: u16 = 0x200;
 /// A type bit: thrown, it breaks on whatever it meets.
 const BREAKS: u16 = 0x1000;
-/// His senses engage a liftable weapon nearer than this, from this far below
+/// His senses engage a liftable weapon, or a human whose soul he can suck,
+/// nearer than this, from this far below
 /// his feet to this far above them.
 pub const REACH: i64 = 0x200;
-pub const BELOW: i32 = -0xFF;
+pub const BELOW: i32 = -0x63;
 pub const ABOVE: i32 = 0x280;
 /// A monster placed dead (initial behaviour 13) by a weapon has the nearest one
 /// within this distance in it.
