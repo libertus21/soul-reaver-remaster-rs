@@ -28,8 +28,8 @@ const SPIN: u32 = 0x111;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
     Arrow,
-    /// With its sphere, and the way it was thrown.
-    Knife(i32, i64),
+    /// With its sphere, and its angles as it left the hand.
+    Knife(i32, [i16; 3]),
 }
 
 impl Thing {
@@ -93,10 +93,10 @@ impl Bolt {
 
     /// The angles of what has a model: an arrow looks where it flies, and a knife turns over.
     pub fn angles(&self) -> [i16; 3] {
-        let [up, _, along] = match self.thing {
-            Some(Thing::Knife(_, facing)) => [(self.age * SPIN / 2 % 4096) as i16, 0, facing as i16],
-            _ => self.missile.looks(),
-        };
+        if let Some(Thing::Knife(_, [up, side, along])) = self.thing {
+            return [((i32::from(up) + (self.age * SPIN / 2) as i32) & 0xfff) as i16, side, along];
+        }
+        let [up, _, along] = self.missile.looks();
         crate::pose::placed_angles(crate::pose::rotation_from_binary_angles(up.into(), 0.0, along.into()))
     }
 
@@ -136,6 +136,13 @@ pub fn halo(at: [f32; 3], age: u32) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_knife_turns_over_from_how_the_hand_had_it() {
+        let held = [4000, 300, 1700];
+        let knife = |age| Bolt { thing: Some(Thing::Knife(40, held)), age, ..Bolt::hostile([0; 3], [0, -900, 0], 100, 1, None) };
+        assert_eq!([0, 2, 4].map(|age| knife(age).angles()), [held, [177, 300, 1700], [450, 300, 1700]]);
+    }
 
     #[test]
     fn its_light_fades_in_and_sways() {

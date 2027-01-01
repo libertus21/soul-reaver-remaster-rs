@@ -90,13 +90,13 @@ python -B tools/py/progress.py --write
 - [x] Monsters that call their kind, and sluagh that are only brave in company ([notes](notes/monster-combat.md))
 - [x] Monsters of a kind that attack in turns, make room and do not walk through one another, nor through Raziel, whom their bodies push ([notes](notes/monster-combat.md))
 - [x] Hunters, villagers and vampires that take one another for enemies: they chase, fight and flee ([notes](notes/monster-perception.md))
-- [x] Blows, flames and shots that hurt any monster they touch, and nobody throws through another one ([notes](notes/monster-combat.md))
+- [x] Blows, flames and shots that hurt any monster they touch ([notes](notes/monster-combat.md))
 - [x] Vampires that a wraith has taken drink from Raziel ([notes](notes/monster-combat.md))
 - [x] Wraiths that enter the body of a dead vampire, and drowned ones that rise when the water goes ([notes](notes/weapons.md))
 - [x] Adult vampires with their own body, and each kind with its own size ([notes](notes/monster-params.md))
 - [x] Being thrown back, stunned, healing and dying
 - [x] Finding a way round what is between ([notes](notes/path-planner.md))
-- [~] Shots from far: arrows, bolts, knives, flames
+- [x] Shots from far: arrows, bolts, knives, flames ([notes](notes/monster-combat.md))
 - [x] Humans leave Raziel alone until he strikes them
 - [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))
 - [x] Weapons in the hands of humans, which fall when they die

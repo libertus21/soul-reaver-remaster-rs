@@ -288,7 +288,8 @@ The monster record's `+0x3C` points to a list of 16-byte records. The combat blo
 
 **When.** Chasing, and with behaviour 10 also in state 13, it goes to state 28 when it
 sees its enemy, the enemy is nearer than the record says, its number of the second is
-under the chance, and nobody it knows of stands nearer in front of it.
+under the chance, and nobody it knows of is in the way (§8f). In state 13 it first sees whether it
+dodges. One with behaviour 10 makes no other attack there: when it cannot throw, it only steps.
 
 **What flies** leaves the bone of the record, where it is in that frame. It goes 100 in every
 frame of 1/30 s and does not fall. Level it goes at the feet of its enemy, and up or down so that it comes to the
@@ -301,7 +302,7 @@ monster turns to its enemy, and after the last one it goes to state 13.
 | `morlock` | a bolt | 11 | 107 | like the force bolt of Raziel |
 | `aluka` | a bolt | 12 | 105 | flies with clip 9, ends with clip 10 and sound 13 at pitch -120 |
 | `alukabss` | a bolt | 10 | 105 | `rahab.md` |
-| `wrshp` 1 | the knife in its right hand | | its own | it turns `0x111` over in every frame |
+| `wrshp` 1 | the knife in its right hand | | its own | it turns `0x111` over in every frame, from how the hand held it |
 
 Every row has the same weapon record: damage `0x1000` and push 200 in 4 frames. The knife has
 its own, with the same numbers.
@@ -414,9 +415,11 @@ All body spheres of the monsters and bosses have the flag (`0x2000`) that this n
   it for an enemy (`monster-perception.md` §9). One that Raziel holds feels nothing.
 - An arrow, a bolt or a knife hurts the first one it meets, but not who threw it.
 - Flames burn only the enemy of the hunter: Raziel loses health, and a monster catches fire.
-- Nobody throws while another one that it knows stands nearer than its enemy, in front of it
-  and less than 200 to the side.
-- With a wall between the monster and the bone that throws, nothing flies.
+- Nobody throws while another one that it knows is nearer than its enemy, **behind** it and with a
+  place to the side, which has a sign, under 200. It looks like a mistake of the original: who
+  stands in front of it stops nothing, and is hit.
+- With a wall between the monster and its knife, the knife is lost. An arrow or a bolt is made in the
+  frame in which it flies, and the original cannot ask that of something new: it flies from the hand.
 
 In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hits` for those of other units.
 
@@ -443,8 +446,6 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
 - What it does before it notices Raziel is in `monster-wander.md`.
 
 **Differences from the original:**
-- An 11th monster at once runs in a straight line. Those that swim or climb find
-  only ways over floors (`path-planner.md` §6).
 - While a clip blends in, Raziel's spheres go straight from where they were to where the
   clip has them, instead of by the turn of the bones.
 - A boss does not give way to him.
@@ -464,8 +465,6 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
   The walls that stop its body do too, except for bosses (`engine-collision.md`).
 - Bodies do not burn or break. A dead human's soul comes out (`souls.md`).
 - A possessed vampire that drinks from another monster grows stronger, but that one loses nothing.
-- A knife begins to turn from upright, not from how the hand held it.
-  Raziel taking and throwing a stunned monster is (`vampire-grab.md`).
 - A monster placed in a unit that it may not be in waits there: it has no last allowed place.
 - Behind a warp gate nobody hears a call or counts as an ally.
 - A monster knows of its allies at every tick, not at its turn, and takes no account
@@ -473,7 +472,8 @@ In the engine: `MonsterBrain::swipe`, `FrameState::hurts`, and `Region::pass_hit
 - The soul lists no clip for its actions, so its state 25 still does not end.
 
 **Measured**, 10 s standing at the start: Raziel is hit in 19 of the game's
-units. In `fill1` a `morlock` hits for 18750 (`0xF00`) about once per second.
+units. With him 1100 from a monster for 500 ticks, `aluka` threw bolts in eight units, `morlock`
+in four and a `wrshp` its knife in `cathy25`; none had a wall at its hand. In `fill1` a `morlock` hits for 18750 (`0xF00`) about once per second.
 
 ## 10. UNKNOWN
 

@@ -602,9 +602,6 @@ impl MonsterBrain {
             let alone = self.flocks() && self.ally.is_none();
             return self.switch(if self.setup.behaviour == 9 { 5 } else if alone { FLEEING } else { 1 });
         }
-        if self.stands_off() && self.fires_at(&record) {
-            return self.switch(FIRING);
-        }
         if self.fight.play.is_none_or(|play| play.ended) {
             (self.fight.stepping, self.fight.dodging) = (false, false);
         }
@@ -619,7 +616,12 @@ impl MonsterBrain {
                 (self.fight.stepping, self.fight.dodging) = (true, true);
             }
         } else if !self.fight.dodging {
-            self.fight.attack = self.choose(&moves, &combat.attacks, position, prey, record);
+            if self.stands_off() && self.fires_at(&record) {
+                return self.switch(FIRING);
+            }
+            // One that strikes from far does nothing else.
+            let listed: &[usize] = if self.stands_off() { &[] } else { &combat.attacks };
+            self.fight.attack = self.choose(&moves, listed, position, prey, record);
             let attack = self.fight.attack.map(|index| &moves.attacks[index]);
             match self.evaluate(attack, position, prey, record, Some(walls)) {
                 Verdict::Attack => {
@@ -1196,5 +1198,24 @@ pub(crate) mod tests {
         brain.think(position, &prey(-600), None, &walls);
         assert!(brain.fight.dodging, "100 percent against a running attack");
         assert_eq!((brain.state(), brain.fight.doing), (13, 0));
+    }
+
+    #[test]
+    fn one_that_stands_off_dodges_before_it_throws_and_never_strikes() {
+        use crate::engine::flame_thrower::FIRING;
+        let decided = |doing: u16, chance: i8| {
+            let (mut brain, mut position) = (crate::engine::thrown::tests::thrower(false), [0; 3]);
+            run(&mut brain, &mut position, &prey(-400), 1);
+            enter(&mut brain, 13);
+            let mut moves = brain.setup.moves.as_deref().expect("moves").clone();
+            moves.ranged[0].chance = chance;
+            brain.setup.moves = Some(std::sync::Arc::new(moves));
+            (brain.setup.behaviour, brain.fight.roll, brain.fight.doing) = (10, 50, doing);
+            brain.think(position, &prey(-400), None, &CollisionMesh::default());
+            (brain.state(), brain.fight.dodging)
+        };
+        assert_eq!(decided(0, 100), (FIRING, false));
+        assert_eq!(decided(1 << 5, 100), (13, true), "it dodges a running attack");
+        assert_eq!(decided(0, 0), (13, false), "it has an attack with this distance, but leaves it");
     }
 }
