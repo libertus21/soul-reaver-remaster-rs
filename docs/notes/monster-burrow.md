@@ -14,7 +14,8 @@ marks where the sting of Zephon comes out (`zephon.md`). Besides `cathy55` only 
 
 On soft ground it plays clip 23 once and goes down. Then it is under the ground, and is not drawn. With
 behaviour 8 it turns to its enemy at its usual rate, and springs (state 21) when he is within the
-distance of command 22. The mark of command 12, the cone and command 25 do not count.
+distance of command 22. The mark of command 12, the cone and command 25 do not count. Nothing of this
+happens while it does not know of Raziel: a human that passes does not bring it out.
 
 On hard ground it does not wait: it goes to state 5 and walks about (`monster-wander.md`). So do those
 of `stone3` and `stone7`.
@@ -36,13 +37,19 @@ not, or if that place is not good, it springs.
 It is drawn again, the pad vibrates (strength 0x40, 30 frames), and it plays the attack of its spring
 (`monster-ambush.md` §2). From when it begins to go down until that attack is over nothing touches it.
 
+While it goes down and while it comes out, what is under the plane of the face that it stands on is cut off. The
+plane is taken when it begins, and does not follow it.
+
 ## 5. Differences
 
-- The original cuts the model at the plane of the ground while it goes down and comes out. Here the
-  ground hides that part, so it would show from below or past an edge.
+- In the original one that loses its enemy under the ground goes to rest there, unseen and out of reach, until it
+  chases somebody again. It looks like a mistake. Here it comes out.
 
 ## 6. Checked
 
 Without a window, with Raziel 3000 away: they go down, come up 140 to 190 from him and spring, in
 `out1`, `stone1` and `stone5`. With him 700 away from the one that waits in `stone5`, it springs from
 under the ground.
+
+In the window, in `stone5` with him 2200 from one: its hands, head and body come out of the floor beside him, cut
+clean at the ground.

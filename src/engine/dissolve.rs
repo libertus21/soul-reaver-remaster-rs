@@ -163,6 +163,17 @@ impl Cut {
         })
     }
 
+    /// The part of `mesh` that is over the plane, as it was.
+    pub fn over_it(&self, mesh: &MeshData) -> MeshData {
+        let mut kept = MeshData { lit: mesh.lit, marks: mesh.marks.clone(), ..MeshData::default() };
+        for face in mesh.indices.chunks_exact(3) {
+            let corners: Vec<Corner> = face.iter().map(|&corner| Corner::of(mesh, corner as usize, self)).collect();
+            let material = mesh.material_indices.get(face[0] as usize).copied().unwrap_or(1);
+            add(&mut kept, &half(&corners, 0.0, true), material);
+        }
+        kept
+    }
+
     /// What is left of `mesh`, with the edge in its own colour.
     pub fn leaves(&self, mesh: &MeshData) -> MeshData {
         let mut left = MeshData { lit: mesh.lit, marks: mesh.marks.clone(), ..MeshData::default() };
@@ -282,6 +293,15 @@ mod tests {
             ((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])).abs() / 2.0
         })
         .sum()
+    }
+
+    #[test]
+    fn of_one_in_the_ground_only_what_is_over_it_is_left() {
+        let ground = Sieve::facing([0, 0, 7], [900, 900, 530]).unwrap();
+        let left = ground.cut([0, 0, 500]).over_it(&body());
+        assert!((area(&left, |_| true) - 7_000.0).abs() < 1.0);
+        assert!(left.positions.iter().all(|at| at[2] >= 30.0) && left.lit && left.plain_from.is_none());
+        assert!(ground.cut([0, 0, 400]).over_it(&body()).indices.is_empty(), "all of it is under");
     }
 
     #[test]

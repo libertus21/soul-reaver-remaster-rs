@@ -2541,8 +2541,9 @@ impl FrameState {
         let stone = monster.map_or(0, MonsterBrain::stone);
         let dissolving = monster.and_then(MonsterBrain::dissolving);
         let sieve = monster.and_then(MonsterBrain::sieve);
+        let sunk = monster.and_then(MonsterBrain::sunk_in);
         let faint = self.haze(id);
-        Shine { shaded, charred, stone, faint, dissolving, sieve, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
+        Shine { shaded, charred, stone, faint, dissolving, sieve, sunk, ..self.cast.part(id).map(|part| part.shine).unwrap_or_default() }
     }
 
     /// Take the player out of a script's hands.

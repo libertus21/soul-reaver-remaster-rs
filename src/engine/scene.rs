@@ -996,6 +996,9 @@ impl SceneAssets {
                     if let Some(cut) = shine.dissolving.and_then(|body| self.cut(object, posed_by_id.get(&id).copied(), body)) {
                         data = cut.leaves(&data);
                     }
+                    if let Some(ground) = shine.sunk {
+                        data = ground.cut(placed).over_it(&data);
+                    }
                     if let Some(sieve) = shine.sieve {
                         data = sieve.shows(&data, placed);
                     } else if let Some(pulse) = shine.pulse {
