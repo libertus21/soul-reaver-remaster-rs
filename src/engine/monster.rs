@@ -16,7 +16,7 @@ use crate::engine::monster_lurk::{Lurk, LURKING};
 use crate::engine::monster_cling::Cling;
 use crate::engine::monster_vault::Vault;
 use crate::engine::monster_fight::{Fight, MonsterAct};
-use crate::engine::monster_ghost::{Ghost, FLEEING};
+use crate::engine::monster_ghost::{Ghost, Pull, FLEEING};
 use crate::engine::monster_swim::Swim;
 use crate::engine::monster_wander::{Wander, WANDERING};
 use crate::engine::drinking::{self, DRINKING};
@@ -558,7 +558,12 @@ impl MonsterBrain {
             2 if !self.stays && !self.cling.holds() => self.rest(),
             3 | 7..=17 | 29 => {}
             FALLING if self.falls() => self.enter_hurt(self.home),
-            23 => self.fall_dead(),
+            23 => {
+                self.fall_dead();
+                if self.is_human() && !self.corpse() {
+                    self.leaves_maggot();
+                }
+            }
             _ => self.stand(),
         }
         if self.state == 24 {
@@ -703,8 +708,11 @@ impl MonsterBrain {
         if self.kain_thinks(position, prey, &mut act) {
             return act;
         }
-        if let Some([x, y, z]) = self.drawn(position) {
-            (act.step, act.rises) = ([x, y], z);
+        if let Some(pull) = self.drawn(position, walls) {
+            match pull {
+                Pull::Step([x, y, z]) => (act.step, act.rises) = ([x, y], z),
+                Pull::Place(place) => (act.step, act.put) = ([0; 2], Some(place)),
+            }
             return act;
         }
         let known = self.enemy();

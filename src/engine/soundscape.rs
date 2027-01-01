@@ -115,6 +115,11 @@ impl Cue {
         }
     }
 
+    /// A soul or a ghost reaches whoever sucks it in.
+    pub const fn swallowed(at: [i32; 3]) -> Self {
+        Self::new(8, -450, 80, 3500, at)
+    }
+
     /// Zephon burns or loses a leg.
     pub const fn cries(at: [i32; 3]) -> Self {
         Self::new(0x172, 0, 90, 15500, at)

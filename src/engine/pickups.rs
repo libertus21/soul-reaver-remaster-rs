@@ -198,9 +198,10 @@ mod tests {
             frame.pickups().map(|(id, _)| id).collect::<Vec<_>>().into_iter().for_each(|id| frame.forget_pickup(id));
             (frame.energy.now, frame.energy.most, left)
         };
-        assert_eq!(take(Gift::Energy(1)), (0, 0, 1), "he has no room for it");
+        assert_eq!(take(Gift::Energy(1)), (0, 0, 0), "without a glyph there is none");
         let fire = Gift::Glyph { abilities: 1 << 22, room: 8 };
         assert_eq!(take(fire), (8, 8, 0));
+        assert_eq!(take(Gift::Energy(1)), (8, 8, 1), "he has no room for it");
         assert_eq!(take(fire), (8, 8, 0), "a second one only goes away");
         assert_eq!(take(Gift::Room(50)), (52, 52, 0));
         assert_eq!(take(Gift::Recharge), (52, 52, 1), "it stays");

@@ -420,6 +420,7 @@ impl MonsterBrain {
         if self.stays_dead() {
             (self.hurt.kept, self.hurt.waits) = (false, false);
             self.fall_dead();
+            self.leaves_maggot();
         }
     }
 
@@ -964,6 +965,9 @@ impl MonsterBrain {
 
     /// The entries of the states a blow leads to.
     pub(super) fn enter_hurt(&mut self, position: [i32; 3]) {
+        if self.state() == DYING {
+            self.ghost_falls();
+        }
         match self.state() {
             GRABBED | THROWN | IMPACT | BREAK_HOLD | LANDING | FALLING => self.enter_grip(),
             REELING => self.react(position, true),

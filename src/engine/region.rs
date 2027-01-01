@@ -369,11 +369,13 @@ impl Region {
             }
         }
         let mut all = main.monsters_from_afar([0; 3]);
+        all.extend(main.souls_from_afar([0; 3]));
         let mut calls = vec![main.take_calls()];
         for (name, shift) in &beside {
             let unit = self.units.get_mut(*name);
             calls.push(unit.map_or(Vec::new(), |unit| {
                 all.extend(unit.monsters_from_afar(*shift));
+                all.extend(unit.souls_from_afar(*shift));
                 unit.take_calls()
             }));
         }

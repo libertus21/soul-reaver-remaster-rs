@@ -16,6 +16,8 @@ impl FrameState {
         }
         let haze = if let Some(soul) = self.souls.get(&id) {
             soul.haze(&self.realm)
+        } else if let Some((spectral, haze)) = self.maggot(id) {
+            fading::one_realm(haze, spectral, &self.realm)
         } else if let Some(brain) = self.monsters.get(&id) {
             brain.haze(&self.realm)
         } else if let Some((_, holder, ..)) = self.sword_of_kain().filter(|(sword, ..)| *sword == id) {
@@ -32,6 +34,7 @@ impl FrameState {
         let own = match (self.souls.get(&id), self.monsters.get(&id)) {
             (Some(soul), _) => Some(soul.spectral),
             (_, Some(brain)) => brain.realm(),
+            _ if self.maggot(id).is_some() => self.maggot(id).map(|(spectral, _)| spectral),
             _ => self.cast.part(id).and_then(|part| part.realm),
         };
         own.is_some_and(|spectral| spectral != (plane == Plane::Spectral))

@@ -1,6 +1,7 @@
 //! What a `sluagh` and a `vwraith` do with souls (`docs/notes/monster-combat.md` §8h):
 //! they suck them in as Raziel does, and get their health.
 
+use crate::engine::frame::afar::Who;
 use crate::engine::live::LiveId;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::perception::{Prey, Sensed};
@@ -16,7 +17,7 @@ const ABOUT: i64 = 1000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sucker {
     pub soul: LiveId,
-    pub monster: LiveId,
+    pub monster: Who,
     pub at: [i32; 3],
     pub body: Vec<([i32; 3], i32)>,
 }
@@ -75,7 +76,6 @@ pub fn as_prey(position: [i32; 3], moving: bool) -> Prey {
 mod tests {
     use super::*;
     use crate::engine::collision::CollisionMesh;
-    use crate::engine::frame::afar::Who;
     use crate::engine::live::{LiveArena, LiveObject};
     use crate::engine::monster_ghost::tests::prey;
     use crate::engine::monster_ghost::SLUAGH;

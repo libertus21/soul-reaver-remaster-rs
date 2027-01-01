@@ -34,7 +34,7 @@ const FLOAT: [i64; 3] = [15, 15, 17];
 const STROLL: [i64; 3] = [10, 10, 17];
 pub(super) const DRAWN: [i64; 3] = [600, 600, 17];
 /// It bobs: `±4` a frame, changing every 16 frames.
-const BOB: i64 = 4;
+pub(super) const BOB: i64 = 4;
 /// Floating, it slows by at most 3 a frame.
 const BRAKE: i64 = 3;
 /// It gains at most this much a frame on its way somewhere, and on its way back to
@@ -62,6 +62,10 @@ const WALL: i32 = 100;
 pub const REACH: i64 = 7000;
 /// Its sphere: it is his when it touches one of those of his body.
 const RADIUS: i64 = 65;
+/// Drawn, it looks every so many frames for a wall between them, if it goes away from
+/// him by more than this (its way from him times its speed).
+pub(super) const WALL_LOOKS: u32 = 11;
+const AWAY: i64 = 100;
 /// This near his bone 15 it is his when his body is not known (ours).
 pub const TOUCH: i64 = 150;
 
@@ -101,6 +105,8 @@ pub struct Soul {
     home: Option<[i32; 3]>,
     /// Where he was when it last looked, and until what age it knows of him.
     knows: Option<([i32; 3], u64)>,
+    /// For how many frames it has been drawn since it last looked for a wall.
+    drawn_for: u32,
     seed: u32,
     /// Ticks since its birth.
     age: u64,
@@ -136,7 +142,7 @@ impl Soul {
         let at = [i64::from(body[0]), i64::from(body[1]), i64::from(body[2]) + RISE];
         let seed = body.iter().fold(1, |seed: u32, &part| seed.wrapping_mul(0x9E37_79B1).wrapping_add(part as u32));
         let (phase, most) = (Phase::Birth, FLOAT);
-        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase, most, home: None, knows: None, seed, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
+        Self { fine: at.map(|axis| axis << 12), velocity: [0; 3], phase, most, home: None, knows: None, drawn_for: 0, seed, age: 0, rests: 0, fading: Fading::default(), juice, spectral: false, body: None }
     }
 
     /// One that a level has: it floats where it is, in the spectral realm.
@@ -329,8 +335,30 @@ impl Soul {
         for axis in 0..3 {
             self.fine[axis] += integrate(&mut self.velocity[axis], accel[axis], self.most[axis]);
         }
+        let target = drawn_to.map(|(target, _)| target).filter(|_| self.phase == Phase::Drawn);
+        let at = self.position();
+        if let Some(side) = his_side(&mut self.drawn_for, self.age % 2 == 0, target, at, self.velocity, walls) {
+            self.fine = side.map(|axis| i64::from(axis) << 12);
+        }
         Fate::Floats
     }
+}
+
+/// What is drawn and goes away from him behind a wall is put at it, on his side. `count` is
+/// of the frames that it has been drawn for, and the velocity in 1/4096 units a frame.
+pub(super) fn his_side(count: &mut u32, frame: bool, him: Option<[i32; 3]>, at: [i32; 3], velocity: [i64; 3], walls: &CollisionMesh) -> Option<[i32; 3]> {
+    let Some(him) = him else {
+        *count = 0;
+        return None;
+    };
+    *count += u32::from(frame);
+    if *count < WALL_LOOKS {
+        return None;
+    }
+    *count = 0;
+    let away: i64 = (0..3).map(|axis| i64::from(at[axis] - him[axis]) * (velocity[axis] >> 12)).sum();
+    let (part, _) = walls.line_face(him, at).filter(|_| away > AWAY)?;
+    Some([0, 1, 2].map(|axis| him[axis] + (f64::from(at[axis] - him[axis]) * part) as i32))
 }
 
 /// Raziel's soul suck state (`StateHandlerSoulSuck`).
@@ -460,6 +488,18 @@ mod tests {
         left(&mut soul, 110);
         assert!(soul.spectral);
         assert_eq!((soul.haze(&realm), soul.haze(&Realm::settled_spectral())), (fading::ALL, 0));
+    }
+
+    #[test]
+    fn behind_a_wall_it_comes_to_his_side_when_it_goes_away_from_him() {
+        let walls = CollisionMesh::from_room_triangles(&[[500, -900, -900], [500, 900, -900], [500, 0, 900]], &[[0, 2, 1]]);
+        let side = |speed: i64, walls: &CollisionMesh| {
+            let mut count = 0;
+            let found = (0..40).map(|tick| his_side(&mut count, tick % 2 == 0, Some([0; 3]), [1000, 0, 0], [speed << 12, 0, 0], walls));
+            found.enumerate().find_map(|(tick, at)| Some((tick, at?)))
+        };
+        assert!(side(5, &walls).is_some_and(|(tick, [x, y, z])| tick == 20 && (499..=500).contains(&x) && [y, z] == [0; 2]), "{:?}", side(5, &walls));
+        assert_eq!((side(-5, &walls), side(5, &CollisionMesh::default())), (None, None));
     }
 
     #[test]

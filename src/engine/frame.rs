@@ -153,6 +153,7 @@ pub mod posture;
 mod fades;
 pub mod flinch;
 mod brood;
+pub mod maggots;
 mod thrown;
 mod burrow;
 mod flocks;
@@ -633,6 +634,8 @@ pub struct DeferredSpawn {
     pub role: Option<(usize, u32, Manner)>,
     /// A soul out of a dead body.
     pub soul: Option<Soul>,
+    /// A maggot that a monster leaves.
+    pub maggot: Option<maggots::Maggot>,
     /// What a monster has in its hands.
     pub arms: Vec<arms::Made>,
 }
@@ -666,6 +669,7 @@ impl DeferredSpawn {
             role: None,
             touch: None,
             soul: None,
+            maggot: None,
             arms: Vec::new(),
         }
     }
@@ -940,6 +944,8 @@ pub struct FrameState {
     calls: Vec<afar::Call>,
     /// What they did to those of the other units.
     hits_abroad: Vec<afar::Hit>,
+    /// Monsters of other units that suck in souls of this one.
+    suckers: Vec<Sucker>,
     /// How the bodies of this unit push who is in another one.
     guest_push: [i32; 2],
     planner_beat: bool,
@@ -1122,6 +1128,9 @@ pub struct FrameState {
     guest_drains: i64,
     /// What Zephon makes in his fight.
     brood: brood::Brood,
+    maggot_kinds: maggots::Kinds,
+    /// The energy that monsters have left.
+    maggots: BTreeMap<LiveId, maggots::Maggot>,
     newcomers: u64,
     /// How far what is in the player's unit shows, of this one beside it.
     visitor_sight: i32,
@@ -1248,6 +1257,7 @@ impl FrameState {
             afar: Vec::new(),
             calls: Vec::new(),
             hits_abroad: Vec::new(),
+            suckers: Vec::new(),
             guest_push: [0; 2],
             planner_beat: false,
             net_borrowed: false,
@@ -1360,6 +1370,8 @@ impl FrameState {
             guest_burned: None,
             guest_drains: 0,
             brood: brood::Brood::default(),
+            maggot_kinds: [None; 2],
+            maggots: BTreeMap::new(),
             newcomers: 0,
             visitor_sight: 0,
             player_held_for: 0,
@@ -1699,6 +1711,7 @@ impl FrameState {
         std::mem::swap(&mut self.hazards, &mut next.hazards);
         std::mem::swap(&mut self.updrafts, &mut next.updrafts);
         std::mem::swap(&mut self.pickups, &mut next.pickups);
+        std::mem::swap(&mut self.maggots, &mut next.maggots);
         std::mem::swap(&mut self.skewers, &mut next.skewers);
         std::mem::swap(&mut self.arms, &mut next.arms);
         std::mem::swap(&mut self.spare_knife, &mut next.spare_knife);
@@ -1934,6 +1947,7 @@ impl FrameState {
         self.hazards.clear();
         self.updrafts.clear();
         self.pickups.clear();
+        self.maggots.clear();
         self.sense_turns = SenseTurns::default();
         self.sense_turn = None;
         self.interaction.enter_unit();
@@ -2763,6 +2777,7 @@ impl FrameState {
             role: None,
             touch: None,
             soul: None,
+            maggot: None,
             arms: Vec::new(),
         });
     }
@@ -2814,6 +2829,7 @@ impl FrameState {
             role: None,
             touch: None,
             soul: None,
+            maggot: None,
             arms: Vec::new(),
         });
     }
@@ -3338,7 +3354,7 @@ impl FrameState {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
-        let mut eaten = Vec::new();
+        let (mut eaten, mut left) = (Vec::new(), Vec::new());
         let mut births = Vec::new();
         let mut wounds = Vec::new();
         let mut blow = None;
@@ -3400,7 +3416,6 @@ impl FrameState {
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut stuns, mut holds, mut drains, mut shakes, mut bursts) = (0, 0, 0, false, false);
         let (mut burned, mut jolts) = (None, Vec::new());
-        let mut eaters = Vec::new();
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         let shoal: Vec<_> = stood.iter().filter(|(id, _)| self.monsters.get(id).is_some_and(|brain| brain.setup.model_flags == SWIMMER)).copied().collect();
@@ -3503,11 +3518,13 @@ impl FrameState {
                     object.position = to;
                 }
             }
+            object.position = act.put.unwrap_or(object.position);
             if act.rises != 0 {
                 object.position[UP] = over_floor(self.world.monster_walls(), self.grounds.get(id).map(|ground| &ground.mesh), [object.position[0], object.position[1], object.position[UP] + act.rises]);
             }
             if let Some(soul) = brain.rival().filter(|_| act.eats) {
-                eaters.push(Sucker { soul: soul.id, monster: *id, at: object.position, body: brain.body(object.position) });
+                let sucker = Sucker { soul: soul.id, monster: me, at: object.position, body: brain.body(object.position) };
+                hits.push(Hit::new(soul, me, Harm::Sucks(sucker)));
             }
             // `MON_CheckEnvironment`: its bone 1 at or under the surface is in
             // the water (`vampire-deaths.md`).
@@ -3586,7 +3603,10 @@ impl FrameState {
                 births.push(soul);
             }
             if brain.swallowed() {
-                eaten.push(brain.juice());
+                eaten.push((brain.juice(), object.position));
+            }
+            if let Some((second, over)) = brain.takes_maggot() {
+                left.push(([object.position[0], object.position[1], object.position[UP] + over], second, brain.setup.spectral));
             }
             if brain.breaks() {
                 broken.push((*id, brain.setup.moves.as_ref().and_then(|moves| moves.splinters).unwrap_or(Splinters::PLAIN)));
@@ -3661,8 +3681,12 @@ impl FrameState {
         for soul in births {
             self.queue_spawn_soul(soul);
         }
-        for juice in eaten {
+        for (juice, at) in eaten {
+            self.cue([Cue::swallowed(at)]);
             self.gulp(juice);
+        }
+        for (at, second, spectral) in left {
+            self.leave_maggot(at, second, spectral);
         }
         if let Some((damage, from)) = blow {
             self.blow_lands(damage, from);
@@ -3674,7 +3698,8 @@ impl FrameState {
         self.tick_missiles();
         self.douse_torches();
         self.tick_torches();
-        self.tick_souls(&eaters);
+        self.tick_souls();
+        self.tick_maggots();
     }
 
     /// `0x1000003`: the monster leaves his hand along `angle`.
@@ -4738,7 +4763,8 @@ impl FrameState {
 
     /// The souls float, fade into the spectral realm, and fly to him while
     /// he or a monster sucks them in. One in another realm is not there.
-    fn tick_souls(&mut self, eaters: &[Sucker]) {
+    fn tick_souls(&mut self) {
+        let eaters = std::mem::take(&mut self.suckers);
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let mouth = self.mouth();
         let prey = self.guest.or_else(|| self.prey());
@@ -4748,7 +4774,7 @@ impl FrameState {
         let hunters = self.monsters.iter().filter(|(id, brain)| sluagh(brain) && !self.cast.away(**id));
         let hunters = hunters.filter_map(|(id, brain)| Some(brain.as_prey(self.live.get(*id).ok()?.position)));
         let foes: Vec<Prey> = prey.into_iter().chain(hunters).collect();
-        let (mut eaten, mut back, mut fed) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut eaten, mut back, mut fed, mut gulps) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (id, soul) in &mut self.souls {
             let Ok(object) = self.live.get_mut(*id) else { continue };
             let there = !self.cast.away(*id);
@@ -4769,6 +4795,7 @@ impl FrameState {
             match soul.tick(drawn_to, &foes, self.world.monster_walls()) {
                 Fate::Floats => {}
                 Fate::Eaten => {
+                    gulps.push(Cue::swallowed(object.position));
                     match other {
                         Some(eater) => fed.push((*id, eater.monster, soul.juice)),
                         None => eaten.push((*id, soul.juice)),
@@ -4781,6 +4808,7 @@ impl FrameState {
             }
             object.position = soul.position();
         }
+        self.cue(gulps);
         for body in back {
             self.takes_soul(body);
             if let Some(brain) = self.monsters.get_mut(&body) {
@@ -4790,7 +4818,7 @@ impl FrameState {
         for (id, monster, juice) in fed {
             self.souls.remove(&id);
             self.despawn_queue.push(id);
-            self.monsters.entry(monster).and_modify(|brain| brain.eats_up(juice));
+            self.hurts(Hit::new(monster, self.who(id), Harm::Feeds(juice)));
         }
         for (id, juice) in eaten {
             self.souls.remove(&id);
@@ -4808,6 +4836,7 @@ impl FrameState {
 
     /// What he sucked in feeds him.
     fn gulp(&mut self, juice: i16) {
+        self.shake_pad(Shock::SWALLOW);
         self.player_health.devour(self.realm.player_plane(), juice);
         if let (Some(devours), Some(devour)) = (self.player_moves.devours.as_ref(), self.player_devour.as_mut()) {
             devour.gulp(devours);
@@ -5465,6 +5494,7 @@ impl FrameState {
             self.abroad.stage.air.tick(self.realm.settled());
         }
         self.tick_gate_surface();
+        self.hide_energy();
         self.tick_shade();
         // The scripts begin when everything they name is there.
         if self.spawn_queue.is_empty()
@@ -7533,6 +7563,7 @@ impl FrameState {
                 self.hazards.remove(&id);
                 self.updrafts.remove(&id);
                 self.pickups.remove(&id);
+                self.maggots.remove(&id);
                 self.movers.remove(&id);
                 self.blocks.remove(&id);
                 self.solids.remove(&id);
@@ -7610,6 +7641,9 @@ impl FrameState {
             }
             if let Some(soul) = spawn.soul {
                 self.souls.insert(id, soul);
+            }
+            if let Some(maggot) = spawn.maggot {
+                self.maggot_born(id, maggot);
             }
             if let Some(setup) = spawn.monster {
                 let footing = self.footing(position, &setup);

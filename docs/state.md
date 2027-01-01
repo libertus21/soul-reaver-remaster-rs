@@ -98,7 +98,7 @@ python -B tools/py/progress.py --write
 - [x] Finding a way round what is between ([notes](notes/path-planner.md))
 - [x] Shots from far: arrows, bolts, knives, flames ([notes](notes/monster-combat.md))
 - [x] Humans leave Raziel alone until he strikes them
-- [~] Sluagh and wraiths in the spectral realm ([notes](notes/souls.md))
+- [x] Sluagh and wraiths in the spectral realm, and the energy that they leave ([notes](notes/monster-combat.md))
 - [x] Weapons in the hands of humans, which fall when they die
 - [x] The special attacks of some kinds: sluagh and wraiths eat souls, and a wraith flies and swoops ([notes](notes/monster-combat.md))
 - [ ] Villagers that cower before an enemy, and that watch him
