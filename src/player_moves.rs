@@ -67,6 +67,8 @@ const WALL_BLEND: u8 = 3;
 const LEDGE_GRAB: usize = 7;
 const LEDGE_HOLD: usize = 6;
 const LEDGE_PULL: usize = 8;
+/// The frame of the first where it starts when he was falling.
+const LEDGE_GRAB_FALLING: i64 = 4;
 
 /// The swim tuning: the words from `+0x44` of the player data block
 /// (`docs/notes/swimming.md`).
@@ -211,8 +213,8 @@ pub struct PlayerMoves {
     pub gaits: Option<Gaits>,
     /// The clips of climbing a wall.
     pub climbs: Option<Climbs>,
-    /// The clips at a ledge: taking hold, hanging, pulling up.
-    pub ledges: Option<[Gait; 3]>,
+    /// The clips at a ledge: taking hold, hanging, pulling up, and taking hold in a fall.
+    pub ledges: Option<[Gait; 4]>,
     /// Pushing against a wall, stepping back, and going through bars.
     pub shoves: Option<[Gait; 3]>,
     /// The swim clips and tuning.
@@ -851,10 +853,13 @@ impl PlayerMoves {
             Some(Gait { looping, ..Gait::of(sections.map(|section| if section == 0 { 0 } else { clip }), blend, animation)? })
         };
         let ledges = (|| {
+            let mut falling = ledge(LEDGE_GRAB, [1; 3], WALL_BLEND, false)?;
+            falling.motion.start = LEDGE_GRAB_FALLING * falling.motion.tail;
             Some([
                 ledge(LEDGE_GRAB, [1; 3], WALL_BLEND, false)?,
                 ledge(LEDGE_HOLD, [1, 1, 0], WALL_BLEND, true)?,
                 ledge(LEDGE_PULL, [1; 3], 2, false)?,
+                falling,
             ])
         })();
         let pelvis = rest_height(model, 1);

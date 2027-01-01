@@ -48,7 +48,7 @@ python -B tools/py/progress.py --write
 - [x] Jump, high jump and running jump
 - [~] Gliding, and rising air
 - [~] Sliding down steep ground, with his gestures
-- [~] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
+- [x] Hanging from ledges and pulling himself up ([notes](notes/ledges.md))
 - [~] Climbing walls, and over their top ([notes](notes/wall-climbing.md))
 - [~] Swimming, diving and darting out of the water ([notes](notes/swimming.md))
 - [~] Pushing, pulling and rolling blocks ([notes](notes/push-blocks.md))

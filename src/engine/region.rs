@@ -234,8 +234,12 @@ impl Region {
         let next = self.places.iter().filter(|place| place.doors.len() == 1);
         let found = next.filter_map(|place| Some((place, self.units.get(&place.name)?.found_fixtures(place.shift))));
         main.look_beyond(found.flat_map(|(place, found)| found.map(|found| Found { unit: Some(place.name.clone()), ..found })).collect());
-        let around: Vec<_> = self.places.iter().filter_map(|place| Some((&self.units.get(&place.name)?.world().collision, place.shift))).collect();
-        main.grab_ledge_beyond(&around);
+        if let Some(at) = main.player_position() {
+            let units = self.places.iter().filter_map(|place| Some((self.units.get(&place.name)?, place.shift)));
+            let edges = units.flat_map(|(unit, shift)| unit.edges([0, 1, 2].map(|axis| at[axis] - shift[axis])).map(move |mesh| (mesh, shift)));
+            let around: Vec<_> = edges.collect();
+            main.grab_ledge_beyond(&around);
+        }
         let next = self.places.iter().filter(|place| place.doors.len() == 1 && !place.doors[0].warp);
         let next: Vec<_> = next.filter_map(|place| Some((place, self.units.get(&place.name)?))).collect();
         main.look_at_switches(next.iter().flat_map(|(place, unit)| unit.found_switches(&place.name, place.shift)).collect());
