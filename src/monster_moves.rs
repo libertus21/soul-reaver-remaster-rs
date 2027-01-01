@@ -589,14 +589,17 @@ impl MonsterMoves {
         let mut kain = crate::engine::kain::Traits::read(data, record);
         for (fight, number) in crate::engine::kain::FROM_AFAR.into_iter().enumerate() {
             let (Some(kain), Some(attack)) = (&mut kain, attacks.get(number)) else { break };
-            // Where the bone that fires is once he aims.
-            let aims = || {
-                let clip = usize::try_from(*data.get(list_of_clips + attack.chain.last()? * ANIM_STRIDE + 0x0C)? as i8).ok()?;
+            // Where the bone that fires is in the clips of the attack.
+            let moves = |&anim: &usize| {
+                let clip = usize::try_from(*data.get(list_of_clips + anim * ANIM_STRIDE + 0x0C)? as i8).ok()?;
                 let keys = crate::player_moves::bone_keys(model.as_ref()?, animation?, clip, None)?;
-                let hand = keys.last()?.get(usize::from(attack.bone))?.translation;
-                Some(hand.map(|axis| axis.round() as i32))
+                let at = keys.iter().filter_map(|bones| Some(bones.get(usize::from(attack.bone))?.translation.map(|axis| axis.round() as i32))).collect();
+                Some(crate::engine::kain::Hand { anim, key_time: i64::from(animation?.divisor_of(clip).ok()?), at })
             };
-            kain.hands[fight] = aims().unwrap_or_else(|| bone(usize::from(attack.bone)));
+            kain.hands[fight] = attack.chain.iter().filter_map(moves).collect();
+            if kain.hands[fight].is_empty() {
+                kain.hands[fight].push(crate::engine::kain::Hand { anim: 0, key_time: 1, at: vec![bone(usize::from(attack.bone))] });
+            }
         }
         let zephon = crate::engine::zephon::Traits::read(data, record, bytes, model.as_ref(), animation, &numbers).map(std::sync::Arc::new);
         // In the water it bites with the first bone that strikes at all.

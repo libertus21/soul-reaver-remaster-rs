@@ -604,7 +604,7 @@ A temporary probe put the human before him and pressed the button.
   A blow through a doorway to the next unit leaves none.
 - Zephon does nothing while Raziel is in the spectral realm.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
-- `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
+- `sluagh` and `vwraith` answer another way in some moments of their fights, which
   were not followed.
 - The chances of the bolts are not the original's numbers.
 - Not compared with a capture of the original. A glow along bones is drawn as near as

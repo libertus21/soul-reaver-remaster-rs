@@ -234,6 +234,11 @@ impl Score {
         self.modifiers = if on { self.modifiers | bit } else { self.modifiers & !bit };
     }
 
+    /// Whether one of the bosses is in the level or beside it.
+    pub fn lords(&mut self, there: bool) {
+        self.turn(15, there);
+    }
+
     /// One frame of the player in a level with these flags: the original's
     /// interactive music. The modifiers without variables are left out.
     pub fn follow(&mut self, flags: u32, player: Player) {

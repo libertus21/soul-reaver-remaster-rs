@@ -624,7 +624,7 @@ impl MonsterBrain {
 
     /// What a blow draws from it.
     pub fn blood(&self) -> Blood {
-        if self.shrugged() || !self.feels_blows() { Blood::Nothing } else { Blood::of(self.setup.model_flags) }
+        if !self.feels_blows() { Blood::Nothing } else { Blood::of(self.setup.model_flags) }
     }
 
     /// A wound that no other body made, as monster `id`.

@@ -257,10 +257,14 @@ impl MonsterBrain {
         self.dumah.as_ref().is_some_and(|boss| boss.freed)
     }
 
+    /// One of Raziel's brothers, or Kain.
+    pub fn is_a_lord(&self) -> bool {
+        self.dumah.is_some() || self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some()
+    }
+
     /// It goes through doorways. The bosses stay in their rooms (ours).
     pub fn goes_anywhere(&self) -> bool {
-        let boss = self.dumah.is_some() || self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some();
-        self.is_free() || !boss
+        self.is_free() || !self.is_a_lord()
     }
 
     /// Whether Raziel meets it in this realm. Dumah and Melchiah are in both.

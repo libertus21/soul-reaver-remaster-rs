@@ -346,6 +346,7 @@ impl MonsterBrain {
 
     /// A scene holds him: he begins anew after it.
     pub fn held_by_scene(&mut self) {
+        self.kain_held();
         let clock = self.clock();
         let Some(boss) = &mut self.rahab else { return };
         (boss.stood, boss.aimed_since, boss.circle) = (clock, clock, Circle::Not);

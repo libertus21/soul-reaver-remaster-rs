@@ -2,11 +2,11 @@
 //! a ghost ([`crate::engine::melchiah`]), and what Kain needs of the level of his
 //! fight and does to Raziel in it ([`crate::engine::kain`]).
 
-use super::FrameState;
+use super::{FrameState, Paced, PlayerClip};
 use crate::engine::collision::{face_normal, Body, CollisionMesh};
 use crate::engine::dissolve::Sieve;
 use crate::engine::live::LiveId;
-use crate::engine::kain::WEAPON;
+use crate::engine::kain::{BURNED_CLIP, WEAPON};
 use crate::engine::melchiah::GATE;
 use crate::engine::monster::MonsterBrain;
 
@@ -31,6 +31,32 @@ impl FrameState {
     /// Raziel can do nothing for so many ticks.
     pub(super) fn hold_him(&mut self, ticks: u64) {
         self.player_held_for = self.player_held_for.max(ticks);
+    }
+
+    /// The light of Kain is on him: he loses that, drops what he does and shakes in it
+    /// until it lets him go.
+    pub(super) fn burn_him(&mut self, damage: Option<i64>) {
+        let Some(damage) = damage else { return };
+        if self.player.is_none() {
+            self.guest_burned = Some(damage);
+            return;
+        }
+        if self.player_rite.is_some() || self.player_stab.is_some() {
+            return;
+        }
+        self.hit_player(damage);
+        if self.player_held_for > 0 && !self.player_health.dying() && self.puppet.is_none() {
+            self.drops_everything();
+            self.climb_plays += 1;
+            self.player_burned = Some((self.climb_plays, 0));
+        }
+    }
+
+    /// His clip in the light is of the model of Kain, at half its speed.
+    pub(super) fn burned_clip(&self) -> Option<PlayerClip> {
+        let (serial, ticks) = self.player_burned?;
+        let paced = Some(Paced { first: 0, clock: ticks * 25 });
+        Some(PlayerClip { leave_frames: 12, serial, paced, ..PlayerClip::looped(BURNED_CLIP, 0) })
     }
 
     /// A monster drains his health: `0x1000` is as much as he loses by himself.

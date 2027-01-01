@@ -299,6 +299,9 @@ is in and from his state:
   4. flag `0x20` → 4;
   5. otherwise 0.
 
+**The bosses.** Modifier 15 is on as long as Kain or one of Raziel's four brothers that he
+fights (Melchiah, Zephon, Rahab, Dumah) exists in the loaded units, alive or not.
+
 **His senses' flag `0x20`.**
 - Each frame the flag is cleared.
 - Then every instance in his engagement list is looked at. The flag is set

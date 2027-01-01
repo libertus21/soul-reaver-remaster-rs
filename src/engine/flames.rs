@@ -697,9 +697,13 @@ impl Flames {
             let (_, Some(data)) = self.known(assets, &object.name) else { continue };
             let Some(Some(common)) = &self.common else { continue };
             let Some(bolt) = listed(&data, usize::from(rays.effect)).and_then(|effect| spells::bolt(common, effect)).map(spells::Bolt::joining) else { continue };
-            for (number, end) in (1..).zip(&rays.ends) {
+            let bones = match rays.target {
+                Some(target) => bones_of(assets, unit, poses, target).unwrap_or_default(),
+                None => self.victim.clone(),
+            };
+            for (number, end) in (1..).zip(rays.tips(from.at, &bones)) {
                 let chance = |frame: u64| (frame as u32).wrapping_add(number * 0x1_0001).wrapping_mul(0x9E37_79B1) >> 8;
-                lights.extend(bolt.shapes(&[from, spells::Place::level(*end)], frame as i32 & 0xFFFF, way, [frame.saturating_sub(1), frame].map(chance)));
+                lights.extend(bolt.shapes(&[from, spells::Place::level(end)], frame as i32 & 0xFFFF, way, [frame.saturating_sub(1), frame].map(chance)));
             }
         }
         lights

@@ -80,7 +80,13 @@ impl FrameState {
         let moves = Arc::clone(&self.player_moves);
         let Some(flinch) = Flinch::start(&moves, damage, from, self.climb_plays + 1) else { return };
         self.climb_plays += 1;
+        self.drops_everything();
         self.player_flinch = Some(flinch);
+    }
+
+    /// He leaves off whatever he was doing, with nobody in his grip.
+    pub(super) fn drops_everything(&mut self) {
+        self.player_flinch = None;
         self.player_drops = None;
         (self.player_swing, self.player_toss, self.player_force, self.player_look) = (None, None, None, None);
         (self.player_devour, self.player_shove, self.player_lift) = (None, None, None);
