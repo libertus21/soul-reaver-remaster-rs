@@ -120,6 +120,8 @@ volume and reach at a place. They use the same distance and side as a clip sound
 | a monster goes under the water | `1` | -200 | 120 | 10000 | the monster |
 | a monster drowns, until it is dead (`vampire-deaths.md` §3) | `0x23` | 600 | 80 | 10000 | the monster |
 | a soul or a weak ghost reaches the one that sucks it in | `8` | -450 | 80 | 3500 | where it was |
+| a villager cowers (`monster-combat.md` §8k) | `0x1CA` | -100 | 92 | 3500 | the villager |
+| the same, a `vlgrb` | `0x1CB` | 0 | 88 | 3500 | the villager |
 | Raziel shifts between the realms, also when his material health runs out | `0x1D9` | 0 | 127 | 32767 | Raziel |
 | Raziel dies; the hum of what he does stops | `0x1D9`, `0x1D9`, `0x12`, `0x1D9` | 50, 25, -220, 50 | 120 | 3500 | Raziel |
 

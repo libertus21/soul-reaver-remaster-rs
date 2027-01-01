@@ -3354,7 +3354,7 @@ impl FrameState {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
-        let (mut eaten, mut left) = (Vec::new(), Vec::new());
+        let (mut eaten, mut left, mut screams) = (Vec::new(), Vec::new(), Vec::new());
         let mut births = Vec::new();
         let mut wounds = Vec::new();
         let mut blow = None;
@@ -3394,6 +3394,7 @@ impl FrameState {
                 }
             }
             brain.feels_in_water(object.position, &prey);
+            brain.beholds(prey.position);
             brain.picks_enemy();
         }
         self.sense_turn = self.sense_turns.next(&awake);
@@ -3555,6 +3556,7 @@ impl FrameState {
             burned = burned.or(act.burns_him);
             jolts.extend(brain.takes_jolt());
             heard.extend(brain.takes_heard().map(|what| (what, object.position)));
+            screams.extend(brain.takes_scream(object.position));
             if brain.takes_cry() {
                 cries.push(object.position);
             }
@@ -3671,6 +3673,7 @@ impl FrameState {
             }
         }
         self.cue(cries.into_iter().map(Cue::wails));
+        self.cue(screams);
         self.cue(heard.into_iter().flat_map(|(what, at)| Cue::of_kain(what, at)));
         for (id, splinters) in broken {
             self.break_up(id, splinters);

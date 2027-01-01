@@ -296,6 +296,9 @@ impl MonsterBrain {
 
     /// State 19: away from the enemy, and from walls, until he is far.
     pub(super) fn flee(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, allowed: bool, walls: &CollisionMesh) {
+        if self.cowers(position, prey, enemy) {
+            return;
+        }
         let Some(record) = enemy else {
             self.setup.behaviour = self.setup.initial_behaviour;
             return self.switch(2);

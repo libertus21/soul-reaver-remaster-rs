@@ -199,7 +199,8 @@ as a `Prey`, so chase, fight and flight are the same for Raziel and for a monste
 
 **Differences from the original:**
 - What an enemy is doing (`monster-combat.md` §3) is known of the current one only.
-- With five records, one that strikes it replaces the last. The fourth mask is not used.
+- With five records, one that strikes it replaces the last. The fourth mask is only used for whom humans kneel to
+  (`monster-combat.md` §8k): it is 0 in every file, and Raziel is added while he is their friend.
 - One forgets at once a monster that is unloaded or removed.
 - Bosses never go for another monster.
 
