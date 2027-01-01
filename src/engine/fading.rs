@@ -7,7 +7,7 @@ pub const ALL: i32 = 0x1000;
 /// A body of both realms is gone from one third of the change on, and comes back
 /// in the last one.
 const THIRD: i32 = 333;
-/// In the spectral realm a leg of Zephon shows itself for a while, over and over.
+/// In the spectral realm Zephon and his legs show themselves for a while, over and over.
 /// In ticks: it waits, comes, stays, goes and waits longer.
 const PEEK: [i32; 5] = [119, 59, 119, 59, 594];
 
@@ -92,7 +92,7 @@ pub fn glow(haze: i32, realm: &Realm) -> Option<i32> {
     }
 }
 
-/// How a leg of Zephon shows itself in the spectral realm.
+/// How Zephon and his legs show themselves in the spectral realm.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Peek {
     ticks: Option<i32>,
@@ -107,6 +107,11 @@ impl Peek {
             Some(ticks) if ticks >= shown + PEEK[4] || ticks >= shown && settled == Some(Plane::Material) => None,
             Some(ticks) => Some(ticks + 1),
         };
+    }
+
+    /// It has begun to, and goes on to the end though the realm changes.
+    pub fn busy(&self) -> bool {
+        self.ticks.is_some()
     }
 
     /// How much of it shows there, 4096 for all.

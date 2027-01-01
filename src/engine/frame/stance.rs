@@ -117,7 +117,11 @@ impl FrameState {
 
     fn place_of(&self, who: Who) -> Option<[i32; 3]> {
         let there = self.afar.iter().find(|afar| afar.who == who).map(|afar| afar.at);
-        there.or_else(|| Some(self.live.get(who.id).ok()?.position).filter(|_| who == self.who(who.id)))
+        let own = || {
+            let at = self.live.get(who.id).ok()?.position;
+            self.monsters.get(&who.id).map_or(Some(at), |brain| brain.faced(at))
+        };
+        there.or_else(|| own().filter(|_| who == self.who(who.id)))
     }
 
     /// The angle to the enemy he faces.

@@ -25,8 +25,10 @@ const BURNS_UP_MS: i64 = 330;
 const REST_MS: i64 = 3960;
 /// When its shell flies apart in those two: frame 3, of a frame and a half each.
 const SHELL_MS: i64 = 150;
-/// How it falls: ahead of him and up.
-const FALLS: [i64; 2] = [0x3C, 0x28];
+/// How it falls: ahead of him, up, and what it gains each frame.
+const FALLS: [i64; 3] = [0x3C, 0x28, -16];
+/// The sphere of its body: it stays as it touches the floor with it.
+const SHELL: ([i32; 3], i32) = ([0, 0, 130], 86);
 /// The clip of the egg's file that Raziel plays while it holds him.
 const HELD_CLIP: usize = 6;
 
@@ -68,8 +70,9 @@ pub struct Brood {
     sting: Option<Sting>,
     now: Option<Egg>,
     floor: Option<Floor>,
-    /// Ticks of the material realm.
+    /// Ticks of the material realm, and those of the spectral one.
     clock: u64,
+    spectral_clock: u64,
     holds_him: bool,
 }
 
@@ -107,14 +110,32 @@ impl FrameState {
         }
         // A script that freezes the monsters does not hold what they laid.
         let away = self.guest.is_some() && self.frozen;
-        if away || self.realm.player_plane() == Plane::Spectral {
+        if away {
             return;
         }
-        self.brood.clock += 1;
-        self.tick_egg();
-        if !self.frozen {
+        if self.realm.player_plane() == Plane::Material {
+            self.brood.clock += 1;
+            self.tick_egg();
+        }
+        // Only the floor of the spectral realm stings.
+        if self.realm.settled() != Some(Plane::Spectral) {
+            if let Some(Floor::Out { id: Some(id), .. }) = self.brood.floor.take() {
+                self.despawn_queue.push(id);
+            }
+        } else if !self.frozen {
+            self.brood.spectral_clock += 1;
             self.tick_sting();
         }
+    }
+
+    /// It points the way that it falls. Returns how high it is over the floor as
+    /// it touches it. Other things lie on it.
+    pub(super) fn turns_as_it_falls(&mut self, id: LiveId) -> i32 {
+        let looks = self.missiles.get(&id).filter(|missile| missile.turns).map(Missile::looks);
+        let Some(([x, y, z], Ok(object))) = looks.map(|looks| (looks, self.live.get_mut(id))) else { return 0 };
+        object.rotation = [x + 0x400, y, z];
+        let (centre, radius) = SHELL;
+        (radius - crate::engine::weapons::turned_point([0; 3], object.rotation, centre)[2]).max(0)
     }
 
     fn deliver(&mut self, id: LiveId, say: Say) {
@@ -301,7 +322,7 @@ impl FrameState {
     /// While he stands without a victim in reach, the floor stings the one who
     /// stays on it.
     fn tick_sting(&mut self) {
-        let clock = self.brood.clock;
+        let clock = self.brood.spectral_clock;
         let boss = self.monsters.iter().find_map(|(id, brain)| Some((brain.nest()?.1, brain.stings() && self.cast.free(*id), self.live.get(*id).ok()?.position)));
         let (Some(([every, after], stands, nest)), Some(player)) = (boss, self.player_position()) else { return };
         let Some(sting) = self.brood.sting.clone() else { return };

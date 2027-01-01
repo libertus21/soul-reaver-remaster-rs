@@ -115,7 +115,7 @@ python -B tools/py/progress.py --write
 - [x] Melchiah, and going through bars ([notes](notes/melchiah.md))
 - [x] Kain at the Pillars, and the Soul Reaver ([notes](notes/kain.md))
 - [x] Kain in `chrono1`, the last fight ([notes](notes/kain.md))
-- [~] Zephon, and climbing ([notes](notes/zephon.md))
+- [x] Zephon, and climbing ([notes](notes/zephon.md))
 - [~] Rahab, and swimming ([notes](notes/rahab.md))
 - [~] Dumah, his furnace, and constricting ([notes](notes/dumah.md))
 - [x] The end of the game after the last scene: the verse, the credits and the title ([notes](notes/ending.md))

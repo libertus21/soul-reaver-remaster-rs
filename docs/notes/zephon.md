@@ -5,8 +5,8 @@ Read in the binary (CONFIRMED) unless it says otherwise. `tools/py/boss_zephon.p
 prints the data. The names of the messages and states are ours.
 
 Zephon does not leave his place. His four legs are monsters of their own, so the fight
-has five: `walboss` (kind `0x10102`) and four `walbosb` (kind `0x410002`). They only
-act in the material realm. Two more objects are in no placed record: the egg
+has five: `walboss` (kind `0x10102`) and four `walbosb` (kind `0x410002`). They are
+in both realms, but only act in the material one. Two more objects are in no placed record: the egg
 `walbose`, and the sting `walbosc` that comes out of the floor.
 
 The way to win: hit a leg and he lays an egg. Take it, light it at `walfire`, by the way
@@ -84,11 +84,23 @@ aims opens it, and the blow comes in the next one.
 | 1 | it draws back (clip of action 0, over and over) |
 | 2 | it goes on |
 
-`monster.38` of the body answers 1 when he has no life left.
+`monster.38` of the body answers 1 when he has no life left. A message is not queued: who gets
+it changes its state at once.
+
+**A change of realm** (`0x1000020`) stops both as it begins: they go to state 2, and he forgets a
+burn or an egg, begun or not. He does not forget that he lost a leg. The legs that drew back for
+a burn are then never told to go on, so a blow sends each back again until he tells them 2 once more.
+
+In the spectral realm they do nothing, whatever befalls them. Both show themselves now and then
+(`particles.md` §18), and back in the material realm they still wait until they have done so to the end.
+
+**A scene** that holds them makes them stand in state 2, the body not turned, and the legs as
+they were placed.
 
 ## 3. The body
 
-- **2, stands.** His body turns back. What waits comes first: a burn, then an egg, then
+- **2, stands.** His body turns back. He rests with a clip that chance picks by its weight each time
+  one ends (4, 1 and 7 of his list, by 50, 10 and 10). What waits comes first: a burn, then an egg, then
   the loss of a leg.
   - Burn: a life less. If one is left he plays the clip of the pain for 60 counts. Then
     the legs get 2.
@@ -120,6 +132,9 @@ below it, it leans `0x400 - s + 0x80`, or `s - 0x400 + 0x80` when it faces it, a
   leg with another one nearer to the victim leaves it the blow, until they have done so
   four times. That count goes back to 0 when one strikes.
 - **8, struck.** It flinches, and he lays an egg.
+- **Facing it.** Raziel can turn to an enemy whose model has the header flag `0x20000000`, and that of a
+  leg has not. An object that nobody sees (`autoface`) has it: for as long as the leg is stuck it lies at
+  the sphere of the leg, of those that take blows, that was nearest to him.
 - **16**, without health: it tells him 3 and breaks in pieces.
 
 ## 5. The egg
@@ -129,6 +144,8 @@ out. It lies for 250 counts and hatches for 150 more, and the time begins again 
 Raziel picks it up. Any burning weapon nearer than 640 lights it, and so does `walfire`,
 which can also be used like any fire.
 
+- It falls 60 ahead of him and 40 up in a frame, and 16 less in each. Meanwhile it points the way that
+  it goes, and a quarter turn from it. What it touches first stops it, as it is then.
 - Thrown at the body it breaks open there. If it burns he gets 2.
 - When its time is over it opens. If Raziel has it in his hand, what comes out holds him
   for 150 counts, in which he plays clip 6 of the file of the egg.
@@ -138,7 +155,7 @@ which can also be used like any fire.
 
 ## 6. The sting
 
-While the body is in state 2, a victim on a face with the texture attribute `0x100` starts
+Only in the spectral realm: while the body is in state 2, Raziel on a face with the texture attribute `0x100` starts
 the count of 300. After it the sting aims: 30 counts later it comes out where the victim
 was, looking at the body, plays its clip once and hurts with `0x2000`. Leaving those
 faces starts the count again. 116 faces of `cathy55` have the attribute.
@@ -162,9 +179,7 @@ the egg and the sting with a unit that places `walboss`.
 
 - He and his legs are 1.2 times the size of their models (`monster-params.md`), and so are
   the spheres that strike and that are struck. From too near, a blow at a leg meets his body.
-- INFERRED: a leg and the body tell each other things within the same tick.
-- The egg falls and rolls as any thrown weapon does here.
-- The pieces of the shell start from its rest pose, not from the open one, and make the
-  sound of a broken weapon if it has one.
-- In the spectral realm he is not seen, and his legs only now and then (`particles.md` §18).
-- The legs do not bleed, and there is no light of the blow.
+- What a leg and the body tell each other arrives at the end of the tick of 1/60 s, not in the middle of it.
+- The pieces of the shell start from the pose that it has as it breaks, with the sound `0x2A4` of its record.
+- A blow on him makes a white flash, and no blood. His legs bleed and keep the marks as other monsters do.
+- Against a wall the egg goes on falling. In the original it would stay in the air, but no wall is that near.

@@ -4593,6 +4593,7 @@ impl FrameState {
     }
 
     fn drop_missile(&mut self, id: LiveId, travel: [i32; 3]) {
+        let over = self.turns_as_it_falls(id);
         let Ok(object) = self.live.get_mut(id) else { return };
         let at = object.position;
         // It slides down a wall that leans, as he does: behind it is no floor.
@@ -4601,7 +4602,7 @@ impl FrameState {
         let [x, y, _] = if ahead == at || self.world.collision.line_clear(at, ahead) { ahead } else { at };
         let through = [x, y, at[UP] + travel[UP]];
         let (to, stands) = self.world.collision.slid_off(at, through, false).unwrap_or((through, false));
-        let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).filter(|&floor| floor >= to[UP]);
+        let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).map(|floor| floor + over).filter(|&floor| floor >= to[UP]);
         object.position = to;
         match floor.or(stands.then_some(to[UP])) {
             Some(floor) => {
@@ -10858,7 +10859,7 @@ pub(crate) mod tests {
             tick(&mut frame, index);
         }
         let at = frame.live.get(egg).expect("egg").position;
-        assert!(at[2] == 0 && at[1] < 3000 && !frame.egg_is_shut_off(egg), "it fell ahead of him: {at:?}");
+        assert!((0..=216).contains(&at[2]) && at[1] < 3000 && !frame.egg_is_shut_off(egg), "it fell ahead of him, on its shell: {at:?}");
         assert!(!frame.burns(egg), "it is not lit, and the torch is far");
         (frame, boss, egg, came + 40)
     }
@@ -10912,7 +10913,7 @@ pub(crate) mod tests {
     #[test]
     fn a_sting_comes_out_of_the_floor_for_who_stays_on_it() {
         // How often it hurts him in 200 ticks, with Zephon far away.
-        let blows = |stings: bool| {
+        let blows = |stings: bool, spectral: bool| {
             let (mut frame, _, boss) = with_torch(true, 30000);
             let mut brain = crate::engine::monster::MonsterBrain::new(crate::engine::zephon::tests::part_setup(false));
             brain.create(crate::engine::monster::Footing::Ground);
@@ -10920,6 +10921,7 @@ pub(crate) mod tests {
             frame.monsters.insert(boss, brain);
             frame.world.room.vertices = vec![[-4000, -4000, 0], [4000, -4000, 0], [0, 6000, 0]];
             frame.world.room.faces = vec![[0, 1, 2]];
+            frame.realm = if spectral { super::Realm::settled_spectral() } else { super::Realm::default() };
             frame.world.room.stings = vec![stings];
             frame.furnish_brood(Some(torch_weapon(true)), Some(crate::engine::zephon::tests::sting()));
             let mut health = frame.player_health.value();
@@ -10927,7 +10929,8 @@ pub(crate) mod tests {
             for index in 1..200 {
                 tick(&mut frame, index);
                 let now = frame.player_health.value();
-                if health - now > 1000 {
+                // He takes on the health of the realm in the first one.
+                if index > 1 && health - now > 1000 {
                     hurt.push(index as i64);
                 }
                 health = now;
@@ -10935,8 +10938,8 @@ pub(crate) mod tests {
             assert!(!frame.live.iter().any(|(_, object)| object.name == crate::engine::zephon::STING), "it is gone again");
             hurt
         };
-        assert_eq!(blows(false), [0i64; 0]);
-        let hurt = blows(true);
+        assert_eq!((blows(false, true), blows(true, false)), (vec![], vec![]), "only in the spectral realm");
+        let hurt = blows(true, true);
         let waits = (crate::engine::zephon::span(60) + crate::engine::zephon::span(30)) as i64;
         assert!(hurt.len() == 1 && (waits..waits + 8).contains(&hurt[0]), "once, after the count: {hurt:?}");
     }

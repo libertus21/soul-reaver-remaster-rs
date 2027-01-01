@@ -7,6 +7,7 @@ use crate::engine::monster_fight::{MonsterAct, chance};
 use crate::engine::monster_hurt::{DEAD, DYING, Blow, REELING};
 use crate::engine::perception::{self, Prey, Sensed};
 use crate::engine::player_physics::{TIME_MULT_PER_TICK, approach};
+use crate::engine::realm::{Plane, Realm};
 use crate::monster_moves::MonsterClip;
 use crate::object::{ObjectModel, STRIKES};
 use crate::sra::SraAnimation;
@@ -42,6 +43,7 @@ pub mod said {
 
 /// The actions of both that this file asks for.
 const IDLE: usize = 2;
+const READY: usize = 10;
 const NOTICES: usize = 0x1D;
 
 /// The places in [`BodyTraits::clips`].
@@ -336,6 +338,12 @@ pub struct Zephon {
     /// A leg that keeps away.
     back: bool,
     skipped: i32,
+    /// Where a leg that is stuck can be faced.
+    stuck_at: Option<[i32; 3]>,
+    /// The world is not all in the material realm, or it has not shown itself
+    /// to the end: it does nothing.
+    away: bool,
+    settled: bool,
 }
 
 const BURN: usize = 0;
@@ -374,6 +382,9 @@ impl Zephon {
             seen: (0, -1),
             back: false,
             skipped: 0,
+            stuck_at: None,
+            away: false,
+            settled: true,
         }
     }
 
@@ -434,6 +445,42 @@ impl MonsterBrain {
     /// He stands without a victim in reach: then the floor stings.
     pub fn stings(&self) -> bool {
         self.is_zephon() && self.state() == STANDING && !self.entry_pending()
+    }
+
+    /// As a change of realm begins they drop what they do. A lost leg still counts.
+    pub(super) fn zephon_sees(&mut self, realm: &Realm) {
+        let showing = self.peek.busy();
+        let over = matches!(self.state(), DYING | DEAD);
+        let Some(part) = &mut self.zephon else { return };
+        let settled = realm.settled();
+        part.away = showing || settled != Some(Plane::Material);
+        let begins = std::mem::replace(&mut part.settled, settled.is_some()) && settled.is_none();
+        if begins && !over {
+            (part.waits[BURN], part.waits[LAY]) = (false, false);
+            if !matches!(part.mood, Mood::Maimed(_)) {
+                part.mood = Mood::Well;
+            }
+            self.switch(STANDING);
+        }
+    }
+
+    /// A scene takes them: they stand as they were placed.
+    pub(super) fn zephon_held(&mut self) {
+        let (leg, state) = (self.is_leg(), self.state());
+        let Some(part) = self.zephon.as_mut().filter(|_| !matches!(state, DYING | DEAD)) else { return };
+        part.bent = 0;
+        if leg {
+            self.face(self.setup.facing);
+        }
+        if state != STANDING {
+            self.switch(STANDING);
+        }
+    }
+
+    /// Whether Raziel can face it, and where if that is not where it is: a leg only
+    /// where it is stuck in the floor.
+    pub fn faced(&self, position: [i32; 3]) -> Option<[i32; 3]> {
+        if self.is_leg() { self.zephon.as_ref()?.stuck_at } else { Some(position) }
     }
 
     /// How far its victim is, while the leg can strike.
@@ -677,6 +724,13 @@ impl MonsterBrain {
         }
     }
 
+    /// Another clip to rest with, each time that the one that plays comes to its end.
+    fn idles(&mut self) {
+        if self.fight.play.as_mut().is_none_or(|play| play.laps()) {
+            self.rest();
+        }
+    }
+
     fn body_enters(&mut self, position: [i32; 3], prey: &Prey) {
         let clock = self.clock();
         let (burns, state) = (self.body_traits().map_or(0, |body| body.burns), self.state());
@@ -703,7 +757,6 @@ impl MonsterBrain {
                 boss.says.push(Say::Cries);
                 self.body_plays(HURT, true);
             }
-            STANDING if boss.mood == Mood::Well => self.keeps(IDLE),
             ATTACKING => {
                 (boss.chain, boss.open) = (0, false);
                 let first = self.link(0);
@@ -711,13 +764,13 @@ impl MonsterBrain {
                     self.switch(FIGHTING);
                 }
             }
-            NOTICING if boss.mood == Mood::Well => {
+            NOTICING if boss.mood == Mood::Well && !boss.away => {
                 if !self.play_action(NOTICES, false) {
                     self.stand();
                 }
             }
             NOTICING => self.switch(STANDING),
-            REELING if boss.mood != Mood::Well => self.switch(STANDING),
+            REELING if boss.mood != Mood::Well || boss.away => self.switch(STANDING),
             REELING if boss.kin.legs => {
                 let behind = wrapped(self.facing() - perception::facing_toward(position, prey.position)).abs() > 0x400;
                 self.play_action(usize::from(behind), false);
@@ -768,11 +821,15 @@ impl MonsterBrain {
                     self.fight.doing = 0;
                     self.switch(ATTACKING);
                 } else {
-                    self.keeps(IDLE);
+                    self.keeps(READY);
                 }
             }
             ATTACKING => {
-                self.follows(position, prey);
+                if enemy.is_some() {
+                    self.follows(position, prey);
+                } else if let Some(boss) = &mut self.zephon {
+                    boss.bent = 0;
+                }
                 self.strikes(position, prey, self.striking_bone(), act);
                 if self.played() {
                     let step = self.zephon.as_ref().map_or(0, |boss| boss.chain + 1);
@@ -805,6 +862,7 @@ impl MonsterBrain {
         let clock = self.clock();
         let Some(boss) = &mut self.zephon else { return };
         match boss.mood {
+            _ if boss.away => {}
             Mood::Maimed(until) if clock > until => {
                 boss.mood = Mood::Well;
                 boss.says.push(Say::Legs(said::GO_ON));
@@ -823,9 +881,10 @@ impl MonsterBrain {
                     } else if enemy.distance < self.reach() {
                         self.follows(position, prey);
                         self.switch(FIGHTING);
+                        return self.keeps(READY);
                     }
                 }
-                self.keeps(IDLE);
+                self.idles();
             }
         }
     }
@@ -876,6 +935,9 @@ impl MonsterBrain {
         let (clock, state) = (self.clock(), self.state());
         let times = self.leg_traits().map(|leg| (leg.winds, leg.slams));
         let Some((leg, (winds, slams))) = self.zephon.as_mut().zip(times) else { return };
+        if matches!(state, FIGHTING | REELING) {
+            leg.stuck_at = None;
+        }
         match state {
             STANDING | FIGHTING => self.keeps(IDLE),
             ATTACKING => {
@@ -894,6 +956,7 @@ impl MonsterBrain {
             REELING if leg.back => {
                 self.play_action(0, true);
             }
+            REELING if leg.away => self.switch(STANDING),
             REELING => {
                 leg.says.push(Say::Body(said::LAY));
                 let behind = wrapped(self.facing() - perception::facing_toward(position, prey.position)).abs() > 0x400;
@@ -915,7 +978,8 @@ impl MonsterBrain {
             STANDING => {
                 self.turn_to(self.setup.facing);
                 self.leans_to(0);
-                if enemy.is_some_and(|enemy| enemy.distance < self.reach()) {
+                let away = self.zephon.as_ref().is_some_and(|leg| leg.away);
+                if !away && enemy.is_some_and(|enemy| enemy.distance < self.reach()) {
                     self.switch(FIGHTING);
                 }
             }
@@ -1003,7 +1067,13 @@ impl MonsterBrain {
         if wait.is_none() && next.is_none() {
             return;
         }
+        // Stuck in the floor, and for as long as that, he can face it.
+        let stuck = wait.filter(|_| links != 2).and_then(|_| {
+            let body = self.points(position, |point| !point.strikes && point.radius > 0);
+            body.into_iter().map(|(at, _)| at).min_by_key(|at| far(*at, prey.position))
+        });
         if let Some(leg) = &mut self.zephon {
+            leg.stuck_at = stuck;
             leg.chain += 1;
             leg.until = wait.map_or(leg.until, |wait| clock + span(wait));
         }
@@ -1214,6 +1284,92 @@ pub(crate) mod tests {
         leg.told(said::GO_ON, NEST);
         ticks(&mut leg, 3);
         assert_eq!(leg.state(), STANDING, "nobody is there");
+    }
+
+    /// One that attacks Raziel as soon as he is near.
+    fn armed(leg_of_it: bool) -> MonsterBrain {
+        let mut brain = part(leg_of_it);
+        let moves = Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+        moves.attacks.iter_mut().for_each(|attack| attack.chances = [100; 12]);
+        moves.variants[0].combat.as_mut().expect("combat").reach = 2000;
+        brain
+    }
+
+    /// So many ticks with Raziel before it in that realm.
+    fn fights(brain: &mut MonsterBrain, realm: &Realm, count: u64, done: impl Fn(&MonsterBrain) -> bool) -> bool {
+        (0..count).any(|tick| {
+            brain.fades_on(realm, tick % 2 == 0);
+            let (him, walls) = (prey([0, -900, 0]), CollisionMesh::default());
+            brain.refresh_senses(NEST, &him, &walls);
+            brain.picks_enemy();
+            brain.think(NEST, &him, None, &walls);
+            done(brain)
+        })
+    }
+
+    #[test]
+    fn a_change_of_realm_makes_them_drop_what_they_do_until_they_have_shown_themselves() {
+        let attacks = |brain: &MonsterBrain| brain.state() == ATTACKING;
+        for of_it in [true, false] {
+            let mut brain = armed(of_it);
+            let material = Realm::default();
+            assert!(fights(&mut brain, &material, 600, attacks), "leg {of_it}");
+            let mut shifting = Realm::default();
+            shifting.request_shift();
+            let _ = shifting.step(crate::engine::realm::TICK_TIME_MULT);
+            brain.fades_on(&shifting, true);
+            assert_eq!(brain.state(), STANDING);
+            let spectral = Realm::settled_spectral();
+            assert!(!fights(&mut brain, &spectral, 200, |brain| brain.state() != STANDING), "he is no prey there");
+            assert!(brain.is_in(true) && brain.haze(&spectral) < 0x1000, "it shows itself");
+            brain.take_blow(NEST, blow());
+            assert!(!fights(&mut brain, &spectral, 20, |brain| !brain.entry_pending() && brain.state() == REELING));
+            // Back in the material realm it first shows itself to the end.
+            assert!(!fights(&mut brain, &material, 120, attacks));
+            assert!(fights(&mut brain, &material, 900, attacks));
+        }
+    }
+
+    #[test]
+    fn a_change_of_realm_ends_his_burn_but_not_the_pain_for_a_leg() {
+        let after = |what: i32| {
+            let mut boss = part(false);
+            boss.told(what, NEST);
+            ticks(&mut boss, 3);
+            let mut shifting = Realm::default();
+            shifting.request_shift();
+            boss.fades_on(&shifting, true);
+            boss.fades_on(&Realm::default(), true);
+            ticks(&mut boss, 200)
+        };
+        assert_eq!(after(said::BURNT), [], "his legs are never told to go on");
+        assert_eq!(after(said::MAIMED)[..2], [Say::Legs(said::GO_ON), Say::Egg]);
+    }
+
+    #[test]
+    fn a_leg_can_be_faced_only_where_it_is_stuck() {
+        let mut leg = armed(true);
+        let Traits::Leg(mut traits) = super::tests::leg() else { unreachable!() };
+        traits.posed.points.push(still([0, -900, 50], 0, false, 90));
+        leg.zephon = Some(Box::new(Zephon::new(Arc::new(Traits::Leg(traits)))));
+        let material = Realm::default();
+        assert_eq!(leg.faced(NEST), None);
+        assert!(fights(&mut leg, &material, 1200, |leg| leg.faced(NEST).is_some()));
+        assert_ne!(leg.faced(NEST), Some(NEST));
+        let gone = (0..400).find(|_| fights(&mut leg, &material, 1, |leg| leg.faced(NEST).is_none())).expect("it gets loose");
+        assert!((170..190).contains(&gone), "after its 90 counts: {gone}");
+        assert_eq!(part(false).faced([1, 2, 3]), Some([1, 2, 3]));
+    }
+
+    #[test]
+    fn a_scene_makes_them_stand_as_they_were_placed() {
+        for of_it in [true, false] {
+            let mut brain = armed(of_it);
+            assert!(fights(&mut brain, &Realm::default(), 600, |brain| brain.state() == ATTACKING));
+            brain.held_by_scene();
+            assert!(brain.state() == STANDING && brain.bends().is_empty());
+            assert!(!of_it || brain.facing() == brain.setup.facing);
+        }
     }
 
     #[test]
