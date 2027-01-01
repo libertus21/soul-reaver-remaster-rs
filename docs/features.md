@@ -86,7 +86,7 @@ bolts, and worshippers their knives ([notes](notes/monster-combat.md)).
 Doors, gates, hatches, cranks, valves and levers work as in the original, with Raziel's gesture,
 the scripts' conditions and their camera ([notes](notes/physical-objects.md)). Lifts, bridges
 and sliding doors move when the scripts say so, and carry him ([notes](notes/object-paths.md)).
-He pushes, pulls and rolls blocks ([notes](notes/push-blocks.md)).
+He pushes, pulls and rolls blocks, and a tap of the button shoves one a square ([notes](notes/push-blocks.md)).
 
 ## Event scripts and puzzles
 

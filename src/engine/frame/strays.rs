@@ -2,7 +2,7 @@
 //! and Dumah (`docs/notes/dumah.md`).
 
 use super::FrameState;
-use crate::engine::blocks::{self, Block, Way};
+use crate::engine::blocks::{self, Block, Ground, Way};
 use crate::engine::cast::Part;
 use crate::engine::collision::CollisionMesh;
 use crate::engine::event_runtime::EventRuntime;
@@ -63,11 +63,11 @@ fn moved(at: [i32; 3], by: [i32; 3]) -> [i32; 3] {
 
 impl Side {
     /// The floor ahead there, when nothing there is in the way.
-    fn ahead(&self, at: [i32; 3], axis: [i32; 2], meshes: &[CollisionMesh]) -> Option<i32> {
+    fn ahead(&self, at: [i32; 3], axis: [i32; 2], meshes: &[CollisionMesh]) -> Option<Ground> {
         let at = moved(at, self.shift.map(|part| -part));
         let clear = meshes.iter().all(|mesh| blocks::clear_ahead(at, axis, mesh));
         let ground = meshes.iter().filter_map(|mesh| blocks::ground_ahead(at, axis, mesh)).max();
-        ground.filter(|_| clear).map(|ground| ground + self.shift[2])
+        ground.filter(|_| clear).map(|ground| Ground { height: ground.height + self.shift[2], ..ground })
     }
 }
 
@@ -224,6 +224,6 @@ impl FrameState {
     /// Whether he can step on from `at` with it when the floor ahead is of another unit.
     pub(super) fn steps_beyond(&self, at: [i32; 3], axis: [i32; 2]) -> bool {
         let mut sides = self.sides.iter().flat_map(|(_, sides)| sides);
-        sides.any(|side| Way::of(at, side.ahead(at, axis, &side.him)) == Way::Plain)
+        sides.any(|side| blocks::he_goes(moved(at, side.shift.map(|part| -part)), axis, side.him.iter()) == (true, true))
     }
 }

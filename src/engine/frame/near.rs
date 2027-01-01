@@ -131,8 +131,8 @@ impl FrameState {
     pub(super) fn note_deeds(&mut self) {
         let warps = self.gate().is_some();
         let mut note = |bit, does: bool| self.player_deeds |= if does { bit } else { 0 };
-        note(BLOCK, self.player_hold.is_some_and(|hold| !hold.struck));
-        note(ROLL, self.player_hold.is_some_and(|hold| hold.struck));
+        note(BLOCK, self.player_hold.is_some_and(|hold| !hold.struck()));
+        note(ROLL, self.player_hold.is_some_and(|hold| hold.struck()));
         if let Some(switch) = self.player_use.as_ref().filter(|used| used.beyond.is_none()).and_then(|used| self.switches.get(&used.target())) {
             note(if switch.is_door() { DOOR } else { SWITCH }, true);
         }
