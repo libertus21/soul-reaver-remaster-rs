@@ -2,6 +2,7 @@
 
 use crate::engine::glows::Shape;
 use crate::engine::realm::Plane;
+use crate::engine::rumble::{self, Shock};
 use crate::engine::spells::{self, Bolt, Place, Ring};
 use crate::engine::weapons;
 use crate::object;
@@ -25,6 +26,17 @@ pub const COMBO: usize = 3;
 /// It is whole after 32 ticks.
 const WHOLE: i32 = 0x1000;
 const GROWS: i32 = 0x80;
+
+/// How long it is beside that, and how fast that changes: shorter while he stands
+/// idle with it, and nothing of it on a wall or with something in his hand.
+const LONG: i32 = 0x1000;
+const RESTS: i32 = 0xAF0;
+const LENGTHENS: i32 = 0x40;
+
+/// He aims its bolt: how hard the pad shakes, from the first frame to the last
+/// that it still rises in.
+const SHAKES: [i32; 2] = [50, 110];
+const SHAKE_FRAMES: i32 = 5;
 
 /// How it winds, `0x1000` a turn: each 1/30 s this much and up to 31 more.
 const TURNS: i32 = 0x100;
@@ -112,12 +124,23 @@ pub struct Reaver {
     kind: u8,
     out: bool,
     size: i32,
+    long: i32,
     turn: i32,
     /// Ticks since it last changed.
     since: u32,
     /// Ticks that he has aimed a bolt.
     charge: Option<u32>,
     chance: u32,
+}
+
+/// What he does with the arm that it is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arm {
+    /// He stands idle.
+    Rests,
+    /// He climbs, or has something in his hand.
+    Busy,
+    Free,
 }
 
 /// The natural kind for a realm.
@@ -127,7 +150,7 @@ fn natural(plane: Plane) -> u8 {
 
 impl Reaver {
     pub fn new(plane: Plane) -> Self {
-        Self { kind: natural(plane), out: false, size: 0, turn: 0, since: 0, charge: None, chance: 0 }
+        Self { kind: natural(plane), out: false, size: 0, long: LONG, turn: 0, since: 0, charge: None, chance: 0 }
     }
 
     pub fn kind(&self) -> u8 {
@@ -146,6 +169,33 @@ impl Reaver {
     /// He aims a bolt with it in this tick, or not.
     pub fn charge(&mut self, aims: bool) {
         self.charge = aims.then(|| self.charge.map_or(0, |ticks| ticks + 1));
+    }
+
+    /// The shake of the pad while he aims its bolt, once a frame.
+    pub fn shake(&self) -> Option<Shock> {
+        let ticks = self.charge.filter(|ticks| ticks.is_multiple_of(2))?;
+        let [first, last] = SHAKES;
+        Some(Shock::heavy(first.saturating_add_unsigned(ticks / 2).min(last), SHAKE_FRAMES * rumble::FRAME))
+    }
+
+    /// It grows longer or shorter with what he does.
+    pub fn on(&mut self, arm: Arm) {
+        let goal = match arm {
+            Arm::Rests => RESTS,
+            Arm::Busy => 0,
+            Arm::Free => LONG,
+        };
+        self.long += (goal - self.long).clamp(-LENGTHENS, LENGTHENS);
+    }
+
+    /// Something of it can be seen.
+    fn seen(&self) -> bool {
+        self.out && self.long > 0
+    }
+
+    /// How much of its whole length it has, of `0x1000`.
+    fn length(&self) -> i32 {
+        self.size * self.long / LONG
     }
 
     /// One tick. `out` is whether it can be out, `wet` whether it is under water.
@@ -176,13 +226,13 @@ impl Reaver {
         };
         let charges = (0..self.charge.unwrap_or(0) / CHARGE_TICKS).filter_map(|part| closing(CHARGES, self.charge? % CHARGE_TICKS + part * CHARGE_TICKS));
         let mut shapes: Vec<_> = closing(CHANGES, self.since).into_iter().chain(charges.take(2)).collect();
-        if !self.out {
+        if !self.seen() {
             return shapes;
         }
         let (frame, way) = (tick / 2, if tick.is_multiple_of(2) { 0.5 } else { 1.0 });
         for (index, (bone, length, steps, [outer, inner])) in LIGHTS.into_iter().enumerate() {
             let on_blade = bone == BONE;
-            let length = if on_blade { length * self.size as f32 / WHOLE as f32 } else { length };
+            let length = if on_blade { length * self.length() as f32 / WHOLE as f32 } else { length };
             let narrow = if on_blade && self.kind == SPECTRAL { PALE } else { narrow };
             let bolt = Bolt::winding(bone, length, steps, -self.turn, [(outer, wide), (inner, narrow)]);
             let chance = |frame: u64| (frame as u32).wrapping_mul(0x9E37_79B1).wrapping_add(index as u32 * 0x2_4C7B) >> 8;
@@ -193,10 +243,10 @@ impl Reaver {
 
     /// The squares of the blade: the middle, half of the side and the colour.
     pub fn squares(&self, bones: &[Place], colours: &Colours) -> Vec<([f32; 3], f32, [u8; 3])> {
-        let Some(bone) = bones.get(BONE).filter(|_| self.out) else { return Vec::new() };
+        let Some(bone) = bones.get(BONE).filter(|_| self.seen()) else { return Vec::new() };
         let ([colour, ..], mut along) = (colours.of(self.kind), 0);
         let square = |index: i32| {
-            let half = (HALF - SMALLER * index) * self.size / WHOLE;
+            let half = (HALF - SMALLER * index) * self.length() / WHOLE;
             // It winds less and less, and at his hand it begins in the middle.
             let mut wide = (SQUARES - index) as f32 / 40.0;
             if index < 7 {
@@ -236,6 +286,34 @@ mod tests {
         assert_eq!(one.shapes(&bones(), &colours(), 100).len(), 4 * 16 + 4);
         one.tick(false, Plane::Material, false);
         assert!(one.squares(&bones(), &colours()).is_empty() && one.shapes(&bones(), &colours(), 100).is_empty());
+    }
+
+    #[test]
+    fn it_is_shorter_while_he_rests_and_gone_on_a_wall() {
+        let mut one = Reaver::new(Plane::Material);
+        (0..40).for_each(|_| one.tick(true, Plane::Material, false));
+        let long = |one: &Reaver| one.squares(&bones(), &colours()).last().map(|(at, ..)| 500 - at[2] as i32);
+        let whole = long(&one).expect("out");
+        one.on(Arm::Rests);
+        assert_eq!(one.length(), 0x1000 - 0x40);
+        (0..60).for_each(|_| one.on(Arm::Rests));
+        assert_eq!(one.length(), 0xAF0);
+        assert!((60..75).contains(&(long(&one).expect("out") * 100 / whole)));
+        (0..44).for_each(|_| one.on(Arm::Busy));
+        assert!(long(&one).is_none() && one.shapes(&bones(), &colours(), 100).is_empty());
+        (0..64).for_each(|_| one.on(Arm::Free));
+        assert_eq!(long(&one), Some(whole));
+    }
+
+    #[test]
+    fn the_pad_shakes_harder_and_harder_while_he_aims() {
+        let mut one = Reaver::new(Plane::Material);
+        assert_eq!(one.shake(), None);
+        let shakes: Vec<_> = (0..140).map(|_| (one.charge(true), one.shake()).1).collect();
+        let heavy = |strength| Some(Shock::heavy(strength, 5 * rumble::FRAME));
+        assert_eq!([0, 1, 2, 120, 138].map(|at| shakes[at]), [heavy(50), None, heavy(51), heavy(110), heavy(110)]);
+        one.charge(false);
+        assert_eq!(one.shake(), None);
     }
 
     #[test]

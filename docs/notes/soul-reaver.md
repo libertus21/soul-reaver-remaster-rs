@@ -15,7 +15,7 @@ drawn. Code: `src/engine/reaver.rs`, `src/switch_data.rs` (`Fixture`),
 |---:|---|---|
 | 1 | `0x400` | in the spectral realm, always |
 | 2 | `0x800` | in the material realm |
-| 6 | `0x8000` | fire: `aluka47` gives it, and later the fires of the levels. Water, a blow or the spectral realm end it |
+| 6 | `0x8000` | fire: `aluka47` gives it, and later the fires of the levels. Water at his bone 41, a blow or the spectral realm end it |
 
 - A script that gives a kind (`player.6F = 10` to `17`) also puts it on his arm.
 
@@ -92,6 +92,9 @@ the blade, the narrow light and the wide light.
   line at his hand and less towards the tip.
 - All of it turns by 256 to 287 (of 4096) a frame.
 - It grows from his hand in 16 frames and disappears at once.
+- **Its length** changes besides, by 128 of 4096 a frame: to 2800 while he stands idle with it, to nothing
+  while he climbs a wall or has something in his hand, and back to the whole otherwise. All of it goes out
+  when nothing is left.
 - As it changes, a ring closes from 320 to nothing in 20 frames.
 
 ## 5. Fighting with it (CONFIRMED)
@@ -144,6 +147,18 @@ A weapon in his hand does the same with that button ([weapons](weapons.md) §6 a
 The clip also throws light along the blade: streaks, sparks, three bolts and a cloud
 ([particles](particles.md) §19). They are blue, and red with the one of fire.
 
+**Stone.** A vampire or human that a glyph turned to stone can be finished with it at any time, and breaks. With
+another weapon he does not try.
+
+**Bosses.** Their models have the same mark as the vampires', so he tries them too.
+
+| Boss | What comes of it |
+|---|---|
+| Kain | it works whenever he can be seen ([Kain](kain.md)) |
+| Dumah, free | it works, but he does not die: it counts as any blow of the Soul Reaver ([Dumah](dumah.md)) |
+| Dumah, bound | no target at all |
+| others | never weak, so it is always too soon; the boss takes no notice |
+
 **With it out** his hands are not free: he does not lift a stunned vampire, and he
 sucks in souls with clip 94, which begins to suck at time 765.
 
@@ -163,6 +178,9 @@ goes first (§5). `tools/py/bolt_kinds.py` prints the data.
   the blade: radius 360 to 0 at 16 a frame, out of the dark, from 224 to 320 up from
   that first bone. The ring as the blade changes is the same kind: 320 to 0, whole from
   240 on, from 0 to 320 up.
+- **The pad** shakes on its big motor in every frame that he aims, for 5 frames each time: strength 50, and one
+  more each frame up to 110.
+- **Under the water** a bolt of fire goes through everything.
 - **Its sphere** has radius 105. The engine puts it in the middle of the bolt; in the
   data it is up to 25 off.
 
@@ -187,15 +205,13 @@ frames where the bolt stopped, with a ring across its way.
 
 ## Limits
 
-- Monster state 30, in which it can also be finished, is not modelled.
-- Bosses are never finished (INFERRED), and a monster it sets on fire burns for 10 s
-  (INFERRED).
-- While he aims, the original also hums, shakes the pad more and more, and tells the
-  things around him; not done. In the water a bolt of fire passes through things there;
-  not done.
+- A monster that it sets on fire burns for 10 s, as one that dies of fire does (INFERRED for one that lives on).
+- The water is measured at his bone 41 as it is at rest, not as the clip moves it.
+- While he aims, the original also sends a message to the things around him. Nothing in the game answers it.
 - The pieces take the pose of the body as it was drawn; without `OBJECT/` they take
   the rest pose.
 - By itself it makes no sound; its blows and the bolt that he gathers do ([sounds](sounds.md) §5). Its light does not shine on the room in the original either: only a torch and
-  the egg of `cathy55` do ([torch-light](torch-light.md)).
+  the egg of `cathy55` do ([torch-light](torch-light.md)). That is with the classic graphics, which this engine
+  follows. With its new graphics the remaster has a point of light at his bone 40, in the colour of the wide light.
 - Eggs (`eggsac`, `wcegg`) cannot be used until something in the game allows it; that
   is not read.

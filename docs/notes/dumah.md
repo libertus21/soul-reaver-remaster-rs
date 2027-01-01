@@ -94,8 +94,9 @@ out.
 the drain. While his body is bound nothing moves it, but his ghost reels also before it hunts.
 
 - His health is `0x3000`. A blow takes `0x1000`, and it comes back long before the next one counts.
-- A thrown weapon takes all of it, and so would constricting him. He lets go of his victim and begins again
-  what he did, but does not reel.
+- **The Soul Reaver** takes all of it, with its blade, its bolt or the blow that finishes others. He lets go of his
+  victim and begins again what he did, but does not reel. A thrown weapon and the force bolt are plain blows.
+- Free, he can be "finished" with it as a weak vampire can, and that is all it does. Bound he cannot.
 
 **A scene** that holds him makes him stand, and he begins anew after it.
 
@@ -145,4 +146,3 @@ stamp to `frame`.
 - `FrameState::stun_him` holds Raziel. It also waits while he uses, lifts or lays down a thing, and does
   nothing while he climbs, hangs, swims or uses the power of a glyph (ours).
 - A scene also ends his circle and his drain (ours): the original lets them go on.
-- Constricting him is not special here: Raziel only learns it once Dumah is gone.

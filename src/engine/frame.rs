@@ -4197,7 +4197,7 @@ impl FrameState {
                     brain.skewer(facing + 0x400 + 0x800);
                 }
                 let burns = means == Means::Torch || self.reaver.as_ref().is_some_and(|reaver| reaver.kind() == reaver::FIRE);
-                if tick.goes_in && means == Means::Reaver && !burns {
+                if tick.goes_in && means == Means::Reaver && (!burns || brain.is_dumah() || brain.petrified()) {
                     brain.tear();
                 } else if tick.goes_in && means != Means::Staff {
                     let wound = if brain.exposed(Exposure::Fire) { brain.own_wound(stab.monster, WORLD_DROPS) } else { None };
@@ -4253,7 +4253,7 @@ impl FrameState {
     /// he does it. Without the Soul Reaver a human is not worth a try.
     fn try_too_soon(&mut self, feet: [i32; 3], means: Means, spent: bool) -> bool {
         let reaves = means == Means::Reaver;
-        let nearest = self.monster_ahead(feet, |open| open.tries && (reaves || !open.human));
+        let nearest = self.monster_ahead(feet, |open| open.tries && (reaves || !open.tough));
         let Some((who, open)) = nearest else { return false };
         if !spent && open.to(means) {
             return false;
@@ -4494,6 +4494,11 @@ impl FrameState {
         let start = bolt.at;
         for part in 1..=PARTS {
             let next = [0, 1, 2].map(|axis| start[axis] + travel[axis] * part / PARTS);
+            // Fire under the water meets nothing.
+            if bolt.kind == Some(reaver::FIRE) && self.world.level.water.is_some_and(|water| next[UP] < water) {
+                bolt.at = next;
+                continue;
+            }
             if let Some(struck) = self.bolt_meets((next, bolt.radius()), travel) {
                 if bolt.foe.is_some() {
                     return false;
@@ -4533,7 +4538,8 @@ impl FrameState {
             if let Some((monster, at, _)) = self.touched(&[(next, bolt.radius())]) {
                 let spectral = self.monsters.get(&monster).is_some_and(|brain| brain.setup.spectral);
                 self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
-                self.player_hits += u64::from(self.struck(monster, at, bolt.blow(start, spectral)));
+                let shorn = if bolt.kind.is_some() { self.shears(monster, at) } else { None };
+                self.player_hits += u64::from(shorn.unwrap_or_else(|| self.struck(monster, at, bolt.blow(start, spectral))));
                 return false;
             }
         }
@@ -4714,8 +4720,7 @@ impl FrameState {
             } else {
                 let [push_distance, push_frames] = weapon.push;
                 let damage = weapon.damage(0x1000);
-                let pelted = brain.dumah_pelted();
-                self.player_hits += u64::from(pelted.unwrap_or_else(|| brain.take_blow(at, Blow { from, damage, push_distance, push_frames, fire: false })));
+                self.player_hits += u64::from(brain.take_blow(at, Blow { from, damage, push_distance, push_frames, fire: false }));
             }
             self.missiles.insert(id, crate::engine::weapons::Missile::dropped());
         }
@@ -4948,6 +4953,10 @@ impl FrameState {
         let burns = self.blow_burns(&blow);
         if self.blade().is_some() {
             self.monsters.get_mut(&id).into_iter().for_each(MonsterBrain::feels_the_reaver);
+            if let Some(hit) = self.shears(id, at) {
+                self.player_hits += u64::from(hit);
+                return self.draw_blood(strikers, self.blood(id), Some(id), burns);
+            }
         }
         match self.takes_blow(id, at, blow, armed) {
             Ok(hit) => {
@@ -5092,6 +5101,16 @@ impl FrameState {
             });
             hand.map(|hand| (*id, at, hand))
         })
+    }
+
+    /// The Soul Reaver or its bolt meets Dumah, whether it counts or not. `None` for
+    /// the others, who take it as a blow.
+    fn shears(&mut self, id: LiveId, at: [i32; 3]) -> Option<bool> {
+        let hit = self.monsters.get_mut(&id)?.dumah_shorn()?;
+        if hit {
+            self.cue([Cue::hit(at)]);
+        }
+        Some(hit)
     }
 
     /// A blow lands on a monster at `at`. Returns whether it counted.
@@ -5914,11 +5933,21 @@ impl FrameState {
         }
         let whole = plane == crate::engine::realm::Plane::Spectral || self.player_health.is_full(plane);
         let out = whole && self.player_held.is_none();
-        let wet = self.world.level.water.zip(self.player_position()).is_some_and(|(water, at)| at[UP] + self.player_moves.pelvis < water);
+        let wet = self.world.level.water.zip(self.player_position()).is_some_and(|(water, at)| at[UP] + self.player_moves.wrist < water);
         let aims = self.player_force.is_some() && self.player_shot;
+        let arm = if self.player_held.is_some() || self.player_climb.is_some() {
+            reaver::Arm::Busy
+        } else if self.player_idle > 0 {
+            reaver::Arm::Rests
+        } else {
+            reaver::Arm::Free
+        };
         let reaver = self.reaver.get_or_insert_with(|| Reaver::new(plane));
         reaver.tick(out, plane, wet);
         reaver.charge(aims && out);
+        reaver.on(arm);
+        let shake = reaver.shake();
+        shake.into_iter().for_each(|shock| self.shake_pad(shock));
     }
 
     /// What he holds, as a fixture asks for it: his bare hands are his kinds of
@@ -11122,6 +11151,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_soul_reaver_breaks_a_vampire_of_stone() {
+        for kind in [reaver::MATERIAL, reaver::FIRE] {
+            let (mut frame, vampire) = with_the_reaver(kind, crate::engine::monster_hurt::tests::wounded(0x42));
+            frame.monsters.get_mut(&vampire).expect("alive").switch(crate::engine::monster_hurt::PETRIFIED);
+            assert!(frame.monster_to_stab([0; 3], Means::Staff).is_none());
+            tap(&mut frame, InputButton::Throw);
+            tick(&mut frame, 5);
+            assert_eq!(frame.torn(), Some(vampire));
+            assert!(frame.monsters[&vampire].petrified(), "it stays stone until the blow");
+            let breaks = (6..240).any(|index| (tick(&mut frame, index), !frame.wrecks().is_empty()).1);
+            assert!(breaks, "{kind}");
+        }
+    }
+
+    #[test]
     fn the_soul_reaver_finishes_a_human_at_any_time_while_it_is_out() {
         let (mut frame, _) = with_the_reaver(reaver::MATERIAL, crate::engine::monster_hurt::tests::wounded(0x8008));
         assert_eq!(frame.means(), Some(Means::Reaver));
@@ -11813,6 +11857,31 @@ pub(crate) mod tests {
             assert!(frame.take_sound_cues().iter().any(|cue| cue.sound == sound));
             (index..index + 40).for_each(|index| tick(&mut frame, index));
             assert!(frame.bolts().is_empty(), "its end is over");
+        }
+    }
+
+    #[test]
+    fn a_bolt_of_fire_meets_nothing_under_the_water() {
+        for (kind, water, meets) in [(reaver::FIRE, 5000, false), (reaver::FIRE, -5000, true), (reaver::MATERIAL, 5000, true)] {
+            let (mut frame, id) = with_block(1500, 5000);
+            frame.set_player_moves(super::PlayerMoves { shot: Some(toss_moves()), ..Default::default() });
+            frame.obey_scene(crate::engine::scenes::PlayerOrder::Ability(3));
+            frame.player_abilities |= crate::engine::force::FORCE;
+            frame.player_facing = Some(1024);
+            run(&mut frame, 1, 4);
+            frame.reaver.as_mut().expect("he has it").turn_into(kind);
+            frame.queue_input(InputEvent::press(InputButton::Throw));
+            run(&mut frame, 5, 30);
+            assert!(frame.take_shocks().len() >= 10, "the pad shakes");
+            frame.queue_input(InputEvent::release(InputButton::Throw));
+            let mut index = 35;
+            while frame.bolts().is_empty() && index < 60 {
+                run(&mut frame, index, 1);
+                index += 1;
+            }
+            frame.world.level.water = Some(water);
+            run(&mut frame, index, 40);
+            assert_eq!(frame.marks().contains(&(super::Struck::Object(id), crate::engine::event_runtime::STRUCK)), meets, "{kind} {water}");
         }
     }
 

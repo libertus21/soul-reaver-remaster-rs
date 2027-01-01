@@ -262,6 +262,9 @@ pub struct PlayerMoves {
     pub rites: Vec<Vec<RiteStep>>,
     /// His bone 49 at rest: the node a weapon in his hand hangs from.
     pub hand: [i32; 3],
+    /// How high the bone that the Soul Reaver is on is at rest: water there puts out
+    /// its fire.
+    pub wrist: i32,
     /// How high his bone 1 (the pelvis) is above his root at rest; the
     /// water depth is measured there.
     pub pelvis: i32,
@@ -880,7 +883,7 @@ impl PlayerMoves {
                 falling,
             ])
         })();
-        let pelvis = rest_height(model, 1);
+        let (pelvis, wrist) = (rest_height(model, 1), rest_height(model, crate::engine::reaver::BONE));
         let shove = |index: usize| Gait::of([SHOVES[index].0; 3], SHOVES[index].1, animation);
         let shoves = shove(0).zip(shove(1)).zip(shove(2)).map(|((push, back), through)| [push, back, through]);
         let swims = swims(data, block, animation);
@@ -904,7 +907,7 @@ impl PlayerMoves {
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, lean_ticks, shove_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, lean_ticks, shove_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, wrist, pelvis })
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.

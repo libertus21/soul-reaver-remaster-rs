@@ -71,12 +71,13 @@ pub struct Open {
     pub(super) reaver: bool,
     /// He can try, whether it works or not.
     pub(super) tries: bool,
-    pub(super) human: bool,
+    /// Only the Soul Reaver is worth a try: a human or a boss.
+    pub(super) tough: bool,
 }
 
 impl Open {
     fn of(brain: &MonsterBrain) -> Self {
-        Self { grab: brain.grabbable(), stab: brain.open_to_a_stab(), reaver: brain.open_to_the_reaver(), tries: brain.invites_a_try(), human: brain.is_human() }
+        Self { grab: brain.grabbable(), stab: brain.open_to_a_stab(), reaver: brain.open_to_the_reaver(), tries: brain.invites_a_try(), tough: brain.is_human() || brain.setup.boss }
     }
 
     pub(super) fn to(self, means: Means) -> bool {
