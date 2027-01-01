@@ -263,9 +263,9 @@ impl MonsterBrain {
         self.is_free() || !boss
     }
 
-    /// Whether Raziel meets it in this realm. Dumah is in both.
+    /// Whether Raziel meets it in this realm. Dumah and Melchiah are in both.
     pub fn is_in(&self, spectral: bool) -> bool {
-        self.dumah.is_some() || self.setup.spectral == spectral
+        self.dumah.is_some() || self.melchiah.is_some() || self.setup.spectral == spectral
     }
 
     /// Which realm Raziel is in, and whether he is in the same unit. In a change of
@@ -278,6 +278,7 @@ impl MonsterBrain {
             }
             (boss.settled, boss.beside) = (realm.settled().is_some(), beside);
         }
+        self.melchiah_sees(realm);
     }
 
     /// What scripts see of him: 1 once he is free.

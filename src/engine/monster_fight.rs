@@ -460,7 +460,10 @@ impl MonsterBrain {
         if self.dumah.is_some() {
             return self.dumah_seeks().then_some(prey.position);
         }
-        if self.melchiah.is_some() || self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some() {
+        if self.melchiah.is_some() {
+            return self.enemy().map(|_| prey.position);
+        }
+        if self.kain.is_some() || self.zephon.is_some() || self.rahab.is_some() {
             return None;
         }
         if self.astray {

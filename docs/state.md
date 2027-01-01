@@ -112,7 +112,7 @@ python -B tools/py/progress.py --write
 
 ## Bosses
 
-- [~] Melchiah, and going through bars ([notes](notes/melchiah.md))
+- [x] Melchiah, and going through bars ([notes](notes/melchiah.md))
 - [~] Kain at the Pillars, and the Soul Reaver ([notes](notes/kain.md))
 - [~] Kain in `chrono1`, the last fight ([notes](notes/kain.md))
 - [~] Zephon, and climbing ([notes](notes/zephon.md))

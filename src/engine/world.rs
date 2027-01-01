@@ -146,8 +146,12 @@ impl World {
                 CollisionMesh::from_room_triangles(&vertices, &faces)
             })
         });
-        let (vertices, faces) = self.room.moved(vertices, self.room.faces_in_the_way().collect());
-        self.ways = Arc::new(Ways::new(&vertices, &faces).with_marks_of(&self.ways));
+        let faces: Vec<_> = self.room.faces_in_the_way().collect();
+        // Only for Melchiah are bars no walls.
+        let bars = |face: usize| self.bars.is_some() && self.room.bars.get(face).copied().unwrap_or(false);
+        let bars: Vec<bool> = faces.iter().map(|&(face, _)| bars(face)).collect();
+        let (vertices, faces) = self.room.moved(vertices, faces);
+        self.ways = Arc::new(Ways::barred(&vertices, &faces, &bars).with_marks_of(&self.ways));
         self.floors = Arc::new(self.monster_walls().only_floors());
     }
 

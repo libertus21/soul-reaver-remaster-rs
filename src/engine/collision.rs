@@ -893,6 +893,15 @@ impl CollisionMesh {
         self.bumped_by(was, now, BUMP_SLACK, |face| !is_floor(face))
     }
 
+    /// The first face that a body runs into or stands against whose spheres go from `was`
+    /// to `now`. It is not pushed.
+    pub fn meets(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)]) -> Option<[[i32; 3]; 3]> {
+        was.iter().zip(now).find_map(|(&(before, _), &(centre, radius))| {
+            let (before, at) = (before.map(f64::from), centre.map(f64::from));
+            self.sight.iter().filter(|face| !is_floor(face)).find(|face| pushed_off(face, before, at, f64::from(radius)).is_some()).copied()
+        })
+    }
+
     /// The same for Raziel, whom floors stop like walls in the `air`.
     pub fn bumped_player(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)], air: bool) -> Option<Bump> {
         self.bumped_by(was, now, 0.0, |face| air || !is_floor(face))
