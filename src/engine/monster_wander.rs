@@ -129,7 +129,7 @@ impl MonsterBrain {
             let on = if self.setup.behaviour == WAITS { HIDING } else if self.fight.random() & 3 == 0 { WANDERING } else { RESTING };
             return self.switch(on);
         }
-        let place = match self.path.as_ref().map_or(Lead::Goes(goal), |path| path.lead) {
+        let place = match self.lead().unwrap_or(Lead::Goes(goal)) {
             Lead::None => return self.switch(RESTING),
             Lead::Looks => {
                 self.turn_toward(position, goal);

@@ -495,7 +495,7 @@ impl MonsterBrain {
         let (far, dry) = (away(at, him) > traits.far, him[2] > swim.top);
         swim.goal = him;
         if far || !young && dry && !swim.day {
-            let lead = self.path.as_ref().map(|path| path.lead);
+            let lead = self.lead();
             if let Some(Lead::Goes(place)) = lead {
                 swim.goal = place.map(f64::from);
             }

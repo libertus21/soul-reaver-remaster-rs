@@ -113,7 +113,7 @@ impl FrameState {
     /// The first face of the level or of a solid object between two points, without
     /// those that have a flag of `skips`.
     fn meets(&self, from: [i32; 3], to: [i32; 3], skips: u16) -> Option<Met> {
-        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| (solid, false));
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| (solid.as_ref(), false));
         let hits = std::iter::once((&self.world.collision, true)).chain(solids);
         let hits = hits.filter_map(|(mesh, level)| mesh.line_face_but(from, to, skips).map(|hit| (hit, level)));
         let ((part, normal, flags), level) = hits.min_by(|((one, ..), _), ((other, ..), _)| one.total_cmp(other))?;
@@ -126,7 +126,7 @@ impl FrameState {
 
     /// The highest floor under a point, of the level or of a solid object.
     fn floor_under(&self, [x, y, top]: [i32; 3]) -> Option<i32> {
-        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         std::iter::once(&self.world.collision).chain(solids).filter_map(|mesh| mesh.ground_height(x, y, top)).max()
     }
 

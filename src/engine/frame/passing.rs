@@ -112,7 +112,7 @@ impl FrameState {
 
     /// The closed doors of this unit, for the monsters of others.
     pub fn closed_doors(&self) -> impl Iterator<Item = &CollisionMesh> {
-        self.interaction.closed()
+        self.interaction.closed().map(AsRef::as_ref)
     }
 
     /// Whom he brought through the doorway: who it was in the unit he left, and who it is.

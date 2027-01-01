@@ -50,7 +50,8 @@ do not.
 
 ## 3. A path
 
-Ten monsters have one at a time, of up to 8 places.
+Ten monsters have one at a time, of up to 8 places. An 11th is told that there is no way, and asks
+again in each frame.
 
 | Step | What happens |
 |---|---|
@@ -91,11 +92,19 @@ around it may not find one at all: chance decides. That is the original's rule, 
 `tools/py/level_marks.py` counts the marks, and `tools/py/line_between.py` lists the faces that
 a line between two places meets.
 
-## 6. Differences from the original
+## 6. In the engine
 
-- An 11th monster goes straight. The original's has no path.
-- Each unit has its own net around Raziel, instead of one for the game.
-- The objects of the other units do not stop a line.
-- Each net has its own random sequence.
-- Those that climb find only ways over floors,
-  and lines from a floor into water are not joined.
+- There is one net for all the units. It is that of Raziel's unit, and each unit around it gets it for
+  its own tick, in its own coordinates (`FrameState::borrows_net`). It goes with him through a doorway.
+- `Region::share_paths` counts the paths of all the units. Where ten are taken, `MonsterBrain::lead` says
+  that there is no way.
+- The objects and closed doors of every unit around stop a line (`Near::solids`).
+- What lies behind a warp gate is not around, so it has a net of its own.
+- Checked headless: 400 ticks in each of the 326 units take the same time as with a net for each unit, and
+  in seven of them a monster walks about elsewhere, because chance goes on differently.
+
+## Limits
+
+- Lines up a wall, along a ceiling and from a floor into water are not joined. Only vampires that climb
+  to a ceiling or leap out of the water use them, and no level has both those vampires and the marks that
+  they need but `tower6` (`monster-cling.md`, `monster-swim.md`).

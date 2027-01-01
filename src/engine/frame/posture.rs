@@ -94,7 +94,7 @@ impl FrameState {
         // How far he fell since is part of the way.
         let (air, from) = (!self.player_grounded, moved(before, [0, 0, -self.player_fell]));
         let was = self.player_posture.was.map_or_else(|| self.body_now(from), |was| Some(was.map(|(at, radius)| (moved(from, at), radius))))?;
-        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         let meshes: Vec<_> = [walls, &self.walls_beyond].into_iter().chain(solids).collect();
         // What one wall gives back may be in the way of another.
         for _ in 0..PASSES {

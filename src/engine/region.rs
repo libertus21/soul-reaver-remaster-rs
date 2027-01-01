@@ -228,7 +228,11 @@ impl Region {
                 unit.put_switch(id, worked);
             }
         }
-        names.iter().try_for_each(|name| self.tick_unit(main, name))?;
+        names.iter().try_for_each(|name| {
+            self.share_paths(main);
+            self.tick_unit(main, name)
+        })?;
+        self.share_paths(main);
         self.units.iter_mut().filter(|(name, _)| !names.contains(*name)).for_each(|(_, unit)| unit.unload());
         // One doorway away is as far as his hands go.
         let next = self.places.iter().filter(|place| place.doors.len() == 1);
@@ -323,6 +327,15 @@ impl Region {
         }
     }
 
+    /// Only so many monsters of all the units have a path at a time.
+    fn share_paths(&mut self, main: &mut FrameState) {
+        let all = main.paths() + self.units.values().map(FrameState::paths).sum::<usize>();
+        main.set_paths_elsewhere(all - main.paths());
+        for unit in self.units.values_mut() {
+            unit.set_paths_elsewhere(all - unit.paths());
+        }
+    }
+
     /// Every unit with monsters is told the ways through the ones around it: the
     /// original tries those of every loaded unit. Behind a warp gate is not around.
     fn tell_ways(&mut self, main: &mut FrameState) {
@@ -334,6 +347,11 @@ impl Region {
             others.map(|(_, near)| Near { shift: std::array::from_fn(|axis| near.shift[axis] - shift[axis]), ..near.clone() }).collect()
         };
         main.set_ways_beyond(around("", [0; 3]));
+        for place in self.places.iter().filter(|place| place.doors.iter().any(|door| door.warp)) {
+            if let Some(unit) = self.units.get_mut(&place.name) {
+                unit.set_ways_beyond(Vec::new());
+            }
+        }
         for (name, near) in &all[1..] {
             if let Some(unit) = self.units.get_mut(name) {
                 unit.set_ways_beyond(around(name, near.shift));

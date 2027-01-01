@@ -332,6 +332,8 @@ pub struct MonsterBrain {
     pub(super) duty: Option<Duty>,
     /// Its way to the one it chases. Without one it goes straight there.
     pub(super) path: Option<Box<Path>>,
+    /// It wants a path, and as many as there can be are taken.
+    pub(super) pathless: bool,
     pub(super) fight: Fight,
     pub(super) jet: Jet,
     pub(super) throw: crate::engine::thrown::Throw,
@@ -402,6 +404,7 @@ impl MonsterBrain {
             home: [0; 3],
             duty: None,
             path: None,
+            pathless: false,
             fight: Fight::new(0),
             jet: Jet::default(),
             throw: Default::default(),

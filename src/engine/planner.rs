@@ -16,7 +16,7 @@ type Place = [i32; 3];
 /// The net has at most this many places, and stops adding chance ones earlier.
 const MOST_NODES: usize = 32;
 const ENOUGH_NODES: usize = 16;
-/// So many monsters have a path at a time. The others go straight (ours).
+/// So many monsters have a path at a time. For the others there is no way.
 pub const MOST_PATHS: usize = 10;
 /// A path keeps this many places.
 const MOST_STEPS: usize = 8;
@@ -215,18 +215,18 @@ pub struct Near {
     /// Its floors, and whether it lies in the sun.
     pub floors: Arc<CollisionMesh>,
     pub sunny: bool,
+    /// Its objects that stop a body.
+    pub solids: Vec<Arc<CollisionMesh>>,
 }
 
 /// What lies around, for one step.
-pub struct Around<'a> {
+pub struct Around {
     pub units: Vec<Near>,
-    /// The objects that stop a body.
-    pub solids: Vec<&'a CollisionMesh>,
     /// Water holds nobody up in the spectral realm.
     pub spectral: bool,
 }
 
-impl Around<'_> {
+impl Around {
     /// Whether nothing is in the way of a line. With `bars` it is enough that the first
     /// thing in it is bars, whatever comes after.
     fn passes(&self, from: Place, to: Place, height: i32, bars: bool) -> bool {
@@ -241,7 +241,7 @@ impl Around<'_> {
             Some((hit, shift)) if bars && hit.bars => more(hit.at, shift),
             Some(_) => return false,
         };
-        self.solids.iter().all(|solid| solid.line_clear(from, end))
+        self.units.iter().all(|near| near.solids.iter().all(|solid| solid.line_clear(less(from, near.shift), less(end, near.shift))))
     }
 
     /// Whether a body walks straight from one place to another, as far as it looks.
@@ -319,7 +319,7 @@ enum Turn {
     TriesBack([usize; 2]),
 }
 
-/// The net of places of one unit.
+/// The net of places around the player, one for all the units.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Planner {
     nodes: Vec<Node>,
@@ -330,6 +330,12 @@ pub struct Planner {
 }
 
 impl Planner {
+    /// The net in the coordinates of another unit, whose zero is `shift` away.
+    pub fn travels(&mut self, shift: Place) {
+        self.centre = more(self.centre, shift);
+        self.nodes.iter_mut().for_each(|node| node.at = more(node.at, shift));
+    }
+
     /// The C library's generator.
     fn random(&mut self) -> i32 {
         self.seed = self.seed.wrapping_mul(214_013).wrapping_add(2_531_011);
@@ -798,8 +804,8 @@ mod tests {
         vec![Near { unit: 1, shift: [0; 3], ways: Arc::new(Ways::new(&points, &faces)), ..Near::default() }]
     }
 
-    fn around(units: &[Near]) -> Around<'static> {
-        Around { units: units.to_vec(), solids: Vec::new(), spectral: false }
+    fn around(units: &[Near]) -> Around {
+        Around { units: units.to_vec(), spectral: false }
     }
 
     /// Someone who goes 40 units in 1/30 s wherever his path says. Returns where
@@ -863,6 +869,30 @@ mod tests {
         let ways = Arc::new(Ways::new(&points, &[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]));
         let units = [Near { unit: 1, shift: [0; 3], ways, ..Near::default() }];
         assert!(!around(&units).ahead([700, 500, 0], [1400, 500, -600], false));
+    }
+
+    #[test]
+    fn an_object_of_another_unit_is_in_the_way() {
+        let (here, there) = ([3000, 500, 0], [3000, -500, 0]);
+        let wall = [[2000, -400, -400], [4000, -400, -400], [4000, -400, 900], [2000, -400, 900]];
+        let shape = [[wall[0], wall[1], wall[2]], [wall[0], wall[2], wall[3]]].into_iter().collect();
+        let solids = vec![Arc::new(crate::engine::movers::solid(&shape, [0; 3], [0; 3]))];
+        let with = |shift: Place| {
+            let mut units = room(1000);
+            units.push(Near { unit: 2, shift, solids: solids.clone(), ..Near::default() });
+            around(&units).ahead(here, there, false)
+        };
+        assert!(!with([0; 3]) && !with([0, 300, 0]) && with([0, 3000, 0]) && with([-3000, 0, 0]));
+    }
+
+    #[test]
+    fn the_net_goes_with_him_into_another_unit() {
+        let (around, mut planner) = (around(&room(1000)), Planner::default());
+        (0..90).for_each(|_| planner.step(&around, [3000, 500, 0]));
+        let mut moved = planner.clone();
+        moved.travels([0, 700, -90]);
+        assert!(planner.nodes.len() > 4 && moved.centre == [3000, 1200, -90]);
+        assert!(planner.nodes.iter().zip(&moved.nodes).all(|(was, now)| more(was.at, [0, 700, -90]) == now.at && was.joined == now.joined));
     }
 
     #[test]

@@ -236,7 +236,7 @@ pub struct InteractionLayer {
     /// (`crate::engine::switches`). They open by themselves and are not hidden.
     real: BTreeSet<LiveId>,
     /// Closed-door collision, keyed by live id. Built from the archived model.
-    meshes: BTreeMap<LiveId, CollisionMesh>,
+    meshes: BTreeMap<LiveId, std::sync::Arc<CollisionMesh>>,
     /// Prebuilt world-space door meshes keyed by `(lowercase name, position)`, so
     /// the simulation attaches one when the live object appears.
     base: BTreeMap<(String, [i32; 3]), CollisionMesh>,
@@ -364,7 +364,7 @@ impl InteractionLayer {
             if is_blocking(&object.name) {
                 let key = (object.name.to_ascii_lowercase(), object.position);
                 if let Some(mesh) = self.base.get(&key) {
-                    self.meshes.insert(id, mesh.clone());
+                    self.meshes.insert(id, mesh.clone().into());
                 }
             }
             self.dirty = true;
@@ -477,7 +477,7 @@ impl InteractionLayer {
     }
 
     /// The walls of the doors that are closed now.
-    pub fn closed(&self) -> impl Iterator<Item = &CollisionMesh> {
+    pub fn closed(&self) -> impl Iterator<Item = &std::sync::Arc<CollisionMesh>> {
         let closed = self.meshes.iter().filter(|(id, mesh)| self.enabled && !self.is_open(**id) && !mesh.is_empty());
         closed.map(|(_, mesh)| mesh)
     }

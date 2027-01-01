@@ -909,7 +909,7 @@ pub struct FrameState {
     /// The objects that move along a path, what they are solid with where they
     /// are now, and the one Raziel stands on.
     movers: BTreeMap<LiveId, Mover>,
-    solids: BTreeMap<LiveId, CollisionMesh>,
+    solids: BTreeMap<LiveId, Arc<CollisionMesh>>,
     player_rides: Option<LiveId>,
     /// Where what he stands on last put him, and the same to the fraction.
     player_rests: Option<([i32; 3], [f32; 3])>,
@@ -934,6 +934,10 @@ pub struct FrameState {
     /// How the bodies of this unit push who is in another one.
     guest_push: [i32; 2],
     planner_beat: bool,
+    /// Its net is that of Raziel's unit, lent for this tick.
+    net_borrowed: bool,
+    /// How many monsters of the other units have a path.
+    paths_elsewhere: usize,
     switches_beyond: Vec<beyond::FoundSwitch>,
     worked_switches: Vec<(String, LiveId, beyond::Handled)>,
     /// The walls there that are near him, in the coordinates of his unit.
@@ -1235,6 +1239,8 @@ impl FrameState {
             hits_abroad: Vec::new(),
             guest_push: [0; 2],
             planner_beat: false,
+            net_borrowed: false,
+            paths_elsewhere: 0,
             switches_beyond: Vec::new(),
             worked_switches: Vec::new(),
             walls_beyond: CollisionMesh::default(),
@@ -1663,7 +1669,8 @@ impl FrameState {
         std::mem::swap(&mut self.cast, &mut next.cast);
         std::mem::swap(&mut self.monsters, &mut next.monsters);
         std::mem::swap(&mut self.shaded, &mut next.shaded);
-        std::mem::swap(&mut self.planner, &mut next.planner);
+        self.planner.travels(shift);
+        next.planner = Planner::default();
         std::mem::swap(&mut self.planner_beat, &mut next.planner_beat);
         (self.ways_beyond, next.ways_beyond) = (Arc::default(), Arc::default());
         // He goes on facing whom he faced, on either side.
@@ -1808,7 +1815,9 @@ impl FrameState {
         self.visitor_sight = main.view.radius;
         self.show_marks(if next { &main.world.marks } else { &[] }, shift);
         main.lend_scripts(self, shift.map(|axis| -axis));
+        self.borrows_net(main, shift);
         let ran = self.run_tick(ObjectTick::step(main.tick_index));
+        self.returns_net(main, shift);
         main.take_scripts(self);
         if let Some(stage) = stage {
             main.abroad.stage = stage;
@@ -2074,7 +2083,7 @@ impl FrameState {
         for (id, shift) in riders {
             if let Some(block) = self.blocks.get_mut(&id) {
                 block.carry(shift);
-                self.solids.insert(id, block.solid());
+                self.solids.insert(id, Arc::new(block.solid()));
             }
             if let Ok(object) = self.live.get_mut(id) {
                 object.position = [0, 1, 2].map(|axis| object.position[axis] + shift[axis]);
@@ -5036,7 +5045,7 @@ impl FrameState {
     /// The height of the floor under an object at `at`, of the room or of a solid
     /// object, when it is less than `below` down.
     fn floor_near(&self, id: LiveId, at: [i32; 3], below: i32) -> Option<i32> {
-        let solids = self.solids.iter().filter(|(solid, _)| **solid != id && !self.cast.away(**solid)).map(|(_, mesh)| mesh);
+        let solids = self.solids.iter().filter(|(solid, _)| **solid != id && !self.cast.away(**solid)).map(|(_, mesh)| mesh.as_ref());
         let floors = [self.world.monster_walls(), &self.floor_beyond].into_iter().chain(solids);
         let floor = floors.filter_map(|mesh| mesh.highest_floor(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP].saturating_add(shadows::ABOVE))).max()?;
         (floor > at[UP] - below).then_some(floor)
@@ -5453,13 +5462,13 @@ impl FrameState {
             let Some(block) = self.blocks.get(&id) else { continue };
             let Ok(object) = self.live.get_mut(id) else { continue };
             (object.position, object.rotation) = block.drawn();
-            self.solids.insert(id, block.solid());
+            self.solids.insert(id, Arc::new(block.solid()));
             // What is stacked on it goes along, also over an edge and down.
             for &above in stacks.iter().filter(|(under, _)| *under == id).flat_map(|(_, stack)| stack) {
                 let (Some(block), Ok(object)) = (self.blocks.get_mut(&above), self.live.get_mut(above)) else { continue };
                 block.carry([0, 1, 2].map(|axis| at[axis] - was[axis]));
                 object.position = block.drawn().0;
-                self.solids.insert(above, block.solid());
+                self.solids.insert(above, Arc::new(block.solid()));
             }
             let falls = self.blocks.get(&id).is_some_and(Block::falls);
             let Some(hold) = self.player_hold.as_mut().filter(|hold| hold.block == id && hold.doing == Doing::Moves) else { continue };
@@ -5486,7 +5495,7 @@ impl FrameState {
 
     /// What stands solid apart from `but`. What a script took away does not.
     fn solids_but(&self, but: LiveId) -> impl Iterator<Item = &CollisionMesh> {
-        self.solids.iter().filter(move |(id, _)| **id != but && !self.cast.away(**id)).map(|(_, solid)| solid)
+        self.solids.iter().filter(move |(id, _)| **id != but && !self.cast.away(**id)).map(|(_, solid)| solid.as_ref())
     }
 
     /// Where a block at `at` can go along `axis`: the highest floor ahead, of
@@ -5710,7 +5719,7 @@ impl FrameState {
         if let (Some(mover), Ok(object)) = (self.movers.get(&id), self.live.get(id))
             && !mover.shape.is_empty()
         {
-            self.solids.insert(id, mover.solid(object.position, object.rotation));
+            self.solids.insert(id, Arc::new(mover.solid(object.position, object.rotation)));
         }
     }
 
@@ -5728,7 +5737,7 @@ impl FrameState {
             }
             let was = std::mem::replace(stands, now);
             let shape = touch.shape_at(time);
-            self.solids.insert(id, crate::engine::movers::solid(&shape, now.0, now.1));
+            self.solids.insert(id, Arc::new(crate::engine::movers::solid(&shape, now.0, now.1)));
             if self.player_rides == Some(id) && touch.takes_along {
                 rides = Some((touch.shape_at(was.2), was, shape, now));
             }
@@ -6140,7 +6149,7 @@ impl FrameState {
             sneak_pressed: self.current_input.is_pressed(InputButton::Sneak),
             sneak_held: self.current_input.is_held(InputButton::Sneak),
         };
-        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid);
+        let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         let walls: Vec<_> = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).collect();
         let out = swim.tick(swims, buttons, water, &walls);
         self.set_player_at(player, swim.root(moves.pelvis));
@@ -6990,12 +6999,12 @@ impl FrameState {
     /// What is solid has edges too, but not a block that moves.
     fn things_with_edges(&self, at: [i32; 3]) -> impl Iterator<Item = (LiveId, &CollisionMesh)> {
         let still = move |id: &LiveId| !self.cast.away(*id) && !self.blocks.get(id).is_some_and(Block::moving);
-        self.solids.iter().filter(move |(id, solid)| still(id) && solid.is_near(at, LEDGE_SIGHT)).map(|(id, solid)| (*id, solid))
+        self.solids.iter().filter(move |(id, solid)| still(id) && solid.is_near(at, LEDGE_SIGHT)).map(|(id, solid)| (*id, solid.as_ref()))
     }
 
     /// All that somebody at `at`, in the numbers of this unit, may hang from.
     pub fn edges(&self, at: [i32; 3]) -> impl Iterator<Item = &CollisionMesh> {
-        let closed = self.interaction.closed().filter(move |door| door.is_near(at, LEDGE_SIGHT));
+        let closed = self.interaction.closed().map(Arc::as_ref).filter(move |door| door.is_near(at, LEDGE_SIGHT));
         std::iter::once(&self.world.collision).chain(self.things_with_edges(at).map(|(_, solid)| solid)).chain(closed)
     }
 
@@ -7006,7 +7015,7 @@ impl FrameState {
             return;
         };
         let things: Vec<_> = self.things_with_edges(at).collect();
-        let closed = self.interaction.closed().filter(|door| door.is_near(at, LEDGE_SIGHT));
+        let closed = self.interaction.closed().map(Arc::as_ref).filter(|door| door.is_near(at, LEDGE_SIGHT));
         let here = things.iter().map(|(_, solid)| *solid).chain([&self.world.collision]).chain(closed).map(|mesh| (mesh, [0; 3]));
         let meshes: Vec<_> = here.chain(around.iter().copied()).collect();
         let Some(ledge) = climb::ledge(&meshes, at, self.flies_to()) else {
@@ -7515,7 +7524,7 @@ impl FrameState {
             }
             if let Some(mut block) = spawn.block {
                 block.place(position, spawn.rotation);
-                self.solids.insert(id, block.solid());
+                self.solids.insert(id, Arc::new(block.solid()));
                 self.blocks.insert(id, block);
             }
             if let Some(mover) = spawn.mover {
@@ -7613,6 +7622,7 @@ fn hooks_for_class(class: RenderClass) -> Hooks {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::engine::blood::{Blood, Flow, Wound, HAND_DROPS, WEAPON_DROPS};
+    use std::sync::Arc;
     use crate::engine::doorway::Doorway;
     use crate::level::TerrainGroup;
     use super::{
@@ -9190,7 +9200,7 @@ pub(crate) mod tests {
         let id = frame.live.spawn(object);
         let mut block = Block::new(0x0E, crate::engine::movers::Shape::from(Vec::new()));
         block.place([0, y, 0], [0; 3]);
-        frame.solids.insert(id, block.solid());
+        frame.solids.insert(id, Arc::new(block.solid()));
         frame.blocks.insert(id, block);
         (frame, id)
     }
@@ -9361,7 +9371,7 @@ pub(crate) mod tests {
                 let other = frame.live.spawn(object);
                 let mut block = Block::new(0x0E, crate::engine::movers::Shape::from(Vec::new()));
                 block.place(place, [0; 3]);
-                frame.solids.insert(other, block.solid());
+                frame.solids.insert(other, Arc::new(block.solid()));
                 frame.blocks.insert(other, block);
             }
             frame.queue_input(InputEvent::press(InputButton::Action));
@@ -9385,7 +9395,7 @@ pub(crate) mod tests {
                 let other = frame.live.spawn(object);
                 let mut block = Block::new(0x0E, Vec::new().into());
                 block.place(place, [0; 3]);
-                frame.solids.insert(other, block.solid());
+                frame.solids.insert(other, Arc::new(block.solid()));
                 frame.blocks.insert(other, block);
                 other
             }).collect();
@@ -9409,7 +9419,7 @@ pub(crate) mod tests {
             let other = frame.live.spawn(object);
             let mut stands = crate::engine::blocks::Block::new(0x0E, Vec::new().into());
             stands.place([0, 500 + SQUARE, 0], [0; 3]);
-            frame.solids.insert(other, stands.solid());
+            frame.solids.insert(other, Arc::new(stands.solid()));
             frame.cast.join(Some(4), other, crate::engine::cast::Part { away, ..Default::default() });
             frame.queue_input(InputEvent::press(InputButton::Action));
             tick(&mut frame, 1);
@@ -9693,7 +9703,7 @@ pub(crate) mod tests {
         let id = frame.live.iter().map(|(id, _)| id).find(|id| Some(*id) != frame.player);
         let id = id.unwrap_or_else(|| frame.player.expect("a player"));
         let thing = std::mem::replace(&mut frame.world.collision, floor_mesh(&[(0, -3000, 3000, -3000, 3000)]));
-        frame.solids.insert(id, thing);
+        frame.solids.insert(id, Arc::new(thing));
         frame.grab_ledge(&[]);
         assert!(frame.player_ledge.is_some());
         assert_eq!(frame.player_rides, Some(id));
@@ -11143,7 +11153,7 @@ pub(crate) mod tests {
         tick(&mut next, 0);
         let door = *next.switches().keys().next().expect("the door is there");
         let wall = [[[-600, 0, -200], [600, 0, -200], [600, 0, 900]], [[-600, 0, -200], [600, 0, 900], [-600, 0, 900]]];
-        next.solids.insert(door, crate::engine::movers::solid(&wall.into_iter().collect(), [0; 3], [0; 3]));
+        next.solids.insert(door, Arc::new(crate::engine::movers::solid(&wall.into_iter().collect(), [0; 3], [0; 3])));
         let shift = [0, 400, 0];
         let mut frame = unit(-300);
         frame.player_facing = Some(1024);
@@ -11328,6 +11338,19 @@ pub(crate) mod tests {
         moves.variants[0].spikes = crate::engine::grip::tests::spikes();
         frame.monsters.insert(vampire, brain);
         (frame, vampire)
+    }
+
+    #[test]
+    fn with_ten_paths_elsewhere_it_gets_none() {
+        for elsewhere in [9, 10] {
+            let (mut frame, vampire) = vampire_on(0, [0, 2900, 0]);
+            frame.set_paths_elsewhere(elsewhere);
+            let had = (1..200).any(|index| {
+                tick(&mut frame, index);
+                frame.paths() == 1
+            });
+            assert_eq!(had, elsewhere < 10, "{} {}", elsewhere, frame.monsters[&vampire].state());
+        }
     }
 
     #[test]
