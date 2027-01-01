@@ -463,7 +463,7 @@ the change, are gone in the second and come back in the last, each to its number
 | | material | spectral |
 |---|---|---|
 | Dumah | 0 | 0; while he is gone he goes from his body to his ghost, or back |
-| Melchiah | that of his ghost | the same |
+| Melchiah | that of his ghost, up to 3072 | 3072 less it |
 | the body of Zephon | 0 | 4096 |
 | a leg of Zephon | 0 | 4096, but it shows itself: after 1980 ms it comes in 990, stays 1980 and goes in 990. 9900 ms later it begins again |
 
@@ -602,7 +602,7 @@ A temporary probe put the human before him and pressed the button.
 - The effects of `PRTHSTR.SRA` on the Soul Reaver were not seen, because no level places it.
 - The marks are not saved, and those of a unit out of sight wait. A dead body that gets up keeps them until it heals.
   A blow through a doorway to the next unit leaves none.
-- Melchiah and Zephon do nothing while Raziel is in the spectral realm. In the original Melchiah may.
+- Zephon does nothing while Raziel is in the spectral realm.
 - The vertex colours of a mark other than that of vertex 0 are not kept.
 - `kain`, `sluagh` and `vwraith` answer another way in some moments of their fights, which
   were not followed.

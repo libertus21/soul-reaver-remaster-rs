@@ -687,7 +687,7 @@ impl MonsterBrain {
             act.step = [0; 2];
             return act;
         }
-        if self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, walls, &mut act) {
+        if self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {

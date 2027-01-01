@@ -30,25 +30,38 @@ monsters walk.
 Bars have the texture attribute `0x1000`: in `skinnr9` 160 faces, the round cage and
 the grate of the entrance. When he walks into bars or a gate (`skgate`) he plays
 "melts", and a level from 0 to 7 goes up or down at random every 1/30 s. At 7 he goes
-through. When he has touched nothing for 60 frames he hardens the same way. Each gate
+through. When he has touched nothing for 60 frames he hardens the same way, whatever he is in the middle of. Each gate
 that has caught him makes it slower and more uneven.
 
 **The light.** When he is all ghost, the light of Raziel's way through bars
 ([bars](bars.md) §4) begins on him, and it ends when he is solid again or after 7000 ms. Its
-plane is that of the face he ran into. For a gate it goes through the gate's middle mark and
+plane is that of the first face that one of his spheres touched. For a gate it goes through the gate's middle mark and
 faces the point beyond, at whichever gate is nearer. What he touches later does not move it.
 
 On turning solid he looks whether he is in the cage: nearer to its middle than the
 edge is.
 
+**In the spectral realm** he is the other way round: his ghost is what is there.
+
+| | material | spectral |
+|---|---|---|
+| how transparent he is | `3072 * level / 7` | `3072 * (7 - level) / 7` |
+| blows reach him | at level 0 | at level 7 |
+| to strike | he has to be solid | he begins solid, and turns into a ghost during the blow; after it he hardens |
+
+As a change of realm begins he drops what he does, even under a gate, and stands until he has faded out. Until the
+change is over he does not strike.
+
 ## 3. What he does
 
-- **Hunting.** He turns by quarters with a clip when Raziel is more than 120 degrees
-  aside, else on the spot, and then walks straight.
+- **Unaware of Raziel** he walks from mark to mark at random.
+- **Hunting.** He goes by the common path ([planner](path-planner.md)), to which bars are no walls. While it is looked for
+  he stands. A shut gate does stop it: with Raziel behind one he waits. He turns by quarters with a clip when Raziel is more than 120 degrees
+  aside of the next place, else on the spot, and then walks straight.
 - **Fighting.** He strikes only when solid and aimed within 5 units of 4096.
 - **In the cage**, with Raziel far from it, he runs around in it. After two gates the
   bars throw him back.
-- **Blows** never hurt him. At most every 6.93 s one makes him flinch, not as a ghost,
+- **Blows** never hurt him. Each one that reaches him flashes and sounds (`0x15`); he does not bleed. At most every 6.93 s one makes him flinch, not as a ghost,
   in an attack or under a gate.
 - **Dying** leaves no soul.
 
@@ -81,15 +94,12 @@ A long switch goes off with a clip of one key that moves nothing. It lasts its 1
 all the same, and that is when `switch.90` is true: without it no gate ever closed.
 
 **Played from beginning to end** without a window, by a script of keys: both gates catch him, he follows
-Raziel into the cage and hardens there, and the crank ends him. He does not enter the cage by himself:
-if Raziel waits beside it, he can stand by him outside.
+Raziel into the cage and hardens there, and the crank ends him.
+Across the cage from Raziel, Melchiah comes through it by himself.
 
 ## 5. Limits
 
-- The way round walls is by the marks of the level, but how the original chooses among
-  them was not read. Here it is the shortest.
-- His blood and the sounds of his blows are missing.
-- He turns into a ghost when one of his spheres, or the cylinder around them at rest, meets the bars.
-- The original takes the face from its collision test. Here it is the first one ahead of his
-  middle, or else the least aside.
-- What he does while Raziel is in the spectral realm was not studied.
+- The bars of the units around his are walls to his path. In the original no bars are, as long as he exists.
+- The vibration of the controller when he strikes with his bone 8 is missing.
+- After his rules were completed the fight was tried in parts: his way through the cage, a gate that catches him, and
+  his blows in both realms. It was not played again from beginning to end, nor compared with a capture of the original.

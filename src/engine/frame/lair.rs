@@ -3,7 +3,7 @@
 //! fight and does to Raziel in it ([`crate::engine::kain`]).
 
 use super::FrameState;
-use crate::engine::collision::{Body, CollisionMesh};
+use crate::engine::collision::{face_normal, Body, CollisionMesh};
 use crate::engine::dissolve::Sieve;
 use crate::engine::live::LiveId;
 use crate::engine::kain::WEAPON;
@@ -59,38 +59,21 @@ impl FrameState {
     }
 }
 
-/// Tell him whether he is among bars or in a gate, or runs into them. His spheres `was`
-/// there before: solid, the bars stop them where his clip has them.
+/// Tell him whether he is among bars or in a gate, or runs into them with the spheres
+/// that `was` there before. The plane of the light is that of the first face that one of
+/// them touches.
 pub(super) fn feels_bars(brain: &mut MonsterBrain, gates: &[CollisionMesh], bars: &CollisionMesh, was: &[([i32; 3], i32)], at: [i32; 3], step: [i32; 2], body: Body) {
-    let ghost = brain.is_ghost() == Some(true);
-    let posed = !ghost && bars.bumped(was, &brain.body([at[0] + step[0], at[1] + step[1], at[2]])).is_some();
-    let step = if ghost && step == [0; 2] { [1, 0] } else { step };
     let to = [at[0] + step[0], at[1] + step[1], at[2]];
-    let gate = to != at && blocked(gates, at, to, body);
-    let touches = gate || posed || to != at && stops(bars, at, to, body);
-    if ghost {
-        brain.among_bars(touches);
-    } else if touches {
-        // His clip alone may bring him there: then they are where he looks.
-        let way = if step == [0; 2] { super::step_ahead([0; 3], brain.facing(), 100) } else { step };
-        brain.meets_bars(at, if gate { None } else { ahead(bars, at, way, body) });
+    let now = brain.body(to);
+    let face = bars.meets(was, &now);
+    let gate = gates.iter().any(|gate| gate.meets(was, &now).is_some());
+    if brain.is_ghost() == Some(true) {
+        brain.among_bars(gate || face.is_some());
+    } else if gate || to != at && blocked(gates, at, to, body) {
+        brain.meets_bars(at, None);
+    } else if let Some([a, b, c]) = face {
+        brain.meets_bars(at, Sieve::facing(face_normal(a, b, c), a));
     }
-}
-
-/// The face that he runs into: the first one ahead of his middle, or else the least
-/// aside.
-fn ahead(walls: &CollisionMesh, at: [i32; 3], step: [i32; 2], body: Body) -> Option<Sieve> {
-    let from = [at[0], at[1], at[2] + (body.from + body.to) / 2];
-    let [x, y] = step.map(f64::from);
-    let part = f64::from(2 * body.radius) / x.hypot(y).max(1.0) + 1.0;
-    let turns = (0..=8).flat_map(|turn| [turn, -turn]).map(|turn| f64::from(turn) * std::f64::consts::PI / 16.0);
-    turns.into_iter().find_map(|turn| {
-        let (sin, cos) = turn.sin_cos();
-        let way = [(x * cos - y * sin) * part, (x * sin + y * cos) * part, 0.0];
-        let to = [0, 1, 2].map(|axis| from[axis] + way[axis].round() as i32);
-        let (along, normal) = walls.line_face(from, to)?;
-        Sieve::facing(normal, [0, 1, 2].map(|axis| from[axis] + (way[axis] * along).round() as i32))
-    })
 }
 
 /// Whether one of the gates is in the way.

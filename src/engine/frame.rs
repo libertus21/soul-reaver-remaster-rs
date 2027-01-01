@@ -4693,7 +4693,9 @@ impl FrameState {
             }
             self.missiles.insert(id, crate::engine::weapons::Missile::dropped());
         }
-        self.cue([Cue::hit(at)]);
+        if self.monsters.get(&monster).is_some_and(MonsterBrain::feels_blows) {
+            self.cue([Cue::hit(at)]);
+        }
         self.draw_blood(vec![(id, 1, WEAPON_DROPS)], self.blood(monster), Some(monster), burns);
     }
 
@@ -5068,8 +5070,8 @@ impl FrameState {
 
     /// A blow lands on a monster at `at`. Returns whether it counted.
     fn struck(&mut self, id: LiveId, at: [i32; 3], blow: Blow) -> bool {
-        let hit = self.monsters.get_mut(&id).is_some_and(|brain| brain.take_blow(at, blow));
-        if hit {
+        let (hit, rings) = self.monsters.get_mut(&id).map_or((false, false), |brain| (brain.take_blow(at, blow), brain.rings()));
+        if hit || rings {
             self.cue([Cue::hit(at)]);
         }
         hit

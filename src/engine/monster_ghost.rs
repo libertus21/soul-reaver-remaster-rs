@@ -106,7 +106,7 @@ impl MonsterBrain {
 
     /// How transparent it is in its realm, 4096 for all.
     pub fn faint(&self) -> i32 {
-        let melchiah = self.ghost_of_melchiah().map_or(0, |faint| faint as i32);
+        let melchiah = self.haze_of_melchiah().map_or(0, |[material, _]| material);
         melchiah.max(self.ghost.faint).max(self.fading.now()).max(self.ashes().unwrap_or(0)).clamp(0, fading::ALL)
     }
 
@@ -120,7 +120,7 @@ impl MonsterBrain {
         } else if self.is_zephon() {
             Some([0, fading::ALL])
         } else {
-            self.ghost_of_melchiah().map(|_| [self.faint(); 2])
+            self.haze_of_melchiah()
         }
     }
 

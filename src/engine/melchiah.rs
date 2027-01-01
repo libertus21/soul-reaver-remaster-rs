@@ -3,12 +3,15 @@
 //! [`MonsterBrain`].
 
 use crate::engine::monster::MonsterBrain;
-use crate::engine::collision::CollisionMesh;
 use crate::engine::dissolve::Sieve;
-use crate::engine::monster_fight::{MonsterAct, RUN, Verdict, WALK, ahead, raised};
+use crate::engine::fading;
+use crate::engine::monster_fight::{MonsterAct, RUN, Verdict, WALK};
+use crate::engine::monster_wander::WANDERING;
 use crate::engine::monster_hurt::{DEAD, DYING, REELING, ticks};
 use crate::engine::perception::{self, Prey, SEEN, Sensed};
+use crate::engine::planner::Lead;
 use crate::engine::player_health::approx_distance;
+use crate::engine::realm::{Plane, Realm};
 
 /// The model flags of his kind.
 pub const KIND: u32 = 0x10042;
@@ -42,11 +45,6 @@ const WIDE_TURN: i64 = 0x555;
 const CAGE_TURN: i64 = 0x2AA;
 /// Aimed well enough to strike.
 const AIMED: i64 = 5;
-/// How often he looks for his way, in ticks, and half the room he needs.
-const LOOKS: u64 = 30;
-const SHOULDER: i32 = 250;
-/// He is at a mark nearer than this.
-const AT_MARK: i64 = 100;
 /// How far a clip turns him.
 const QUARTER: i64 = 0x400;
 
@@ -153,10 +151,8 @@ pub struct Melchiah {
     traits: Traits,
     /// Where the marks are.
     places: [[i32; 3]; 11],
-    /// The marks he walks by, and the next one on his way.
+    /// The marks he walks about by.
     nodes: Vec<[i32; 3]>,
-    way: Option<[i32; 3]>,
-    look_at: u64,
     /// Where he was at his last tick.
     at: [i32; 3],
     /// The gates that caught him.
@@ -164,7 +160,7 @@ pub struct Melchiah {
     /// From solid, 0, to [`GHOST`].
     ghost: i32,
     solid_at: u64,
-    /// What he turned into a ghost for, and until when its light is on him.
+    /// What he last turned into a ghost for, and until when its light is on him.
     sieve: Option<Sieve>,
     glows_until: u64,
     busy: Busy,
@@ -181,6 +177,11 @@ pub struct Melchiah {
     touching: bool,
     held: bool,
     freed: bool,
+    /// The world is in the spectral realm, where he shows when he is a ghost. Whether no
+    /// change of realm goes on, and whether one has begun and he can still be seen.
+    spectral: bool,
+    settled: bool,
+    shifting: bool,
 }
 
 /// The distance the original estimates between two points.
@@ -202,8 +203,6 @@ impl Melchiah {
             traits: traits.clone(),
             places,
             nodes: marks.iter().filter(|(_, mark)| mark & 0xf000 == 0).map(|(at, _)| *at).collect(),
-            way: None,
-            look_at: 0,
             at: [0; 3],
             caught: 0,
             ghost: 0,
@@ -221,17 +220,10 @@ impl Melchiah {
             touching: false,
             held: false,
             freed: false,
+            spectral: false,
+            settled: true,
+            shifting: false,
         })
-    }
-
-    /// The place to go to next on the way to `target`: itself, or the first of
-    /// the marks of the shortest way by them. Bars are no walls to him.
-    fn step_to(&mut self, clock: u64, from: [i32; 3], target: [i32; 3], walls: &CollisionMesh) -> [i32; 3] {
-        if clock >= self.look_at {
-            self.look_at = clock + LOOKS;
-            self.way = first_mark(&self.nodes, from, target, |from, to| walks(walls, from, to));
-        }
-        self.way.unwrap_or(target)
     }
 
     fn in_cage(&self, at: [i32; 3]) -> bool {
@@ -303,41 +295,16 @@ impl Melchiah {
         self.ghost == to
     }
 
+    /// Blows reach him: in the material realm when he is solid, in the spectral one when
+    /// he is a ghost. Under a gate they do not.
+    fn is_open(&self) -> bool {
+        self.ghost == if self.spectral { GHOST } else { 0 } && !self.pinned()
+    }
+
     /// A gate has him.
     fn pinned(&self) -> bool {
         matches!(self.busy, Busy::ShutIn | Busy::Struggles | Busy::Held | Busy::BreaksOut)
     }
-}
-
-/// Whether a body can walk straight from one place to another.
-fn walks(walls: &CollisionMesh, from: [i32; 3], to: [i32; 3]) -> bool {
-    let way = perception::facing_toward(from, to) + 0x400;
-    [-SHOULDER, 0, SHOULDER].into_iter().all(|aside| {
-        let [from, to] = [from, to].map(|at| raised(ahead(at, way, aside)));
-        walls.line_clear(from, to)
-    })
-}
-
-/// The first mark of the shortest way, or `None` for straight there or no way.
-fn first_mark(marks: &[[i32; 3]], from: [i32; 3], target: [i32; 3], walks: impl Fn([i32; 3], [i32; 3]) -> bool) -> Option<[i32; 3]> {
-    if walks(from, target) {
-        return None;
-    }
-    // For each mark, the length from it to the target.
-    let mut left: Vec<Option<i64>> = marks.iter().map(|&mark| walks(mark, target).then(|| far(mark, target))).collect();
-    for _ in marks {
-        let reached = left.clone();
-        for (one, &at) in marks.iter().enumerate() {
-            let by = marks.iter().zip(&reached).enumerate().filter(|(other, _)| *other != one);
-            let ways = by.filter_map(|(_, (&other, rest))| Some((*rest)? + far(at, other)).filter(|length| left[one].is_none_or(|now| *length < now) && walks(at, other)));
-            left[one] = ways.min().or(left[one]);
-        }
-        if left == reached {
-            break;
-        }
-    }
-    let ways = marks.iter().zip(left).filter_map(|(&mark, rest)| Some((rest? + far(from, mark), mark)));
-    ways.filter(|&(_, mark)| far(from, mark) > AT_MARK && walks(from, mark)).min().map(|(_, mark)| mark)
 }
 
 impl MonsterBrain {
@@ -408,9 +375,37 @@ impl MonsterBrain {
         self.melchiah.is_some() && matches!(self.state(), DYING | DEAD)
     }
 
-    /// How transparent he is, 4096 for all. `None` for others.
-    pub(super) fn ghost_of_melchiah(&self) -> Option<i64> {
-        self.melchiah.as_ref().map(|boss| boss.traits.fade * i64::from(boss.ghost) / i64::from(GHOST))
+    /// How transparent he is in the material realm and in the spectral one, where his
+    /// ghost is what shows; 4096 for all. `None` for others.
+    pub(super) fn haze_of_melchiah(&self) -> Option<[i32; 2]> {
+        let boss = self.melchiah.as_ref()?;
+        let haze = (boss.traits.fade * i64::from(boss.ghost) / i64::from(GHOST)) as i32;
+        Some([haze, boss.traits.fade as i32 - haze])
+    }
+
+    /// Whether a blow does something to it, if only a flash. To Melchiah it does nothing
+    /// while what Raziel's realm shows of him is not there.
+    pub fn feels_blows(&self) -> bool {
+        self.melchiah.as_ref().is_none_or(|boss| boss.is_open())
+    }
+
+    /// Whether blows that do nothing else are heard on him.
+    pub fn rings(&self) -> bool {
+        self.melchiah.is_some() && self.feels_blows()
+    }
+
+    /// As a change of realm begins he drops what he does, and stands until he is gone
+    /// from sight.
+    pub(super) fn melchiah_sees(&mut self, realm: &Realm) {
+        let over = matches!(self.state(), DYING | DEAD);
+        let Some(boss) = &mut self.melchiah else { return };
+        let settled = realm.settled().is_some();
+        let begins = boss.settled && !settled && !over;
+        (boss.spectral, boss.settled) = (realm.world_plane() == Plane::Spectral, settled);
+        boss.shifting = (boss.shifting || begins) && !settled && !fading::unseen(realm);
+        if begins {
+            self.switch(STANDING);
+        }
     }
 
     /// The bars or the gate whose light is on him.
@@ -445,12 +440,12 @@ impl MonsterBrain {
         }
     }
 
-    /// A blow makes him flinch, no more: he has no health to lose. A ghost, one
-    /// who strikes and one under a gate feel none.
+    /// A blow makes him flinch, no more: he has no health to lose. One who strikes does
+    /// not.
     pub(super) fn flinches(&mut self) -> bool {
         let (clock, state) = (self.clock(), self.state());
         let Some(boss) = &mut self.melchiah else { return false };
-        if boss.ghost != 0 || clock < boss.open_at || state == ATTACKING || boss.pinned() || matches!(state, DYING | DEAD) {
+        if !boss.is_open() || clock < boss.open_at || state == ATTACKING || matches!(state, DYING | DEAD) {
             return false;
         }
         boss.open_at = clock + ticks(NEXT_BLOW);
@@ -515,19 +510,26 @@ impl MonsterBrain {
                 boss.glows_until = clock + ticks(GLOWS);
             } else {
                 boss.caged = boss.in_cage(boss.at);
-                boss.sieve = None;
+                boss.glows_until = 0;
             }
         }
     }
 
-    /// A ghost whose time is over turns solid where nothing touches him.
+    /// A ghost whose time is over turns solid where nothing touches him, whatever he is
+    /// in the middle of.
     fn lingers(&mut self) {
         let clock = self.clock();
         let Some(boss) = &mut self.melchiah else { return };
-        if boss.ghost == GHOST && !boss.touching && clock >= boss.solid_at && boss.busy == Busy::No {
-            (boss.busy, boss.walking) = (Busy::Hardens, false);
-            self.stand();
+        if boss.ghost == GHOST && !boss.touching && clock >= boss.solid_at {
+            self.hardens();
         }
+    }
+
+    fn hardens(&mut self) {
+        if let Some(boss) = &mut self.melchiah {
+            (boss.busy, boss.walking) = (Busy::Hardens, false);
+        }
+        self.stand();
     }
 
     /// The entries that are not the common ones.
@@ -539,6 +541,10 @@ impl MonsterBrain {
         match state {
             STANDING if !changing => boss.busy = Busy::No,
             PROWLING => self.runs_on(),
+            // He strikes only while the realm does not change, and in the spectral one he
+            // turns into a ghost for it.
+            ATTACKING if !boss.settled => self.switch(FIGHTING),
+            ATTACKING => boss.busy = if boss.spectral { Busy::Melts } else { Busy::No },
             _ => {}
         }
     }
@@ -553,29 +559,49 @@ impl MonsterBrain {
 
     /// His tick in the states of his own table. `false` leaves it to the common
     /// ones.
-    pub(super) fn melchiah_thinks(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh, act: &mut MonsterAct) -> bool {
+    pub(super) fn melchiah_thinks(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, act: &mut MonsterAct) -> bool {
         let Some(boss) = &mut self.melchiah else { return false };
         boss.at = position;
         let state = self.state();
         match state {
-            STANDING if self.goes_on() => {}
-            HUNTING => self.hunts(position, prey, enemy, walls),
+            STANDING if self.goes_on() || self.melchiah.as_ref().is_some_and(|boss| boss.shifting) => {}
+            HUNTING => self.hunts(position, prey, enemy),
             ATTACKING if enemy.is_none() => self.switch(STANDING),
             ATTACKING => {
                 self.goes_on();
                 act.damage = self.attack(position, prey);
                 self.among_bars(false);
+                if self.state() != ATTACKING && self.melchiah.as_ref().is_some_and(|boss| boss.ghost == GHOST) {
+                    self.hardens();
+                }
             }
             REELING => self.reels(position),
             FIGHTING => self.faces_him(position, prey, enemy),
             PROWLING => self.prowls(prey),
+            WANDERING if self.goes_on() => {}
+            WANDERING if self.melchiah.as_ref().is_some_and(|boss| boss.caged && !boss.in_cage(prey.position)) => self.switch(PROWLING),
+            WANDERING => {
+                self.picks_a_mark();
+                self.lingers();
+                return false;
+            }
             _ => return false,
         }
-        if matches!(state, HUNTING | FIGHTING | PROWLING) {
+        if matches!(state, HUNTING | FIGHTING | PROWLING | WANDERING) {
             self.lingers();
         }
         self.run_pending_entry();
         true
+    }
+
+    /// He walks about from mark to mark, in no order.
+    fn picks_a_mark(&mut self) {
+        if self.wander.goal.is_some() || self.entry_pending() {
+            return;
+        }
+        let random = self.fight.random() as usize;
+        let Some(boss) = &self.melchiah else { return };
+        self.wander.goal = boss.nodes.get((random % boss.nodes.len().max(1)).saturating_sub(1)).copied();
     }
 
     fn reels(&mut self, position: [i32; 3]) {
@@ -627,8 +653,9 @@ impl MonsterBrain {
         }
     }
 
-    /// State 1: he turns to Raziel where he stands and then goes straight at him.
-    fn hunts(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>, walls: &CollisionMesh) {
+    /// State 1: he turns to the next place of his path where he stands and then goes
+    /// straight there. Without a path he stands.
+    fn hunts(&mut self, position: [i32; 3], prey: &Prey, enemy: Option<Sensed>) {
         if self.goes_on() {
             return;
         }
@@ -644,8 +671,13 @@ impl MonsterBrain {
         if approx_distance(part(0), part(1)) < self.reach() && level && record.senses & SEEN != 0 {
             return self.switch(FIGHTING);
         }
-        let clock = self.clock();
-        let goal = self.melchiah.as_mut().map_or(prey.position, |boss| boss.step_to(clock, position, prey.position, walls));
+        let goal = match self.path.as_ref().map_or(Lead::Goes(prey.position), |path| path.lead) {
+            Lead::Goes(place) => place,
+            Lead::Looks | Lead::None => {
+                self.melchiah.iter_mut().for_each(|boss| boss.walking = false);
+                return self.stand();
+            }
+        };
         let wide = self.side_of(position, goal, WIDE_TURN);
         if wide != 0 {
             return self.turns_with_a_clip(wide);
@@ -826,6 +858,13 @@ mod tests {
     const BLOW: Blow = Blow { from: [0, -500, 0], damage: 0x1000, push_distance: 300, push_frames: 4, fire: false };
 
     #[test]
+    fn every_blow_on_him_is_heard() {
+        let mut brain = boss();
+        assert!(brain.take_blow([0; 3], BLOW) && brain.rings());
+        assert!(!brain.take_blow([0; 3], BLOW) && brain.rings(), "though he does not flinch");
+    }
+
+    #[test]
     fn a_level_without_the_marks_has_a_common_monster() {
         let mut brain = boss();
         brain.lair(&MARKS[..10], false);
@@ -932,14 +971,71 @@ mod tests {
     }
 
     #[test]
-    fn he_walks_by_the_marks_where_a_wall_is_in_the_way() {
-        // A wall along x = 0 with a way round it at y > 1000.
-        let clear = |from: [i32; 3], to: [i32; 3]| (from[0] < 0) == (to[0] < 0) || from[1] > 1000 && to[1] > 1000;
-        let marks = [[-500, 2000, 0], [500, 2000, 0], [-3000, 0, 0]];
-        assert_eq!(first_mark(&marks, [-800, 0, 0], [-900, 0, 0], clear), None);
-        assert_eq!(first_mark(&marks, [-800, 0, 0], [800, 0, 0], clear), Some([-500, 2000, 0]));
-        assert_eq!(first_mark(&marks, [-500, 2000, 0], [800, 0, 0], clear), Some([500, 2000, 0]));
-        assert_eq!(first_mark(&marks[2..], [-800, 0, 0], [800, 0, 0], clear), None, "no way");
+    fn in_the_spectral_realm_it_is_his_ghost_that_is_there() {
+        let mut brain = boss();
+        brain.sees_realm(&Realm::settled_spectral(), true);
+        assert!(brain.is_in(true) && brain.is_in(false));
+        assert_eq!(brain.haze(&Realm::settled_spectral()), 3072, "his body hardly shows");
+        assert!(!brain.take_blow([0; 3], BLOW) && !brain.feels_blows(), "nor is it there to be hit");
+        // He turns into a ghost to strike.
+        brain.switch(ATTACKING);
+        brain.run_pending_entry();
+        assert_eq!(of(&brain).busy, Busy::Melts);
+        wait(&mut brain, [0; 3], [0, -500, 0], |brain| of(brain).ghost == GHOST);
+        assert_eq!(brain.haze(&Realm::settled_spectral()), 0);
+        assert!(brain.feels_blows() && brain.rings());
+        brain.switch(FIGHTING);
+        assert!(brain.take_blow([0; 3], BLOW));
+        assert_eq!(brain.sieve(), None, "no bars, no light");
+    }
+
+    #[test]
+    fn he_waits_while_the_realm_changes() {
+        let mut brain = boss();
+        let mut realm = Realm::default();
+        brain.switch(HUNTING);
+        brain.sees_realm(&realm, true);
+        realm.request_shift();
+        let mut stood = 0;
+        while realm.settled().is_none() {
+            realm.step(crate::engine::realm::TICK_TIME_MULT);
+            brain.sees_realm(&realm, true);
+            brain.think([0; 3], &prey([0, -500, 0]), None, &CollisionMesh::default());
+            stood += usize::from(of(&brain).shifting);
+            assert!(!of(&brain).shifting || brain.state() == STANDING);
+            assert_ne!(brain.state(), ATTACKING);
+        }
+        assert!(stood > 5 && !of(&brain).shifting && of(&brain).spectral);
+    }
+
+    #[test]
+    fn unaware_he_walks_from_mark_to_mark() {
+        let mut brain = boss();
+        brain.melchiah.as_mut().expect("him").nodes = vec![[3000, 0, 0], [0, 3000, 0]];
+        let walls = CollisionMesh::default();
+        let mut goals = std::collections::BTreeSet::new();
+        for _ in 0..40 {
+            brain.switch(WANDERING);
+            brain.run_pending_entry();
+            brain.think([0; 3], &prey([0, -90_000, 0]), None, &walls);
+            goals.extend(brain.wander.goal);
+        }
+        assert_eq!(goals.len(), 1, "the last mark is never drawn of two");
+        brain.melchiah.as_mut().expect("him").caged = true;
+        brain.think([0; 3], &prey([0, -90_000, 0]), None, &walls);
+        assert_eq!(brain.state(), PROWLING, "in the cage he runs");
+    }
+
+    #[test]
+    fn he_stands_while_his_way_is_looked_for() {
+        let mut brain = boss();
+        brain.refresh_senses([0; 3], &prey([0, -3000, 0]), &CollisionMesh::default());
+        brain.switch(HUNTING);
+        brain.run_pending_entry();
+        assert_eq!(brain.seeks([0; 3], &prey([0, -3000, 0])), Some([0, -3000, 0]));
+        brain.waits_for_a_path();
+        brain.think([0; 3], &prey([0, -3000, 0]), None, &CollisionMesh::default());
+        assert!(!of(&brain).walking && brain.state() == HUNTING);
     }
 
     #[test]

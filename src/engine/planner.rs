@@ -79,6 +79,8 @@ enum Surface {
 pub struct Ways {
     /// What a line does not pass, from its front.
     faces: Vec<[Place; 3]>,
+    /// Which of them are bars that Melchiah passes.
+    bars: Vec<bool>,
     /// The marks of the level, on the ground.
     marks: Vec<(Place, u16)>,
     bounds: Option<[Place; 2]>,
@@ -89,20 +91,27 @@ struct Hit {
     at: Place,
     part: f64,
     normal: [f64; 3],
+    bars: bool,
 }
 
 impl Ways {
     pub fn new(vertices: &[Place], faces: &[[u32; 3]]) -> Self {
+        Self::barred(vertices, faces, &[])
+    }
+
+    /// The same, with which of the faces are bars. Those past their end are not.
+    pub fn barred(vertices: &[Place], faces: &[[u32; 3]], bars: &[bool]) -> Self {
         let corners = |face: &[u32; 3]| -> Option<[Place; 3]> {
             Some([*vertices.get(face[0] as usize)?, *vertices.get(face[1] as usize)?, *vertices.get(face[2] as usize)?])
         };
-        let faces: Vec<_> = faces.iter().filter_map(corners).collect();
+        let bars = bars.iter().copied().chain(std::iter::repeat(false));
+        let (faces, bars): (Vec<_>, Vec<_>) = faces.iter().zip(bars).filter_map(|(face, bars)| Some((corners(face)?, bars))).unzip();
         let points = || faces.iter().flatten();
         let bounds = (!faces.is_empty()).then(|| [
             [0, 1, 2].map(|axis| points().map(|point| point[axis]).min().unwrap_or_default()),
             [0, 1, 2].map(|axis| points().map(|point| point[axis]).max().unwrap_or_default()),
         ]);
-        Self { faces, marks: Vec::new(), bounds }
+        Self { faces, bars, marks: Vec::new(), bounds }
     }
 
     /// The same marks on other walls.
@@ -140,7 +149,7 @@ impl Ways {
         let min = [0, 1, 2].map(|axis| from[axis].min(to[axis]));
         let max = [0, 1, 2].map(|axis| from[axis].max(to[axis]));
         let mut nearest: Option<Hit> = None;
-        for face in &self.faces {
+        for (face, &bars) in self.faces.iter().zip(&self.bars) {
             let beside = (0..3).any(|axis| face.iter().all(|corner| corner[axis] > max[axis]) || face.iter().all(|corner| corner[axis] < min[axis]));
             if beside {
                 continue;
@@ -163,7 +172,7 @@ impl Ways {
             if nearest.as_ref().is_none_or(|hit| part < hit.part) {
                 let length = normal.iter().map(|&part| (part as f64).powi(2)).sum::<f64>().sqrt();
                 let at = [0, 1, 2].map(|axis| from[axis] + (f64::from(to[axis] - from[axis]) * part) as i32);
-                nearest = Some(Hit { at, part, normal: normal.map(|part| part as f64 / length) });
+                nearest = Some(Hit { at, part, normal: normal.map(|part| part as f64 / length), bars });
             }
         }
         nearest
@@ -218,14 +227,21 @@ pub struct Around<'a> {
 }
 
 impl Around<'_> {
-    fn passes(&self, from: Place, to: Place, height: i32) -> bool {
+    /// Whether nothing is in the way of a line. With `bars` it is enough that the first
+    /// thing in it is bars, whatever comes after.
+    fn passes(&self, from: Place, to: Place, height: i32, bars: bool) -> bool {
         let [from, to] = [from, to].map(|at| {
             let mut at = at;
             at[UP] += height;
             at
         });
-        let clear = |near: &Near| near.ways.hit(less(from, near.shift), less(to, near.shift)).is_none();
-        self.units.iter().all(clear) && self.solids.iter().all(|solid| solid.line_clear(from, to))
+        let hits = self.units.iter().filter_map(|near| Some((near.ways.hit(less(from, near.shift), less(to, near.shift))?, near.shift)));
+        let end = match hits.min_by(|(one, _), (other, _)| one.part.total_cmp(&other.part)) {
+            None => to,
+            Some((hit, shift)) if bars && hit.bars => more(hit.at, shift),
+            Some(_) => return false,
+        };
+        self.solids.iter().all(|solid| solid.line_clear(from, end))
     }
 
     /// Whether a body walks straight from one place to another, as far as it looks.
@@ -233,7 +249,7 @@ impl Around<'_> {
         let length = far(from, to);
         let part = |axis: usize| from[axis] + (i64::from(to[axis] - from[axis]) * LOOKS_AHEAD / length) as i32;
         let to = if length > LOOKS_AHEAD { [part(0), part(1), part(2)] } else { to };
-        if swims { self.passes(from, to, 0) } else { LINE_HEIGHTS.iter().all(|&height| self.passes(from, to, height)) }
+        if swims { self.passes(from, to, 0, true) } else { LINE_HEIGHTS.iter().all(|&height| self.passes(from, to, height, true)) }
     }
 
     /// What is near `at` in some unit.
@@ -522,11 +538,14 @@ impl Planner {
     /// have gone since they were chosen.
     fn try_line(&mut self, around: &Around, from: usize, to: usize) {
         let (Some(one), Some(two)) = (self.nodes.get(from), self.nodes.get(to)) else { return };
+        // Through bars only between a mark and Raziel or an end of a path.
+        let led = |one: &Node, two: &Node| one.kind == Kind::Mark && matches!(two.kind, Kind::Player | Kind::Start | Kind::Goal);
+        let bars = led(one, two) || led(two, one);
         let free = match (one.surface.min(two.surface), one.surface.max(two.surface)) {
-            (Surface::Floor, Surface::Floor) | (Surface::Ceiling, Surface::Ceiling) => LINE_HEIGHTS.iter().all(|&height| around.passes(one.at, two.at, height)),
+            (Surface::Floor, Surface::Floor) | (Surface::Ceiling, Surface::Ceiling) => LINE_HEIGHTS.iter().all(|&height| around.passes(one.at, two.at, height, bars)),
             // Over the edge of the water: nothing here leaps out of it or in yet.
             (Surface::Floor, Surface::Water) => false,
-            _ => around.passes(one.at, two.at, 0),
+            _ => around.passes(one.at, two.at, 0, bars),
         };
         self.note(from, to, free);
     }
@@ -810,6 +829,30 @@ mod tests {
         assert_eq!(around.rests([0, 1000, 50]).map(|(at, surface, unit)| (at, surface, unit)), Some(([0, 1000, 10], Surface::Floor, 1)));
         assert!(!around.ahead([0, 500, 0], [0, -500, 0], false) && around.ahead([3000, 500, 0], [3000, -500, 0], false));
         assert!(around.ahead([0, 3000, 0], [0, -500, 0], false), "it does not look that far");
+    }
+
+    #[test]
+    fn bars_let_through_only_a_line_from_a_mark() {
+        let solid = room(1000);
+        let ways = &solid[0].ways;
+        let points: Vec<Place> = ways.faces.iter().flatten().copied().collect();
+        let faces: Vec<[u32; 3]> = (0..points.len() as u32 / 3).map(|face| [0, 1, 2].map(|corner| 3 * face + corner)).collect();
+        let ways = Ways::barred(&points, &faces, &[false, false, true, true, true, true]);
+        let units = [Near { unit: 1, ways: Arc::new(ways), ..Near::default() }];
+        let around = around(&units);
+        let (here, there) = ([0, 500, 10], [0, -500, 10]);
+        assert!(around.passes(here, there, 0x100, true) && !around.passes(here, there, 0x100, false));
+        assert!(around.ahead(here, there, false), "nor do they stop who looks ahead");
+        let joins = |kinds: [Kind; 2]| {
+            let mut planner = Planner::default();
+            for (at, kind) in [here, there].into_iter().zip(kinds) {
+                planner.add(at, kind, Surface::Floor, 1, 1);
+            }
+            planner.try_line(&around, 0, 1);
+            planner.nodes[0].joined >> 1 & 1 == 1
+        };
+        assert!(joins([Kind::Mark, Kind::Goal]) && joins([Kind::Start, Kind::Mark]) && joins([Kind::Player, Kind::Mark]));
+        assert!(!joins([Kind::Start, Kind::Goal]) && !joins([Kind::Mark, Kind::Mark]) && !joins([Kind::Chance, Kind::Goal]));
     }
 
     #[test]
