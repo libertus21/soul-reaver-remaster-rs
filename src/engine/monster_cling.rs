@@ -705,7 +705,7 @@ mod tests {
         ways.set_marks(marks);
         brain.cling.knows(ways.marks());
         let near = Near { unit: 1, ways: Arc::new(ways), ..Near::default() };
-        let (around, mut planner) = (Around { units: vec![near], spectral: false }, Planner::default());
+        let (around, mut planner) = (Around { units: vec![near], spectral: false, zero: 0 }, Planner::default());
         let (mut at, mut way) = ([0, 1480, 0], Vec::new());
         for tick in 0..ticks {
             brain.remember(Sensed { distance: 3000, local: [0, -3000, 0], senses: 0, fresh: false, expires: u64::MAX });

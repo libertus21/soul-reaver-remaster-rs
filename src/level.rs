@@ -615,6 +615,8 @@ pub struct RoomTriangles {
     pub vertices: Vec<[i32; 3]>,
     pub faces: Vec<[u32; 3]>,
     pub groups: Vec<TerrainGroup>,
+    /// The sphere around the first group: its middle and how far it goes.
+    pub sphere: Option<([i32; 3], i32)>,
     /// The place in `groups` of the group each face belongs to. Faces past its
     /// end belong to none: an edited level may add them.
     pub face_groups: Vec<u16>,
@@ -837,6 +839,14 @@ const GROUP_FOLLOWS: usize = 0x1C;
 const LEAF_STRIDE: usize = 48;
 const LEAF_FACES: usize = 8;
 
+/// The sphere at the root of the tree of the first terrain group.
+fn terrain_sphere(data: &[u8], room: usize) -> Option<([i32; 3], i32)> {
+    let group = read_u32(data, room + ROOM_GROUPS + 4).filter(|_| read_u32(data, room + ROOM_GROUPS) > Some(0))? as usize;
+    let root = read_u32(data, group).filter(|root| *root != 0)? as usize;
+    let part = |axis: usize| read_i16(data, root + 2 * axis).map(i32::from);
+    Some(([part(0)?, part(1)?, part(2)?], read_u16(data, root + 6)?.into()))
+}
+
 /// The terrain groups of a room and the group of each of the `faces` in the
 /// file. Both are empty when the records do not give every face to one group.
 fn terrain_groups(data: &[u8], room: usize, faces: usize) -> (Vec<TerrainGroup>, Vec<u16>) {
@@ -994,7 +1004,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
         array_range(data.len(), field(ROOM_FACE_OFFSET), faces, FACE_STRIDE)
             .ok_or(LevelError::GeometryArrayOutOfRange)?;
     let (groups, owners) = terrain_groups(data, record, faces as usize);
-    let mut triangles = RoomTriangles { groups, ..RoomTriangles::default() };
+    let mut triangles = RoomTriangles { groups, sphere: terrain_sphere(data, record), ..RoomTriangles::default() };
     let mut triggers = Vec::new();
     for at in (vertex_start..vertex_end).step_by(VERTEX_STRIDE) {
         let mut xyz = [0i32; 3];
@@ -4015,6 +4025,18 @@ mod tests {
             data[record + GROUP_LEAVES + 4..][..4].copy_from_slice(&(leaf as u32).to_le_bytes());
         }
         data
+    }
+
+    #[test]
+    fn a_room_knows_the_sphere_around_its_first_group() {
+        let mut data = grouped(&[(0, 0, &[(0, 1)])]);
+        assert_eq!(terrain_sphere(&data, 0), None, "without a tree");
+        data[0x81] = 3;
+        for (index, part) in [-6422i16, -1688, -784, 19883].iter().enumerate() {
+            data[0x300 + 2 * index..][..2].copy_from_slice(&part.to_le_bytes());
+        }
+        assert_eq!(terrain_sphere(&data, 0), Some(([-6422, -1688, -784], 19883)));
+        assert_eq!(terrain_sphere(&grouped(&[]), 0), None);
     }
 
     #[test]

@@ -90,6 +90,7 @@ pub mod monster_burrow;
 pub mod monster_cling;
 pub mod monster_lurk;
 pub mod monster_swim;
+pub mod monster_vault;
 pub mod monster_ground;
 pub mod monster_wander;
 pub mod player_attack;

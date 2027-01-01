@@ -9,7 +9,9 @@ There are two parts. A **net** of places around Raziel grows and forgets a littl
 
 ## 1. The net
 
-At most 32 places, each on a surface: floor, wall, ceiling, or water. A place is one of:
+At most 32 places, each on a surface: floor, wall, ceiling, or water. It is in the water when it is under the water of
+any loaded unit and in the sphere at the root of the tree of that unit's first terrain group (`terrain-groups.md`),
+which also takes in some of the rooms around. A place is one of:
 
 - where Raziel is;
 - the start and the end of a monster's path;
@@ -37,6 +39,10 @@ Those with `0x1000` belong to the rules of one monster and are skipped.
 A line from floor to floor is tried twice, 256 above the ground and 256 below. The one below
 runs under a flat floor and meets what drops away; the one above meets walls and high steps.
 Other lines are tried once, where they are.
+
+Between a floor and water the line is an **arc**, and only the vampires that swim use it (`monster-swim.md` §5). Its
+highest place is between the two ends, and both ends must see it. Its height is that of the one end over the
+other plus 640, taken as a height in Raziel's unit.
 
 A face stops a line only from its front. What stops it:
 
@@ -77,7 +83,7 @@ Each kind of monster names the surfaces it may use. Those that walk use floors.
 - **Dumah** (`dumah.md`). The same, with his own turn rates.
 - **Wandering** (`monster-wander.md`). While it looks, the monster turns to its place; without a way it
   rests again.
-- **The vampires that swim** (`monster-swim.md`). Their lines may cross water.
+- **The vampires that swim** (`monster-swim.md`). Their lines may cross water, and leap between it and a floor.
 - **Melchiah** (`melchiah.md`). While he exists a line may pass bars: when the first thing in its way is bars it is free,
   whatever comes after them. In the net this holds only between a mark and Raziel, the start or the end of a path; for
   the way ahead of a monster, always.
@@ -102,8 +108,3 @@ a line between two places meets.
 - What lies behind a warp gate is not around, so it has a net of its own.
 - Checked headless: 400 ticks in each of the 326 units take the same time as with a net for each unit, and
   in seven of them a monster walks about elsewhere, because chance goes on differently.
-
-## Limits
-
-- Lines from a floor into water are not joined. Only vampires that leap out of the water use them
-  (`monster-swim.md`).

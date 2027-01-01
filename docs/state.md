@@ -108,8 +108,8 @@ python -B tools/py/progress.py --write
 - [x] Skinners that go under the ground ([notes](notes/monster-burrow.md))
 - [x] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
 - [x] Vampires that hold on to a wall, climb it and leap at him ([notes](notes/monster-cling.md))
-- [~] Vampires that swim after him and bite ([notes](notes/monster-swim.md))
-- [~] Vampires that climb to the ceiling or leap out of the water: only `tower6` has the places for it, and none of those vampires. The ceiling is done ([notes](notes/monster-cling.md)), the water is not
+- [x] Vampires that swim after him and bite ([notes](notes/monster-swim.md))
+- [x] Vampires that climb to the ceiling ([notes](notes/monster-cling.md)), and that leap out of the water and into it ([notes](notes/monster-swim.md))
 
 ## Bosses
 

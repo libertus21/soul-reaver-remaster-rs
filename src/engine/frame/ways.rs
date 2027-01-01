@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::FrameState;
 use super::afar::{Afar, hunted};
+use crate::engine::axis::UP;
 use crate::engine::live::LiveId;
 use crate::engine::perception::Prey;
 use crate::engine::planner::{Around, Near, MOST_PATHS};
@@ -24,11 +25,13 @@ impl FrameState {
         if self.net_borrowed {
             self.planner = std::mem::take(&mut main.planner);
             self.planner.travels(shift);
+            self.net_zero = shift[UP];
         }
     }
 
     pub(super) fn returns_net(&mut self, main: &mut Self, shift: [i32; 3]) {
         if std::mem::take(&mut self.net_borrowed) {
+            self.net_zero = 0;
             main.planner = std::mem::take(&mut self.planner);
             main.planner.travels(shift.map(|axis| -axis));
         }
@@ -53,6 +56,7 @@ impl FrameState {
         Around {
             units: std::iter::once(self.ways([0; 3])).chain(self.ways_beyond.iter().cloned()).collect(),
             spectral: self.realm.player_plane() == Plane::Spectral && self.realm.morph_time() == MORPH_DONE,
+            zero: self.net_zero,
         }
     }
 

@@ -14,6 +14,7 @@ use crate::engine::monster_ambush::{HIDING, NONE, SPRINGING};
 use crate::engine::monster_burrow::Burrow;
 use crate::engine::monster_lurk::{Lurk, LURKING};
 use crate::engine::monster_cling::Cling;
+use crate::engine::monster_vault::Vault;
 use crate::engine::monster_fight::{Fight, MonsterAct};
 use crate::engine::monster_ghost::{Ghost, FLEEING};
 use crate::engine::monster_swim::Swim;
@@ -309,6 +310,7 @@ pub struct MonsterBrain {
     pub burrow: Burrow,
     pub lurk: Lurk,
     pub cling: Cling,
+    pub vault: Vault,
     pub(super) swim: Option<Swim>,
     /// The direction it faces, 4096 units per turn; `0` looks along `-y`.
     facing: i64,
@@ -397,6 +399,7 @@ impl MonsterBrain {
             burrow: Burrow::default(),
             lurk: Lurk::default(),
             cling: Cling::default(),
+            vault: Vault::default(),
             swim: None,
             facing,
             sensed: None,
@@ -453,6 +456,7 @@ impl MonsterBrain {
         }
         self.wander.travels(shift);
         self.cling.travels(shift, marks);
+        self.vault.travels(shift);
         // It is a mark of the unit it was in.
         self.watched = None;
         if let Some(boss) = &mut self.dumah {
@@ -625,10 +629,15 @@ impl MonsterBrain {
         else {
             return;
         };
-        let expires = self.memory_until();
         if self.rival.is_none() {
             self.watches(position, prey, distance, bits & perception::SEEN != 0);
         }
+        self.takes_notice(distance, local, bits);
+    }
+
+    /// What its senses tell it of him.
+    pub(super) fn takes_notice(&mut self, distance: i64, local: [i64; 3], bits: u8) {
+        let expires = self.memory_until();
         match self.sensed.as_mut() {
             Some(record) => {
                 // A known enemy keeps being tracked; only a sense that fires
@@ -679,6 +688,8 @@ impl MonsterBrain {
     /// Returns the step its clip takes and the damage it deals.
     pub fn think(&mut self, position: [i32; 3], prey: &Prey, zone: Option<i16>, walls: &CollisionMesh) -> MonsterAct {
         self.clock += 1;
+        // The first one is where it was placed. In the water it does not look where it is.
+        self.allowed_at.get_or_insert(position);
         self.haunt();
         if self.stays {
             return MonsterAct::default();
@@ -708,7 +719,7 @@ impl MonsterBrain {
             }
             return act;
         }
-        if self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, &mut act) {
+        if self.vaults(position, known, &mut act) || self.swim_thinks(position, prey, known, walls, &mut act) || self.zephon_thinks(position, prey, known, &mut act) || self.rahab_thinks(position, prey, known, &mut act) || self.dumah_thinks(position, prey, known, &mut act) || self.melchiah_thinks(position, prey, known, &mut act) {
             return act;
         }
         if matches!(self.state, 3 | 7..=12 | 14..=17 | 23 | 29) || self.falls() {
@@ -716,7 +727,7 @@ impl MonsterBrain {
                 self.enter_hurt(position);
                 self.hurts_in_water();
             }
-            let push = self.pushed();
+            let push = if self.drifts(position, walls, &mut act) { [0; 2] } else { self.pushed() };
             act.step = [0, 1].map(|axis| act.step[axis] + push[axis]);
             // Held or flying, his hand and the throw move it, not its clip.
             if matches!(self.state, 3 | 7 | 10 | 11 | 12 | 29) || self.falls() {
@@ -1057,6 +1068,17 @@ mod tests {
         assert_eq!((brain.state(), brain.seeks([900, 0, 0], &him)), (1, Some([500, 0, 0])));
         brain.think([500, 0, 0], &him, Some(385), &CollisionMesh::default());
         assert_ne!(brain.seeks([500, 0, 0], &him), Some([500, 0, 0]), "it is back");
+    }
+
+    #[test]
+    fn one_that_was_never_in_its_units_goes_to_where_it_was_placed() {
+        let mut brain = watcher();
+        brain.setup.zones = vec![385];
+        let him = prey(0, -3000, true);
+        brain.think([500, 0, 0], &him, Some(7), &CollisionMesh::default());
+        brain.switch(1);
+        brain.think([900, 0, 0], &him, Some(7), &CollisionMesh::default());
+        assert_eq!(brain.seeks([900, 0, 0], &him), Some([500, 0, 0]));
     }
 
     #[test]

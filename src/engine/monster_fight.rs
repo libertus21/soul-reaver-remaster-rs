@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
 use crate::engine::drinking::DRINKING;
-use crate::engine::monster::{CRAWLER, Duty, MonsterBrain};
+use crate::engine::monster::{CRAWLER, Duty, MonsterBrain, SWIMMER};
 use crate::engine::flame_thrower::FIRING;
 use crate::engine::monster_ghost::FLEEING;
 use crate::engine::planner::{Around, Lead, Planner, Underfoot};
@@ -468,7 +468,7 @@ impl MonsterBrain {
         if self.state() == crate::engine::monster_wander::WANDERING && !self.entry_pending() && !self.duty() {
             return self.wander.goal;
         }
-        if self.state() != 1 || self.entry_pending() || self.duty() || self.barred {
+        if self.state() != 1 || self.entry_pending() || self.duty() || self.barred && self.setup.model_flags != SWIMMER {
             return None;
         }
         if self.dumah.is_some() {
@@ -487,8 +487,11 @@ impl MonsterBrain {
         if homeward {
             return Some(self.home());
         }
-        // It goes to the floor under its enemy.
+        // It goes to the floor under its enemy. One that swims follows him into the water.
         let at = self.enemy().map(|_| self.joins().map_or(prey.position, |ally| ally.at))?;
+        if self.setup.model_flags == SWIMMER {
+            return Some(at);
+        }
         Some([at[0], at[1], self.floor_there.unwrap_or(at[2])])
     }
 
@@ -506,6 +509,11 @@ impl MonsterBrain {
         Some((self.lead()?, self.path.as_ref().map_or(Underfoot::Floor, |path| path.underfoot())))
     }
 
+    /// The place of its path that it goes to, and what that lies on, once there is a path.
+    pub(super) fn path_stop(&self) -> Option<([i32; 3], Underfoot)> {
+        self.path.as_ref().filter(|_| !self.pathless)?.stop()
+    }
+
     /// 1/30 s of its path to `target`.
     pub fn plan(&mut self, planner: &mut Planner, around: &Around, position: [i32; 3], target: [i32; 3]) {
         let path = self.path.get_or_insert_default();
@@ -513,8 +521,8 @@ impl MonsterBrain {
             // In the air it does not go along it.
             return;
         }
-        (path.swims, path.climbs) = (self.swim.is_some(), self.setup.model_flags == CRAWLER);
-        let position = if self.cling.holds() { self.cling.middle_at(position) } else { self.swim.map_or(position, |swim| swim.middle_at(position)) };
+        (path.swims, path.dives, path.climbs) = (self.swim.is_some(), self.setup.model_flags == SWIMMER, self.setup.model_flags == CRAWLER);
+        let position = if self.cling.holds() { self.cling.middle_at(position) } else { self.swim.as_ref().map_or(position, |swim| swim.middle_at(position)) };
         path.follow(planner, around, position, target);
     }
 
@@ -545,11 +553,6 @@ impl MonsterBrain {
         let leashed = self.setup.behaviour == 7;
         let homeward = leashed && flat_distance(position, self.home()) > leash;
         let back = self.way_back();
-        if self.astray && back.is_none() {
-            // It was placed there.
-            self.stand();
-            return;
-        }
         let homeward = homeward || back.is_some();
         let (target, limit) = match enemy {
             _ if back.is_some() => (back.unwrap_or(position), 0),

@@ -11,7 +11,7 @@ A record has 36 bytes:
 
 | Offset | Meaning |
 |---|---|
-| `+0x00` | root of the group's tree |
+| `+0x00` | root of the group's tree, which begins with the sphere around it: `i16 x, y, z`, `u16` radius |
 | `+0x04`, `+0x08` | its leaves and where they end; a leaf has 48 bytes |
 | `+0x0C`, `+0x14` | how far it is moved, in all and by the level itself; always 0 in the file |
 | `+0x12` | flags, `u16` |
