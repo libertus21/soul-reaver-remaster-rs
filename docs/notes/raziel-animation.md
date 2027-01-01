@@ -150,7 +150,8 @@ his facing (`target − facing`, wrapped, positive counter-clockwise):
 
 **The turn state** stays in place and turns him toward the stick. When he
 faces it, or the clip ends, it goes back to the idle state (3 frames), which
-starts the walk.
+starts the walk. So it does in the frame in which the stick is let go. He turns `0x100` a frame, half a
+circle in 8, and goes on at that rate when he jumps or falls out of it.
 
 **The start state** plays the start record (`42` on sections 0 and 1, `0`
 on section 2). Its clip carries him: 740 units over its 10 keys of 222
@@ -163,11 +164,11 @@ time units (40 engine ticks). When it ends the move state takes over (§3,
 record: `32` on sections 0 and 1 and `70` on section 2, carrying him 124
 units over 26 ticks. The `0x1E` branch plays `+0x18`. When the clip ends
 he is idle (5 frames); the stick during the stop starts a new walk at once.
+While he stops he goes on turning to where the stick was.
 
 In the engine (`player_moves::Gaits`, `frame::Stride`):
 - the records are read from the data block, the turn clips are `53`/`54`;
-- the turn uses the move state's turn rate (§5b of `player-physics.md`);
-  the original's rate in the turn state is not read;
+- jumping out of them is in `player-physics.md` §3;
 - the start and stop clips move him by their root motion, as attacks do;
 - `blocked_ticks` of `--input-script` counts the ticks of a turn on the spot.
 

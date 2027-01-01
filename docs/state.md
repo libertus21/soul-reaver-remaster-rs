@@ -44,7 +44,7 @@ python -B tools/py/progress.py --write
 
 ## Raziel's movement
 
-- [~] Walking, running, sneaking and turning, by key or stick ([notes](notes/player-physics.md))
+- [x] Walking, running, sneaking, turning and falling off an edge, by key or stick ([notes](notes/player-physics.md))
 - [x] Jump, high jump and running jump
 - [x] Gliding, and rising air
 - [x] Sliding down steep ground, with his gestures

@@ -49,7 +49,7 @@ use crate::engine::clock::{ObjectTick, SimClock};
 use crate::engine::dissolve::Pulse;
 use crate::engine::collision::{Body, Bump, CollisionMesh, GroundProbe, MAX_STEP_UP_UNITS, PLAYER_PROBE_DOWN};
 use crate::engine::player_physics::{
-    AIR_CONTROL_FORWARD, FALL_STATE_BELOW, GLIDE_KEPT_TICKS, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
+    AIR_CONTROL_FORWARD, DRIFT, FALL_AFTER_ATTACK_BELOW, FALL_STATE_BELOW, START_HOLDS_KEYS, TURN_ON_SPOT, GLIDE_KEPT_TICKS, GLIDE_OPEN_TICKS, HIGH_JUMP_AIR_CONTROL_FORWARD, HIGH_JUMP_VELOCITY,
     HIGH_TAKEOFF_TICKS, MOVING_HIGH_TAKEOFF_TICKS, GLIDE_DESCENT, GRAVITY, JUMP_VELOCITY, KEYBOARD_MAGNITUDE, RUNNING_JUMP_FORWARD,
     RUNNING_TAKEOFF_TICKS, STANDING_TAKEOFF_TICKS, angle_diff, approach, direction_angle,
     glide_turn_step, ground_forward_per_frame, quarter, step_along, stick_magnitude, turn_step,
@@ -59,6 +59,8 @@ use crate::engine::player_physics::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum JumpKind {
     Standing,
+    /// As from standing, while a walk comes to its stop: he crouches less.
+    Stopping,
     Running,
     /// Crouch held: from the crouch state, or `moving` from the move state.
     High { moving: bool },
@@ -69,7 +71,7 @@ impl JumpKind {
     fn crouch_clip(self) -> PlayerClip {
         match self {
             Self::Standing => PlayerClip::once(34, 2),
-            Self::Running => PlayerClip::once(26, 0),
+            Self::Running | Self::Stopping => PlayerClip::once(26, 0),
             Self::High { moving: false } => PlayerClip::once(38, 1),
             Self::High { moving: true } => PlayerClip::once(26, 1),
         }
@@ -78,7 +80,7 @@ impl JumpKind {
     /// The clip the jump state plays at take-off.
     fn air_clip(self) -> PlayerClip {
         match self {
-            Self::Standing => PlayerClip::once(35, 0),
+            Self::Standing | Self::Stopping => PlayerClip::once(35, 0),
             Self::Running => PlayerClip::once(27, 0),
             Self::High { .. } => PlayerClip::once(39, 0),
         }
@@ -87,16 +89,25 @@ impl JumpKind {
     fn takeoff_ticks(self) -> u32 {
         match self {
             Self::Standing => STANDING_TAKEOFF_TICKS,
-            Self::Running => RUNNING_TAKEOFF_TICKS,
+            Self::Running | Self::Stopping => RUNNING_TAKEOFF_TICKS,
             Self::High { moving: false } => HIGH_TAKEOFF_TICKS,
             Self::High { moving: true } => MOVING_HIGH_TAKEOFF_TICKS,
+        }
+    }
+
+    /// Which of the crouches of [`crate::player_moves::Gaits`] it is.
+    fn crouch(self) -> usize {
+        match self {
+            Self::Standing => 0,
+            Self::Running | Self::Stopping => 1,
+            Self::High { moving } => 2 + usize::from(moving),
         }
     }
 
     /// `(vertical, forward, air control)` at take-off.
     fn takeoff(self) -> (i64, i64, i64) {
         match self {
-            Self::Standing => (JUMP_VELOCITY, 0, AIR_CONTROL_FORWARD),
+            Self::Standing | Self::Stopping => (JUMP_VELOCITY, 0, AIR_CONTROL_FORWARD),
             Self::Running => (JUMP_VELOCITY, RUNNING_JUMP_FORWARD, 0),
             Self::High { .. } => (HIGH_JUMP_VELOCITY, 0, HIGH_JUMP_AIR_CONTROL_FORWARD),
         }
@@ -791,6 +802,18 @@ pub struct FrameState {
     player_glide_requested: bool,
     /// He falls after a glide: what he still turns to.
     player_glided: Option<i64>,
+    /// He picks up speed forward in the air; `true`: and turns to the stick.
+    player_drifts: Option<bool>,
+    /// He jumped or fell out of a turn on the spot, and turns as fast as in it.
+    player_spins: bool,
+    /// Where the stick last pointed.
+    player_way: Option<i64>,
+    /// How he moves while he crouches for a jump.
+    player_dips: Option<Play>,
+    /// That speed while he is off the ground and does not fall yet.
+    player_push: i64,
+    /// How fast he goes down when walking or standing in the air becomes a fall.
+    falls_below: i64,
     /// The airborne clip of the current jump (take-off, then the fall).
     player_air_clip: Option<PlayerClip>,
     /// In the crouch state (`player-physics.md` §5f).
@@ -1129,6 +1152,12 @@ impl FrameState {
             player_jump: None,
             player_glide_requested: false,
             player_glided: None,
+            player_drifts: None,
+            player_spins: false,
+            player_way: None,
+            player_dips: None,
+            player_push: 0,
+            falls_below: FALL_STATE_BELOW,
             player_air_clip: None,
             player_crouching: false,
             player_sinks: None,
@@ -1518,6 +1547,7 @@ impl FrameState {
     fn stand_still(&mut self) {
         self.player_vertical_velocity = 0;
         self.player_jump = None;
+        (self.player_drifts, self.player_push, self.player_way) = (None, 0, None);
         self.player_glide_requested = false;
         self.player_air_clip = None;
         self.player_crouching = false;
@@ -2038,7 +2068,7 @@ impl FrameState {
     /// ends with the stick. A crack or a low step between two floors is no fall
     /// yet: that starts at the speed at which a jump becomes one.
     pub fn player_footing(&self) -> crate::engine::actors::Footing {
-        let stepping = self.player_jump.is_none() && self.player_vertical_velocity >= FALL_STATE_BELOW;
+        let stepping = self.player_jump.is_none() && self.player_vertical_velocity >= self.falls_at();
         crate::engine::actors::Footing {
             grounded: self.player_grounded || stepping,
             moving: self.player_moving || matches!(self.stride, Stride::Walk | Stride::Pace(_) | Stride::Creep { .. }),
@@ -6131,7 +6161,7 @@ impl FrameState {
                 Stride::Pace(Pace::new(magnitude, SLOW_BLEND, self.strides))
             }
             (Stride::Still | Stride::Stop(_), Some(_)) => Stride::Start(play(&gaits.start)),
-            (Stride::Start(_), None) => Stride::Still,
+            (Stride::Start(_) | Stride::Turn { .. }, None) => Stride::Still,
             (Stride::Pace(pace), None) if !pace.is_full() => Stride::Still,
             (Stride::Walk | Stride::Pace(_), None) => Stride::Stop(play(&gaits.stop)),
             (stride, _) => stride,
@@ -6140,7 +6170,7 @@ impl FrameState {
         let step = match (&mut stride, target) {
             (Stride::Turn { side, target: last, play }, stick) => {
                 *last = stick.unwrap_or(*last);
-                let facing = approach(facing, *last, turn_step(angle_diff(facing, *last)));
+                let facing = approach(facing, *last, TURN_ON_SPOT);
                 self.player_facing = Some(facing);
                 play.advance(&gaits.turn[*side].motion);
                 if facing == *last & 0xfff || play.ended {
@@ -6168,6 +6198,9 @@ impl FrameState {
                 Some(self.carry(travel))
             }
             (Stride::Stop(play), None) => {
+                // He goes on turning to where the stick was.
+                let way = self.player_way.unwrap_or(facing);
+                self.player_facing = Some(approach(facing, way, turn_step(angle_diff(facing, way))));
                 let travel = play.advance(&gaits.stop.motion);
                 if play.ended {
                     next = Some(Stride::Still);
@@ -6193,8 +6226,17 @@ impl FrameState {
     fn turn_in_jump(&mut self, stick: [i32; 2], target: i64) -> i64 {
         let target = self.aim(stick).unwrap_or(target);
         let facing = self.player_facing.unwrap_or(target);
-        self.player_facing = Some(approach(facing, target, turn_step(angle_diff(facing, target))));
+        let step = if self.player_spins { TURN_ON_SPOT } else { turn_step(angle_diff(facing, target)) };
+        self.player_facing = Some(approach(facing, target, step));
         target
+    }
+
+    /// The crouch for a jump carries him too.
+    fn dips(&mut self, kind: JumpKind) -> Option<[i32; 2]> {
+        let moves = Arc::clone(&self.player_moves);
+        let (gaits, play) = moves.gaits.as_ref().zip(self.player_dips.as_mut())?;
+        let travel = play.advance(&gaits.jump[kind.crouch()].motion);
+        Some(self.carry(travel)).filter(|step| *step != [0; 2])
     }
 
     /// Where he goes in the air. In a jump that the stick steers his body does not turn there.
@@ -6383,6 +6425,7 @@ impl FrameState {
         let axis_held = right != 0 || forward != 0;
         if axis_held {
             self.player_heading = [right, forward];
+            self.player_way = self.aim(self.player_heading);
         }
         // The crouch state: a crouch press while standing still enters it; it
         // holds Raziel in place. The release or leaving the ground stands him
@@ -6426,14 +6469,22 @@ impl FrameState {
         // crouch animation ends (`player_physics`).
         let mut takeoff = None;
         if !matches!(self.player_jump, Some(PlayerJump::Air { .. })) {
-            self.player_glided = None;
+            (self.player_glided, self.player_drifts) = (None, None);
         }
+        if self.player_swing.is_some() {
+            self.falls_below = FALL_AFTER_ATTACK_BELOW;
+        }
+        // Just off an edge he is not falling yet, and can still jump.
+        let treads = self.player_grounded || skids.is_none() && self.player_drops.is_none() && self.player_vertical_velocity >= self.falls_at();
         match self.player_jump {
-            None if self.player_grounded && jump_pressed => {
+            None if treads && jump_pressed => {
                 self.player_crouching = false;
-                let moving = self.player_moving;
-                let kind = if jump_from_swing {
+                let moving = self.player_moving || !matches!(self.stride, Stride::Still);
+                self.player_spins = matches!(self.stride, Stride::Turn { .. });
+                let kind = if jump_from_swing || matches!(self.stride, Stride::Turn { .. } | Stride::Start(_)) {
                     JumpKind::Running
+                } else if matches!(self.stride, Stride::Stop(_)) {
+                    JumpKind::Stopping
                 } else if self.current_input.is_held(InputButton::Crouch) {
                     JumpKind::High { moving }
                 } else if moving {
@@ -6442,6 +6493,9 @@ impl FrameState {
                     JumpKind::Standing
                 };
                 let ticks = kind.takeoff_ticks();
+                self.climb_plays += 1;
+                let crouches = self.player_moves.gaits.as_ref().map(|gaits| &gaits.jump[kind.crouch()]);
+                self.player_dips = crouches.map(|gait| Play::new(gait.clips[0], &gait.motion, false, self.climb_plays));
                 let angle = self
                     .player_facing
                     .or_else(|| self.aim(self.player_heading))
@@ -6457,9 +6511,10 @@ impl FrameState {
                 } else {
                     let (vertical, speed, control) = kind.takeoff();
                     // A standing jump is a third lower then.
-                    let hop = short && matches!(kind, JumpKind::Standing);
+                    let hop = short && matches!(kind, JumpKind::Standing | JumpKind::Stopping);
                     takeoff = Some(if hop { vertical * 2 / 3 } else { vertical });
                     self.player_air_clip = Some(kind.air_clip());
+                    self.player_drifts = (short && matches!(kind, JumpKind::Running)).then_some(true);
                     self.player_jump = Some(PlayerJump::Air { speed, angle, control });
                 }
             }
@@ -6469,7 +6524,10 @@ impl FrameState {
                     self.player_jump = Some(PlayerJump::Air { speed: control, angle, control });
                 }
             }
-            Some(PlayerJump::Air { speed, angle, control: 0 }) if speed > 0 => {
+            Some(PlayerJump::Air { speed, angle, control: 0 }) if speed > 0 && self.player_drifts.is_none_or(|turns| turns) => {
+                if !self.current_input.is_held(InputButton::Jump) {
+                    self.player_drifts = Some(true);
+                }
                 let angle = self.turn_in_jump([right, forward], angle);
                 self.player_jump = Some(PlayerJump::Air { speed, angle, control: 0 });
             }
@@ -6525,7 +6583,7 @@ impl FrameState {
         let planned = match self.player_jump {
             None if led.is_some() => led.filter(|step| *step != [0, 0]),
             None if swung.is_some() => swung.filter(|step| *step != [0, 0]),
-            Some(PlayerJump::Prepare { .. }) => None,
+            Some(PlayerJump::Prepare { kind, .. }) => self.dips(kind),
             Some(PlayerJump::Glide { .. }) => self
                 .player_facing
                 .map(|facing| step_along(self.lift.forward(), facing)),
@@ -6538,6 +6596,15 @@ impl FrameState {
                 let way = self.homing(way);
                 self.stride_step(way)
             }
+        };
+        let strides = planned.is_some() && !matches!(self.player_jump, Some(PlayerJump::Prepare { .. }));
+        // What he picked up since he left the ground comes on top of his steps.
+        let push = if self.player_jump.is_none() && swung.is_none() && led.is_none() { self.player_push } else { 0 };
+        let planned = if push == 0 {
+            planned
+        } else {
+            let (step, on) = (planned.unwrap_or([0; 2]), step_along(push, self.player_facing.unwrap_or(1024)));
+            Some([0, 1].map(|axis| step[axis] + on[axis]))
         };
         if self.player_jump.is_some() || led.is_some() || swung.is_some() || slides || self.player_crouching || stood_up_by_stick {
             self.stride = Stride::Still;
@@ -6571,6 +6638,7 @@ impl FrameState {
         // A lunge is not a walk: the legs and the monsters tell them apart.
         self.player_moving = swung.is_none()
             && !slides
+            && strides
             && matches!(horizontal_delta, Some([dx, dy]) if dx != 0 || dy != 0);
         let idle = self.player_grounded && !self.player_moving && self.player_jump.is_none() && !busy;
         let idle = idle && !slides && swung.is_none() && !self.player_crouching && self.puppet.is_none() && !self.player_health.dying();
@@ -6613,7 +6681,12 @@ impl FrameState {
             });
             self.lift.tick(felt.last(), gliding, axis_held, self.player_vertical_velocity)
         };
-        let acceleration = lifted + if gliding { 0 } else { GRAVITY };
+        // Crouching for a jump, or at the beginning of a walk, he does not go down.
+        let held_up = !self.player_grounded && (matches!(self.player_jump, Some(PlayerJump::Prepare { .. })) || self.begins_to_walk());
+        if held_up {
+            self.player_vertical_velocity = 0;
+        }
+        let acceleration = lifted + if gliding || held_up { 0 } else { GRAVITY };
         // The jump state has no ground probe; every other state has.
         let jumping = matches!(self.player_jump, Some(PlayerJump::Air { .. }))
             && self.player_vertical_velocity >= FALL_STATE_BELOW;
@@ -6664,6 +6737,8 @@ impl FrameState {
         }
         self.player_vertical_velocity = step.velocity;
         self.player_grounded = step.grounded;
+        let free = !busy && !reels && swung.is_none() && led.is_none() && self.puppet.is_none() && self.player_slide.is_none() && !self.player_health.dying();
+        self.goes_off_an_edge(free && !held_up, [right, forward]);
         if step.grounded
             && matches!(self.player_jump, Some(PlayerJump::Air { .. } | PlayerJump::Glide { .. }))
         {
@@ -6687,6 +6762,46 @@ impl FrameState {
         self.let_go_of_wall &= !self.player_grounded;
         self.grab_wall();
         self.catch_fall(player, beyond);
+    }
+
+    /// The speed down at which he falls instead of walking or standing on.
+    fn falls_at(&self) -> i64 {
+        if matches!(self.stride, Stride::Start(_)) { FALL_STATE_BELOW } else { self.falls_below }
+    }
+
+    /// He is in the first keys of the clip that starts his walk.
+    fn begins_to_walk(&self) -> bool {
+        let Some(gaits) = self.player_moves.gaits.as_ref().filter(|_| self.player_jump.is_none()) else { return false };
+        matches!(&self.stride, Stride::Start(play) if play.time() < START_HOLDS_KEYS * i64::from(gaits.start.motion.key_time))
+    }
+
+    /// Off the ground without a jump he goes on with what he did, and picks up speed forward.
+    /// When he goes down fast enough that is a fall, and of his walk only the turning is left.
+    fn goes_off_an_edge(&mut self, free: bool, stick: [i32; 2]) {
+        // Without any floor there is no edge either.
+        if self.player_grounded || !self.world.collision.has_ground() {
+            self.player_push = 0;
+            return;
+        }
+        let gains = |speed: i64| crate::engine::player_physics::integrate(speed, DRIFT).1;
+        match &mut self.player_jump {
+            Some(PlayerJump::Air { speed, .. }) if self.player_drifts.is_some() => *speed = gains(*speed),
+            None if free => {
+                let speed = gains(self.player_push);
+                self.player_push = speed;
+                if self.player_vertical_velocity < self.falls_at() {
+                    let facing = self.player_facing.unwrap_or(1024);
+                    let turns = !matches!(self.stride, Stride::Still);
+                    self.player_spins = matches!(self.stride, Stride::Turn { .. });
+                    let angle = self.aim(stick).or(self.player_way).filter(|_| turns).unwrap_or(facing);
+                    self.player_facing = Some(facing);
+                    self.player_jump = Some(PlayerJump::Air { speed, angle, control: 0 });
+                    (self.player_drifts, self.player_push, self.player_air_clip) = (Some(turns), 0, Some(FALL_CLIP));
+                    (self.stride, self.player_moving, self.player_crouching) = (Stride::Still, false, false);
+                }
+            }
+            _ => self.player_push = 0,
+        }
     }
 
     /// He jumps, falls, glides or slides, and did not let go of a wall or ledge since he
@@ -7716,7 +7831,8 @@ pub(crate) mod tests {
             }
             frame.player_position().unwrap()
         };
-        assert_eq!(run(&mut frame, 20), [107, 8, 100], "he stands on the plate, not on the floor");
+        // The plate comes in the first tick, and until then he falls.
+        assert_eq!(run(&mut frame, 20), [107, 9, 100], "he stands on the plate, not on the floor");
         let id = *frame.movers.keys().next().unwrap();
         frame.movers.get_mut(&id).unwrap().obey(PathOrder::Play(true));
         let carried = run(&mut frame, 40);
@@ -7995,7 +8111,7 @@ pub(crate) mod tests {
             let mut frame = FrameState::new(world);
             frame.set_player_sight_point([0, 0, 400]);
             frame.place_player([5500, 0, 7700]);
-            frame.player_facing = Some(facing);
+            (frame.player_facing, frame.player_grounded) = (Some(facing), true);
             // Nothing that he wants to do is heard.
             frame.queue_input(InputEvent::press(InputButton::Jump));
             frame.queue_input(InputEvent::press(InputButton::Right));
@@ -8051,6 +8167,128 @@ pub(crate) mod tests {
         }
         let at = frame.player_position().expect("a player");
         assert!(slid > 10 && frame.player_slide.is_none() && frame.player_grounded && at[0] <= 30 && at[2] == 0, "{slid} {at:?}");
+    }
+
+    /// A floor that ends at y = 0, far over another, and he runs to the edge along `-y`.
+    fn by_an_edge(from: [i32; 3]) -> FrameState {
+        let mut world = world_with_raziel();
+        let vertices = [[-9000, 0, 0], [9000, 0, 0], [9000, 9000, 0], [-9000, 9000, 0], [-9000, -9000, -6000], [9000, -9000, -6000], [9000, 9000, -6000], [-9000, 9000, -6000]];
+        world.collision = CollisionMesh::from_room_triangles(&vertices, &[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]);
+        let mut frame = FrameState::new(world);
+        frame.place_player(from);
+        frame.player_facing = Some(3072);
+        frame
+    }
+
+    #[test]
+    fn walking_off_an_edge_he_falls_without_the_speed_of_his_walk() {
+        let run = |below: i64| {
+            let mut frame = by_an_edge([0, 200, 0]);
+            frame.falls_below = below;
+            frame.queue_input(InputEvent::press(InputButton::Back));
+            let mut steps = Vec::new();
+            for index in 0..60 {
+                let before = frame.player_position().expect("a player");
+                tick(&mut frame, index);
+                let after = frame.player_position().expect("a player");
+                if !frame.player_grounded {
+                    steps.push((frame.player_jump.is_some(), before[1] - after[1]));
+                }
+            }
+            steps
+        };
+        let (first, later) = (run(super::FALL_STATE_BELOW), run(super::FALL_AFTER_ATTACK_BELOW));
+        let walks = |steps: &[(bool, i32)]| steps.iter().filter(|(falls, _)| !falls).count();
+        assert!(walks(&first) > 1 && walks(&later) > walks(&first) + 5, "{first:?} {later:?}");
+        for steps in [first, later] {
+            let at = walks(&steps);
+            assert!(steps[at - 1].1 >= 28 && steps[at + 1].1 < 16, "{steps:?}");
+            assert_eq!(steps[at + 21].1 - steps[at + 1].1, 20, "4 more per frame, in each of them");
+        }
+    }
+
+    /// He stands on a floor with the clips of his gaits, and looks along `+y`.
+    fn with_gaits() -> FrameState {
+        let mut frame = FrameState::new(world_with_floor(0, 0));
+        frame.world.collision = floor_mesh(&[(0, -9000, 9000, -9000, 9000)]);
+        frame.set_player_moves(gait_moves());
+        tick(&mut frame, 0);
+        frame.player_facing = Some(1024);
+        frame
+    }
+
+    #[test]
+    fn a_turn_on_the_spot_is_fast_and_ends_with_the_stick() {
+        let mut frame = with_gaits();
+        frame.queue_input(InputEvent::press(InputButton::Back));
+        (1..=4).for_each(|index| tick(&mut frame, index));
+        assert_eq!(frame.player_facing.map(|facing| (facing - 1024).rem_euclid(4096)), Some(4 * 128), "half a circle in 8 frames");
+        frame.queue_input(InputEvent::release(InputButton::Back));
+        (5..10).for_each(|index| tick(&mut frame, index));
+        assert_eq!(frame.player_facing, Some(1024 + 4 * 128));
+    }
+
+    #[test]
+    fn a_jump_out_of_a_turn_runs_and_out_of_a_stop_it_does_not() {
+        let mut frame = with_gaits();
+        frame.queue_input(InputEvent::press(InputButton::Back));
+        tick(&mut frame, 1);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 2);
+        assert!(matches!(frame.player_jump, Some(super::PlayerJump::Prepare { kind: super::JumpKind::Running, .. })), "{:?}", frame.player_jump);
+        tick(&mut frame, 3);
+        assert_eq!(frame.player_facing, Some(1024 + 2 * 128), "he goes on turning as fast");
+
+        let mut frame = with_gaits();
+        frame.queue_input(InputEvent::press(InputButton::Forward));
+        (1..40).for_each(|index| tick(&mut frame, index));
+        frame.queue_input(InputEvent::release(InputButton::Forward));
+        tick(&mut frame, 40);
+        assert!(frame.player_grounded && matches!(frame.stride, super::Stride::Stop(_)), "{:?}", frame.stride);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        tick(&mut frame, 41);
+        assert_eq!((clip_of(&frame), matches!(frame.player_jump, Some(super::PlayerJump::Prepare { ticks: 4, .. }))), (Some(26), true));
+        (42..46).for_each(|index| tick(&mut frame, index));
+        assert_eq!(clip_of(&frame), Some(35));
+    }
+
+    #[test]
+    fn just_off_an_edge_he_can_still_jump() {
+        for (below, jumps) in [(super::FALL_STATE_BELOW, false), (super::FALL_AFTER_ATTACK_BELOW, true)] {
+            let mut frame = by_an_edge([0, -200, 0]);
+            frame.falls_below = below;
+            for index in 0..8 {
+                tick(&mut frame, index);
+            }
+            frame.queue_input(InputEvent::press(InputButton::Jump));
+            let height = frame.player_position().map(|at| at[2]);
+            tick(&mut frame, 8);
+            tick(&mut frame, 9);
+            assert_eq!(matches!(frame.player_jump, Some(super::PlayerJump::Prepare { .. })), jumps, "{:?}", frame.player_jump);
+            assert_eq!(frame.player_position().map(|at| at[2]) == height, jumps, "he hangs there while he crouches");
+        }
+    }
+
+    #[test]
+    fn a_running_jump_gains_speed_once_its_button_is_let_go() {
+        let far = |held: u64| {
+            let mut frame = by_an_edge([0, 8000, 0]);
+            frame.queue_input(InputEvent::press(InputButton::Back));
+            for index in 0..10 {
+                tick(&mut frame, index);
+            }
+            let from = frame.player_position().expect("a player");
+            frame.queue_input(InputEvent::press(InputButton::Jump));
+            for index in 0..30 {
+                if index == held {
+                    frame.queue_input(InputEvent::release(InputButton::Jump));
+                }
+                tick(&mut frame, 10 + index);
+            }
+            from[1] - frame.player_position().expect("a player")[1]
+        };
+        let (short, later, never) = (far(2), far(15), far(99));
+        assert!(short > later && later > never, "{short} {later} {never}");
     }
 
     #[test]
@@ -9700,7 +9938,7 @@ pub(crate) mod tests {
         assert!(breaths.is_empty());
         // He falls into it: drops, and bubbles once, as his feet go under.
         frame.take_sound_cues();
-        assert!(frame.place_player([100, 50, -400]));
+        assert!(frame.place_player([1000, 50, -400]));
         let (mut waves, mut breaths) = (Vec::new(), Vec::new());
         for index in 44..120 {
             tick(&mut frame, index);
@@ -11553,6 +11791,8 @@ pub(crate) mod tests {
         let mut frame = FrameState::new(world_with_floor(0, 0));
         assert!(frame.place_player([0, 0, 20_000]), "the player is bound");
         tick(&mut frame, 0);
+        // He is falling already: just off an edge the button is a jump.
+        frame.player_vertical_velocity = -40;
         frame.queue_input(InputEvent::press(InputButton::Jump));
         tick(&mut frame, 1);
         assert_eq!(frame.player_clip(), Some(super::PlayerClip::once(16, 5)), "the glide opens");
@@ -11578,6 +11818,8 @@ pub(crate) mod tests {
         let mut frame = FrameState::new(world_with_floor(0, 0));
         assert!(frame.place_player([0, 0, 20_000]), "the player is bound");
         tick(&mut frame, 0);
+        // He is falling already: just off an edge the button is a jump.
+        frame.player_vertical_velocity = -40;
         frame.queue_input(InputEvent::press(InputButton::Jump));
         tick(&mut frame, 1);
         frame.queue_input(InputEvent::release(InputButton::Jump));
@@ -11929,6 +12171,8 @@ pub(crate) mod tests {
         assert!(frame.place_player([0, 0, 3000]), "the player is bound");
         tick(&mut frame, 0);
         assert!(!frame.player_grounded(), "the player starts falling");
+        // He is falling already: just off an edge the button is a jump.
+        frame.player_vertical_velocity = -40;
 
         frame.queue_input(InputEvent::press(InputButton::Jump));
         tick(&mut frame, 1);
@@ -11993,6 +12237,7 @@ pub(crate) mod tests {
             frame.furnish_updraft(Some(crate::engine::updraft::tests::column()));
             frame.cast_spawn(0, flags, super::Manner::default());
             tick(&mut frame, 0);
+            frame.player_vertical_velocity = -40;
             frame.queue_input(InputEvent::press(InputButton::Jump));
             for index in 1..60 {
                 tick(&mut frame, index);

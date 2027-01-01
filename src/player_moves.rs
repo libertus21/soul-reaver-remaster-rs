@@ -695,6 +695,8 @@ pub struct Gaits {
     pub start: Gait,
     pub stop: Gait,
     pub turn: [Gait; 2],
+    /// Crouching for a jump: standing, running, and the high jump from both.
+    pub jump: [Gait; 4],
     /// Walking without a sound, and crouched.
     pub sneak: Gait,
     pub crouch: Gait,
@@ -740,7 +742,7 @@ impl Gaits {
     /// Without any motion, for the tests.
     pub fn still() -> Self {
         let gait = || Gait { clips: [0; 3], blend: 0, looping: false, motion: MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 2] } };
-        Self { start: gait(), stop: gait(), turn: [gait(), gait()], sneak: gait(), crouch: gait(), steps: Default::default(), start_until: i64::MAX }
+        Self { start: gait(), stop: gait(), turn: [gait(), gait()], jump: [gait(), gait(), gait(), gait()], sneak: gait(), crouch: gait(), steps: Default::default(), start_until: i64::MAX }
     }
 }
 
@@ -778,6 +780,7 @@ fn gaits(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Gaits> {
     let table = u32_at(data, block + GAITS).filter(|&table| table != 0)?;
     let record = |at: usize| data.get(table + at..table + at + 8);
     let turn = |side: usize| Gait::of([TURN_CLIPS[side]; 3], TURN_BLEND, animation);
+    let jump = |clip: usize, blend: u8| Gait::of([clip; 3], blend, animation);
     let [slow, medium, full] = STEP_CLIPS.map(|(clip, first)| Steps::read(animation, clip, first));
     let start = Gait::parse(record(START_GAIT)?, animation)?;
     let start_until = marks(animation, start.clips[0]).find(|(_, mark)| *mark == 0).map_or(i64::MAX, |(time, _)| time);
@@ -787,6 +790,7 @@ fn gaits(data: &[u8], block: usize, animation: &SraAnimation) -> Option<Gaits> {
         start,
         stop: Gait::parse(record(STOP_GAIT)?, animation)?,
         turn: [turn(0)?, turn(1)?],
+        jump: [jump(34, 2)?, jump(26, 0)?, jump(38, 1)?, jump(26, 1)?],
         sneak: Gait::parse(record(SNEAK_GAIT)?, animation)?,
         crouch: Gait { looping: true, ..Gait::of([CROUCH_WALK; 3], CROUCH_WALK_BLEND, animation)? },
     })
