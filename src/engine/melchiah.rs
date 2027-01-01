@@ -315,6 +315,7 @@ impl MonsterBrain {
         self.becomes_zephon();
         self.becomes_rahab(marks);
         self.becomes_dumah(marks);
+        self.cling.knows(marks);
         self.wander.route = self.setup.route.iter().filter_map(|&number| marks.iter().find(|(_, mark)| *mark as i16 == number).map(|(at, _)| *at)).collect();
         self.watched = marks.iter().find(|(_, mark)| self.setup.watches != 0 && *mark == u16::from(self.setup.watches)).map(|(at, _)| *at);
         let traits = self.setup.moves.as_ref().and_then(|moves| moves.melchiah.as_ref());

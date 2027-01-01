@@ -260,6 +260,9 @@ impl MonsterBrain {
 
     /// Where a point of its model is, turned as it stands or swims.
     pub(super) fn placed(&self, position: [i32; 3], [x, y, z]: [i32; 3]) -> [i32; 3] {
+        if let Some(point) = self.clung(position, [x, y, z]) {
+            return point;
+        }
         let Some(swim) = &self.swim else { return perception::body_point(position, [x, y, z], self.facing()) };
         let (sin, cos) = radians(swim.leans()).sin_cos();
         let (y, z) = (f64::from(y), f64::from(z - swim.middle));
@@ -267,8 +270,11 @@ impl MonsterBrain {
         perception::body_point(position, turned, self.facing())
     }
 
-    /// Where its model stands and how it is turned, if it swims.
+    /// Where its model stands and how it is turned, if it swims or holds on to a wall.
     pub fn floats_at(&self, position: [i32; 3]) -> Option<([i32; 3], [i16; 3])> {
+        if let Some(turned) = self.clings_at() {
+            return Some((self.placed(position, [0; 3]), turned));
+        }
         let swim = self.swim.as_ref()?;
         let turn = crate::pose::rotation_from_binary_angles(swim.leans() as f32, 0.0, self.facing() as f32);
         Some((self.placed(position, [0; 3]), crate::pose::placed_angles(turn)))

@@ -51,7 +51,7 @@ const OFF: f64 = 10.0;
 
 /// Bits of a mark's number (`docs/level-format.md`).
 const MARK_OF_ONE: u16 = 0x1000;
-const MARK_CEILING: u16 = 0x2000;
+pub const MARK_CEILING: u16 = 0x2000;
 const MARK_WATER: u16 = 0x4000;
 const MARK_WALL: u16 = 0x8000;
 
@@ -556,14 +556,21 @@ impl Planner {
         self.note(from, to, free);
     }
 
-    /// The shortest path over the floor, or through the water, from the place put at `start` to the goal.
-    fn search(&self, start: Place, swims: bool) -> Option<Vec<(Place, Surface)>> {
+    /// The shortest path over the floor, through the water or up the walls from the place put
+    /// at `start` to the goal.
+    fn search(&self, start: Place, swims: bool, climbs: bool) -> Option<Vec<(Place, Surface)>> {
         let start = self.nodes.iter().rposition(|node| flat(start, node.at) < 0xB)?;
         let goal = self.first(Kind::Goal)?;
         if self.nodes[goal].joined & !(1 << goal) == 0 {
             return None;
         }
-        let walks = |index: usize| self.nodes[index].surface == Surface::Floor || swims && self.nodes[index].surface == Surface::Water;
+        let walks = |index: usize| match self.nodes[index].surface {
+            Surface::Floor => true,
+            Surface::Water => swims,
+            // No way begins there.
+            Surface::Wall => climbs && matches!(self.nodes[index].kind, Kind::Player | Kind::Goal | Kind::Mark),
+            Surface::Ceiling => climbs && matches!(self.nodes[index].kind, Kind::Goal | Kind::Mark),
+        };
         let joined = |from: usize, to: usize| self.nodes[from].tried & self.nodes[from].joined & 1 << to != 0;
         let place = |index: usize| (self.nodes[index].at, self.nodes[index].surface);
         if joined(start, goal) && walks(start) && walks(goal) {
@@ -621,6 +628,14 @@ fn may_join(one: &Node, two: &Node) -> bool {
     }
 }
 
+/// What the place that a path leads to lies on, for who climbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Underfoot {
+    Floor,
+    Wall,
+    Ceiling,
+}
+
 /// Where a path has a monster go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lead {
@@ -660,6 +675,7 @@ pub struct Path {
     current: usize,
     tries: u32,
     pub swims: bool,
+    pub climbs: bool,
     pub lead: Lead,
     /// The clip that the monster played and where it was, to tell when it begins
     /// again.
@@ -668,7 +684,7 @@ pub struct Path {
 
 impl Default for Path {
     fn default() -> Self {
-        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, swims: false, lead: Lead::Looks, played: (0, 0) }
+        Self { step: Step::Starts, start: [0; 3], last: [0; 3], places: Vec::new(), current: 0, tries: 0, swims: false, climbs: false, lead: Lead::Looks, played: (0, 0) }
     }
 }
 
@@ -685,6 +701,14 @@ impl Path {
     /// The place it goes to, or the last one.
     fn place(&self) -> Option<Place> {
         self.places.get(self.current).or(self.places.last()).map(|place| place.0)
+    }
+
+    pub fn underfoot(&self) -> Underfoot {
+        match self.places.get(self.current).or(self.places.last()).map(|place| place.1) {
+            Some(Surface::Wall) => Underfoot::Wall,
+            Some(Surface::Ceiling) => Underfoot::Ceiling,
+            _ => Underfoot::Floor,
+        }
     }
 
     fn starts_again(&mut self, planner: &mut Planner) {
@@ -705,7 +729,7 @@ impl Path {
             }
             Step::Looks => {
                 self.tries += 1;
-                if let Some(path) = planner.search(self.start, self.swims) {
+                if let Some(path) = planner.search(self.start, self.swims, self.climbs) {
                     self.places = path.into_iter().take(MOST_STEPS).map(|(at, surface)| (at, surface, Mark::New)).collect();
                     (self.step, self.current) = (Step::Follows, 1);
                 } else if self.tries > GIVES_UP {

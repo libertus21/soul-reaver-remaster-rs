@@ -107,9 +107,9 @@ python -B tools/py/progress.py --write
 - [x] Ambushes: they wait, and spring when he is near ([notes](notes/monster-ambush.md))
 - [x] Skinners that go under the ground ([notes](notes/monster-burrow.md))
 - [x] Monsters hidden in eggs and mounds ([notes](notes/monster-lurk.md))
-- [~] Vampires that hold on to a wall and leap at him ([notes](notes/monster-cling.md))
+- [x] Vampires that hold on to a wall, climb it and leap at him ([notes](notes/monster-cling.md))
 - [~] Vampires that swim after him and bite ([notes](notes/monster-swim.md))
-- [ ] Vampires that climb to the ceiling or leap out of the water: only `tower6` has the places for it, and none of those vampires
+- [~] Vampires that climb to the ceiling or leap out of the water: only `tower6` has the places for it, and none of those vampires. The ceiling is done ([notes](notes/monster-cling.md)), the water is not
 
 ## Bosses
 

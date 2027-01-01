@@ -634,6 +634,8 @@ pub struct RoomTriangles {
     pub stings: Vec<bool>,
     /// The faces with [`TEXTURE_NO_HOLD`], a flag each.
     pub no_hold: Vec<bool>,
+    /// The faces with [`TEXTURE_CLINGS`], a flag each.
+    pub clings: Vec<bool>,
     /// The faces with [`crate::engine::follow_camera::TEXTURE_SLOPE`], a flag each.
     pub slopes: Vec<bool>,
 }
@@ -656,6 +658,8 @@ const TEXTURE_ATTRIBUTES: usize = 0x0A;
 pub const TEXTURE_CLIMBABLE: u16 = 0x200;
 /// He does not take hold of an edge of that texture.
 pub const TEXTURE_NO_HOLD: u16 = 0x80;
+/// A wall crawler that is thrown there holds on (`docs/notes/monster-cling.md`).
+pub const TEXTURE_CLINGS: u16 = 0x800;
 /// Nothing collides with a face of that texture.
 pub const TEXTURE_PASSABLE: u16 = 0x2000;
 
@@ -714,6 +718,9 @@ impl TerrainGroup {
     pub const WATER: u16 = 0x80;
     /// He does not take hold of its edges (`docs/notes/ledges.md`).
     pub const NO_HOLD: u16 = 0x8000;
+    /// A wall crawler thrown at it holds on. No group has this bit: it is [`TEXTURE_CLINGS`]
+    /// of a face.
+    pub const CLINGS: u16 = 0x800;
     /// What changes how bodies meet its faces.
     pub const TOUCH: u16 = Self::OPEN | Self::SHADE | Self::FIRE | Self::SUN | Self::WATER | Self::NO_HOLD;
 }
@@ -812,7 +819,8 @@ impl RoomTriangles {
     pub fn flags_that_stop(&self, who: Who) -> Vec<u16> {
         let flags = |face: usize| self.groups.get(usize::from(*self.face_groups.get(face)?)).map(|group| group.flags & TerrainGroup::TOUCH);
         let no_hold = |face: usize| if self.no_hold.get(face).copied().unwrap_or(false) { TerrainGroup::NO_HOLD } else { 0 };
-        self.faces_for(who).map(|(face, _)| flags(face).unwrap_or_default() | no_hold(face)).collect()
+        let clings = |face: usize| if self.clings.get(face).copied().unwrap_or(false) { TerrainGroup::CLINGS } else { 0 };
+        self.faces_for(who).map(|(face, _)| flags(face).unwrap_or_default() | no_hold(face) | clings(face)).collect()
     }
 }
 
@@ -1018,6 +1026,7 @@ fn all_room_triangles(data: &[u8]) -> Result<(RoomTriangles, Vec<(u16, [u32; 3])
             triangles.passable.push(water || has_texture_attribute(data, record, at, TEXTURE_PASSABLE));
             triangles.bars.push(has_texture_attribute(data, record, at, crate::engine::melchiah::TEXTURE_BARS));
             triangles.no_hold.push(has_texture_attribute(data, record, at, TEXTURE_NO_HOLD));
+            triangles.clings.push(has_texture_attribute(data, record, at, TEXTURE_CLINGS));
             triangles.shaded.push(has_texture_attribute(data, record, at, crate::engine::lighting::TEXTURE_SHADED));
             triangles.slopes.push(has_texture_attribute(data, record, at, crate::engine::follow_camera::TEXTURE_SLOPE));
             triangles.stings.push(has_texture_attribute(data, record, at, crate::engine::zephon::TEXTURE_STINGS));
