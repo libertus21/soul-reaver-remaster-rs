@@ -5,10 +5,13 @@
 
 use crate::engine::fading::ALL;
 use crate::engine::glows::Shape;
+use crate::engine::live::LiveId;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_fight::MonsterAct;
 use crate::engine::perception::{self, Prey};
 use crate::engine::player_health::approx_distance;
+use crate::engine::realm::Realm;
+use crate::engine::rumble::{FRAME as SHAKES, Shock};
 
 /// The model flags of his kind.
 pub const KIND: u32 = 0x10002;
@@ -34,8 +37,14 @@ const RUNS: i64 = 10;
 /// The light burns him within this of a point of his body.
 const BURNS: i64 = 300;
 
+/// The clip of his model that Raziel plays while the light burns him.
+pub const BURNED_CLIP: usize = 20;
+
 /// How long a blow that does not count stops him, in frames.
 const SHRUGS: i16 = 40;
+
+/// What the pad feels as he is struck and as the light leaves him.
+const JOLT: Shock = Shock::light(1, 2 * SHAKES);
 
 /// Places in [`Traits::clips`]: the last two are the first clips of the blows that
 /// count, in his first fight and in the last one.
@@ -79,9 +88,18 @@ pub struct Traits {
     pub charges: [i16; CHARGES],
     pub clips: [i8; CLIPS],
     /// The bone of the hand with the weapon, and where it is as he fires afar in
-    /// each fight.
+    /// each fight, in each of the clips of the attack.
     pub drawn: usize,
-    pub hands: [[i32; 3]; 2],
+    pub hands: [Vec<Hand>; 2],
+}
+
+/// Where a bone is in each key of a clip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hand {
+    /// The animation record of the clip, and the time of a key.
+    pub anim: usize,
+    pub key_time: i64,
+    pub at: Vec<[i32; 3]>,
 }
 
 impl Traits {
@@ -111,7 +129,7 @@ impl Traits {
             charges,
             clips: list.map(|clip| clip as i8),
             drawn: usize::from(*data.get(record + DRAWN)?),
-            hands: [[0; 3]; 2],
+            hands: [Vec::new(), Vec::new()],
         })
     }
 }
@@ -139,13 +157,52 @@ enum Shot {
     Holds,
 }
 
+/// Where a light ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    At([i32; 3]),
+    /// At a bone of what he fires at, any but the first, by a number of chance.
+    Bone(u32),
+}
+
 /// The light from his weapon now: its bone, where it ends and which of the
 /// effects of his model it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rays {
     pub bone: usize,
-    pub ends: Vec<[i32; 3]>,
+    pub ends: Vec<End>,
     pub effect: u8,
+    /// How much of the way to the bones it still has to go, of how much.
+    pub to_go: (i64, i64),
+    /// The object whose bones they are, if not Raziel.
+    pub target: Option<LiveId>,
+}
+
+impl Rays {
+    /// The ends, when the light leaves `hand` and `bones` are those it goes to.
+    pub fn tips(&self, hand: [i32; 3], bones: &[[i32; 3]]) -> Vec<[i32; 3]> {
+        let (left, whole) = self.to_go;
+        let tip = |end: &End| match *end {
+            End::At(at) => Some(at),
+            End::Bone(number) => {
+                let others = (bones.len().max(1) - 1) as u32;
+                let bone = if others == 0 { 0 } else { number % others + 1 };
+                Some(between(*bones.get(bone as usize)?, hand, left, whole))
+            }
+        };
+        self.ends.iter().filter_map(tip).collect()
+    }
+}
+
+/// What he sounds like as long as he does it: number, pitch, volume and reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drone {
+    pub sound: u16,
+    pub pitch: i32,
+    pub volume: i32,
+    pub reach: u16,
+    /// It changes, and begins again if it has run out.
+    pub grows: bool,
 }
 
 /// The light around his hand with `left` of 4096 of the time to go.
@@ -187,7 +244,7 @@ pub struct Kain {
     out: bool,
     called: bool,
     /// What a scene has him fire at.
-    target: Option<[i32; 3]>,
+    target: Option<(LiveId, [i32; 3])>,
     /// What he does that is heard.
     heard: Option<Heard>,
     leap: Leap,
@@ -200,10 +257,19 @@ pub struct Kain {
     /// Where the light from afar goes.
     aim: [i32; 3],
     rays: Option<Rays>,
+    /// The bones the near lights end at, and which changes next and when.
+    bones: [Option<u32>; 3],
+    next: usize,
+    changes: u64,
+    /// What the pad feels of him.
+    jolt: Option<Shock>,
+    /// The realms do not change.
+    settled: bool,
     /// Where his victim was in the last two ticks.
     was: [[i32; 3]; 2],
     /// What a scene asked: to fire until it says so, and to go for good.
     asked: bool,
+    stops: bool,
     leaves: bool,
     drawn: bool,
     left: bool,
@@ -264,8 +330,14 @@ impl Kain {
             running: false,
             aim: [0; 3],
             rays: None,
+            bones: [None; 3],
+            next: 0,
+            changes: 0,
+            jolt: None,
+            settled: true,
             was: [[0; 3]; 2],
             asked: false,
+            stops: false,
             leaves: false,
             drawn: false,
             left: false,
@@ -291,8 +363,12 @@ impl Kain {
         four.fold(None, |best: Option<[i32; 3]>, at| if best.is_none_or(|best| flat(at, prey) > flat(best, prey)) { Some(at) } else { best })
     }
 
-    fn hand(&self, position: [i32; 3], facing: i64) -> [i32; 3] {
-        perception::body_point(position, self.traits.hands[usize::from(!self.armed)], facing)
+    /// Where his hand is at `time` of the clip `anim`, or as the clips of the light end.
+    fn hand(&self, position: [i32; 3], facing: i64, (anim, time): (usize, i64)) -> [i32; 3] {
+        let hands = &self.traits.hands[usize::from(!self.armed)];
+        let now = hands.iter().find(|hand| hand.anim == anim).and_then(|hand| hand.at.get(usize::try_from(time / hand.key_time.max(1)).ok()?));
+        let at = now.or_else(|| hands.last()?.at.last()).copied().unwrap_or_default();
+        perception::body_point(position, at, facing)
     }
 
     /// The bone his weapon hangs from.
@@ -307,16 +383,19 @@ impl Kain {
         ((ends - clock as i64 + whole).clamp(0, whole), whole)
     }
 
-    /// The light of this tick. `true` when it reaches his victim.
-    fn shines(&mut self, clock: u64, position: [i32; 3], facing: i64, bone: usize, prey: &Prey) -> bool {
-        let hand = self.hand(position, facing);
+    /// The light of this tick, by a number of chance. `true` when it reaches his victim.
+    fn shines(&mut self, clock: u64, hand: [i32; 3], bone: usize, prey: &Prey, chance: u32) -> bool {
         let (left, whole) = self.to_go(clock);
         let effect = u8::from(!self.near) + if self.armed { 0 } else { 2 };
+        let target = self.target.map(|(target, _)| target);
+        let to_go = (left, whole);
+        if self.near && clock >= self.changes {
+            self.bones[self.next] = Some(chance);
+            (self.next, self.changes) = ((self.next + 1) % self.bones.len(), clock + frames(STRIKES));
+        }
         if self.near || self.running {
-            let body = |part: i32| if let Some(target) = self.target { target } else { [0, 1, 2].map(|axis| prey.position[axis] + (prey.sight_point[axis] - prey.position[axis]) * part / 3) };
-            let parts = if self.near { 1..=3 } else { 3..=3 };
-            let ends = parts.map(|part| between(body(part), hand, left, whole)).collect();
-            self.rays = Some(Rays { bone, ends, effect });
+            let ends = if self.near { self.bones.iter().flatten().map(|bone| End::Bone(*bone)).collect() } else { vec![End::Bone(0)] };
+            self.rays = Some(Rays { bone, ends, effect, to_go, target });
             return left < 1;
         }
         let way = [0, 1, 2].map(|axis| i64::from(self.aim[axis]) - i64::from(hand[axis]));
@@ -328,7 +407,7 @@ impl Kain {
             self.running = true;
             self.until = clock + frames(self.traits.fires) - frames(self.traits.flies);
         }
-        self.rays = Some(Rays { bone, ends: vec![if hits { prey.sight_point } else { tip }], effect });
+        self.rays = Some(Rays { bone, ends: vec![End::At(if hits { prey.sight_point } else { tip })], effect, to_go, target });
         hits
     }
 }
@@ -371,9 +450,39 @@ impl MonsterBrain {
         }
     }
 
-    /// Whether the last blow drew nothing from him.
-    pub(super) fn shrugged(&self) -> bool {
-        self.kain.as_ref().is_some_and(|boss| !boss.counts)
+    /// As a change of realm begins he drops what he does.
+    pub fn kain_sees(&mut self, realm: &Realm) {
+        let Some(boss) = &mut self.kain else { return };
+        let settled = realm.settled().is_some();
+        if std::mem::replace(&mut boss.settled, settled) && !settled {
+            boss.rays = None;
+            self.switch(STANDING);
+        }
+    }
+
+    /// A scene takes him: he stops charging or going from place to place.
+    pub(super) fn kain_held(&mut self) {
+        if self.kain.is_some() && matches!(self.state(), VANISHING | CHARGING) {
+            self.switch(STANDING);
+        }
+    }
+
+    /// What the pad feels of him since the last call.
+    pub fn takes_jolt(&mut self) -> Option<Shock> {
+        self.kain.as_mut()?.jolt.take()
+    }
+
+    /// The sound that lasts as long as he charges or fires.
+    pub fn drone(&self) -> Option<Drone> {
+        let boss = self.kain.as_ref().filter(|_| !self.entry_pending())?;
+        match self.state() {
+            CHARGING => {
+                let left = self.charge()?.1 as i32;
+                Some(Drone { sound: 0x18E, pitch: 100 - 300 * left / 0x1000, volume: 100 - 70 * left / 0x1000, reach: 32000, grows: true })
+            }
+            FIRING if boss.shot != Shot::Aims => Some(Drone { sound: 0x18D, pitch: 0, volume: 100, reach: 0x7FFA, grows: false }),
+            _ => None,
+        }
     }
 
     /// What is heard of him since the last call.
@@ -388,9 +497,9 @@ impl MonsterBrain {
     }
 
     /// A scene has him fire at this place until it says so.
-    pub fn told_to_fire_at(&mut self, target: [i32; 3]) {
+    pub fn told_to_fire_at(&mut self, target: LiveId, at: [i32; 3]) {
         if let Some(boss) = &mut self.kain {
-            (boss.asked, boss.target) = (true, Some(target));
+            (boss.asked, boss.target) = (true, Some((target, at)));
             self.switch(FIRING);
         }
     }
@@ -414,10 +523,8 @@ impl MonsterBrain {
                 (boss.asked, boss.target) = (true, None);
                 self.switch(FIRING);
             }
-            4 if boss.asked => {
-                (boss.asked, boss.target, boss.rays) = (false, None, None);
-                self.switch(STANDING);
-            }
+            // He obeys it once the light is out.
+            4 => boss.stops = true,
             5 => boss.called = true,
             6 => {
                 boss.goes = true;
@@ -428,9 +535,10 @@ impl MonsterBrain {
         }
     }
 
-    /// He does what a scene asked, though it holds him, and it does not stop a blow.
+    /// He does what a scene asked, though it holds him, and it stops neither a blow nor
+    /// the light.
     pub fn obeys(&self) -> bool {
-        self.kain.as_ref().is_some_and(|boss| boss.asked || boss.leaves || boss.goes || boss.out) || self.kain.is_some() && self.state() == STRUCK
+        self.kain.as_ref().is_some_and(|boss| boss.asked || boss.leaves || boss.goes || boss.out) || self.kain.is_some() && matches!(self.state(), STRUCK | FIRING)
     }
 
     /// He cannot be seen: he is between two places.
@@ -461,7 +569,7 @@ impl MonsterBrain {
     /// fires, and in his last fight if it is of the Soul Reaver: he flinches, and the
     /// third one beats him.
     pub(super) fn kain_struck(&mut self) -> Option<bool> {
-        let open = matches!(self.state(), CHARGING | FIRING) && !self.obeys();
+        let open = matches!(self.state(), CHARGING | FIRING);
         let boss = self.kain.as_mut()?;
         boss.counts = open && (boss.armed || boss.reaver);
         boss.reaver = false;
@@ -513,7 +621,10 @@ impl MonsterBrain {
         if state != FIRING {
             boss.rays = None;
         }
-        self.fading.set(0);
+        // A scene that stops him between two places leaves him as he is.
+        if state != STANDING || boss.leaves || boss.goes {
+            self.fading.set(0);
+        }
         match state {
             VANISHING => {
                 boss.leap = Leap::Leaves;
@@ -523,9 +634,11 @@ impl MonsterBrain {
                 let goes = std::mem::take(&mut boss.goes);
                 boss.out |= goes;
                 if goes || boss.leaves {
+                    // He goes as he stands.
                     boss.leap = Leap::Leaves;
+                } else {
+                    self.kain_plays(IDLE, true);
                 }
-                self.kain_plays(IDLE, true);
             }
             CHARGING => boss.until = clock + frames(boss.charges()),
             FIRING => {
@@ -542,6 +655,7 @@ impl MonsterBrain {
                 }
             }
             STRUCK if !boss.counts => {
+                boss.jolt = Some(JOLT);
                 (boss.until, boss.heard) = (clock + frames(SHRUGS), Some(Heard::Shrugs));
                 self.kain_plays(SHRUG, true);
             }
@@ -549,6 +663,7 @@ impl MonsterBrain {
                 let first = if boss.armed { HURT } else { HURT_LAST };
                 let clip = first + boss.hurt.min(boss.traits.blows);
                 boss.hurt += 1;
+                boss.jolt = Some(JOLT);
                 if !boss.armed {
                     boss.beaten = boss.hurt >= boss.traits.blows;
                     boss.waits = !boss.beaten;
@@ -624,27 +739,37 @@ impl MonsterBrain {
     /// State 6: the light leaves his weapon after the first clip has begun. It
     /// holds his victim until it ends, and then he vanishes.
     fn fires(&mut self, position: [i32; 3], prey: &Prey, act: &mut MonsterAct) {
-        let target = self.kain.as_ref().and_then(|boss| boss.target).unwrap_or(prey.position);
+        let target = self.kain.as_ref().and_then(|boss| boss.target).map_or(prey.position, |(_, at)| at);
         self.face(perception::facing_toward(position, target));
         let (clock, facing, number) = (self.clock(), self.facing(), self.kain_attack());
         let Some(moves) = self.setup.moves.clone() else { return };
         let Some(attack) = moves.attacks.get(number) else { return self.switch(VANISHING) };
         let bone = usize::from(attack.bone);
+        let chance = if self.kain.as_ref().is_some_and(|boss| boss.near && boss.shot != Shot::Aims && clock >= boss.changes) { self.fight.random() as u32 } else { 0 };
+        let clip = self.fight.play.map_or((0, 0), |play| (play.anim(), play.time()));
         let Some(boss) = &mut self.kain else { return };
+        let hand = boss.hand(position, facing, clip);
         let mut over = false;
         match boss.shot {
             Shot::Aims if clock < boss.until => {}
             Shot::Aims => {
                 boss.aim = prey.sight_point;
                 (boss.shot, boss.until) = (Shot::Flies, clock + frames(boss.traits.fires));
+                (boss.bones, boss.next, boss.changes, boss.jolt) = ([None; 3], 0, clock, Some(JOLT));
             }
             Shot::Flies => {
-                let hits = boss.shines(clock, position, facing, bone, prey);
+                let hits = boss.shines(clock, hand, bone, prey, chance);
                 if boss.asked {
                     // Only the scene ends it.
+                    if std::mem::take(&mut boss.stops) {
+                        (boss.asked, boss.target, boss.rays) = (false, None, None);
+                        return self.switch(STANDING);
+                    }
                 } else if hits {
                     boss.shot = Shot::Lands;
-                    act.holds = Some(boss.until.saturating_sub(clock));
+                    let holds = boss.until.saturating_sub(clock);
+                    act.holds = Some(holds);
+                    boss.jolt = Some(Shock::heavy(if boss.near { 0x80 } else { 0xC4 }, (holds / FRAME) as i32 * SHAKES));
                 } else {
                     over = clock >= boss.until;
                 }
@@ -652,10 +777,10 @@ impl MonsterBrain {
             Shot::Lands | Shot::Holds => {
                 if boss.shot == Shot::Lands {
                     // Twice what the same number is for others.
-                    act.damage = Some(2 * attack.damage);
+                    act.burns_him = Some(2 * attack.damage);
                     boss.shot = Shot::Holds;
                 }
-                boss.shines(clock, position, facing, bone, prey);
+                boss.shines(clock, hand, bone, prey, chance);
                 over = clock >= boss.until;
             }
         }
@@ -699,7 +824,7 @@ mod tests {
 
     fn traits() -> Traits {
         let clips = [0; CLIPS];
-        Traits { blows: 3, fades_out: 2, gone: 3, fades_in: 2, fires: 60, flies: 30, near: 1280, far: 6400, length: 12000, charges: [12, 9, 6, 4, 12, 18], clips, drawn: 26, hands: [[0, 0, 400]; 2] }
+        Traits { blows: 3, fades_out: 2, gone: 3, fades_in: 2, fires: 60, flies: 30, near: 1280, far: 6400, length: 12000, charges: [12, 9, 6, 4, 12, 18], clips, drawn: 26, hands: [(); 2].map(|()| vec![Hand { anim: 0, key_time: 100, at: vec![[0, 0, 400]] }]) }
     }
 
     fn kain() -> MonsterBrain {
@@ -733,7 +858,7 @@ mod tests {
             brain.fades_on(&crate::engine::realm::Realm::default(), tick % 2 == 0);
             let act = brain.think(*at, prey, None, &CollisionMesh::default());
             *at = act.place.unwrap_or(*at);
-            damage.extend(act.damage);
+            damage.extend(act.burns_him);
             holds = holds.max(act.holds.unwrap_or(0));
             if done(brain) {
                 return (damage, holds, tick);
@@ -798,7 +923,12 @@ mod tests {
         brain.switch(FIRING);
         let victim = prey([0, -900, 0]);
         until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some());
-        assert_eq!(brain.rays().map(|rays| (rays.ends.len(), rays.effect)), Some((3, 0)));
+        assert_eq!(brain.rays().map(|rays| (rays.ends.len(), rays.effect)), Some((1, 0)));
+        for (ticks, lights) in [(8, 1), (4, 2), (10, 3), (40, 3)] {
+            (0..ticks).for_each(|_| drop(brain.think(at, &victim, None, &CollisionMesh::default())));
+            assert_eq!(brain.rays().map(|rays| rays.ends.len()), Some(lights), "one more every five frames");
+        }
+        brain.switch(FIRING);
         assert_eq!(until(&mut brain, &mut at, &victim, state(VANISHING)).0, [0x6200]);
     }
 
@@ -824,17 +954,56 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_grows_as_he_charges_and_the_light_ends_at_bones() {
+        let (mut brain, mut at) = (kain(), [0; 3]);
+        let victim = prey([0, -1000, 0]);
+        brain.sees_marks(|| MARKS.to_vec());
+        until(&mut brain, &mut at, &victim, state(CHARGING));
+        let first = brain.drone().expect("a sound");
+        assert_eq!((first.sound, first.pitch, first.volume), (0x18E, -200, 30));
+        until(&mut brain, &mut at, &victim, |brain| brain.charge().is_some_and(|(_, left)| left < 200));
+        assert!(brain.drone().is_some_and(|drone| drone.pitch > 80 && drone.volume > 95));
+        until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some());
+        assert_eq!(brain.drone().map(|drone| drone.sound), Some(0x18D));
+        let rays = Rays { bone: 0, ends: vec![End::Bone(0), End::Bone(3), End::At([7; 3])], effect: 0, to_go: (5, 10), target: None };
+        assert_eq!(rays.tips([0; 3], &[[0; 3], [100, 0, 0], [0, 200, 0]]), [[50, 0, 0], [0, 100, 0], [7; 3]]);
+        assert_eq!(rays.tips([0; 3], &[[40, 0, 0]])[0], [20, 0, 0], "a thing of one bone");
+    }
+
+    #[test]
+    fn a_change_of_realm_makes_him_drop_what_he_does_and_a_scene_too() {
+        let (mut brain, mut at) = (kain(), [0; 3]);
+        let victim = prey([0, -1000, 0]);
+        brain.sees_marks(|| MARKS.to_vec());
+        until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some());
+        let mut realm = Realm::default();
+        brain.kain_sees(&realm);
+        assert_eq!(brain.state(), FIRING);
+        brain.kain_held();
+        assert_eq!(brain.state(), FIRING, "a scene does not stop the light");
+        realm.request_shift();
+        brain.kain_sees(&realm);
+        assert!(brain.state() == STANDING && brain.rays().is_none());
+        until(&mut brain, &mut at, &victim, state(CHARGING));
+        brain.kain_held();
+        assert_eq!(brain.state(), STANDING);
+    }
+
+    #[test]
     fn a_scene_makes_him_fire_without_harm_and_leave() {
         let (mut brain, mut at) = (kain(), [0; 3]);
         let victim = prey([0, -4000, 0]);
         brain.told(3, at);
         assert!(brain.obeys());
         for _ in 0..400 {
-            assert_eq!(brain.think(at, &victim, None, &CollisionMesh::default()).damage, None);
+            assert_eq!(brain.think(at, &victim, None, &CollisionMesh::default()).burns_him, None);
         }
         assert_eq!((brain.state(), brain.rays().map(|rays| rays.ends.len())), (FIRING, Some(3)));
         brain.told(4, at);
-        assert!(!brain.obeys() && brain.rays().is_none());
+        for _ in 0..2 {
+            brain.think(at, &victim, None, &CollisionMesh::default());
+        }
+        assert!(!brain.obeys() && brain.rays().is_none() && brain.drone().is_none());
         brain.told(0, at);
         until(&mut brain, &mut at, &victim, MonsterBrain::gone);
         assert!(brain.vanished());
@@ -854,11 +1023,10 @@ mod tests {
         assert!(!brain.take_blow(at, blow()));
         let (_, _, ticks) = until(&mut brain, &mut at, &victim, state(VANISHING));
         assert!((80..=84).contains(&ticks), "{ticks}");
-        assert_eq!((brain.tells(at), brain.shrugged()), (Some([0; 2]), true));
+        assert_eq!(brain.tells(at), Some([0; 2]));
         until(&mut brain, &mut at, &victim, state(CHARGING));
         brain.feels_the_reaver();
         assert!(brain.take_blow(at, blow()));
-        assert!(!brain.shrugged());
     }
 
     #[test]
@@ -884,10 +1052,12 @@ mod tests {
             brain.told(5, at);
             until(&mut brain, &mut at, &victim, |brain| !brain.obeys());
             assert_eq!((at, brain.state(), brain.vanished()), ([7, 7, 7], STANDING, false));
-            brain.told_to_fire_at([500, 0, 0]);
-            until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some_and(|rays| rays.ends == vec![[500, 0, 0]; 3]));
+            let dial = LiveId { index: 9, generation: 0 };
+            brain.told_to_fire_at(dial, [500, 0, 0]);
+            until(&mut brain, &mut at, &victim, |brain| brain.rays().is_some_and(|rays| rays.ends.len() == 3 && rays.target == Some(dial)));
             assert_eq!((brain.rays().map(|rays| rays.effect), brain.facing()), (Some(2), perception::facing_toward(at, [500, 0, 0]) & 0xfff));
             brain.told(4, at);
+            until(&mut brain, &mut at, &victim, state(STANDING));
             brain.told(6, at);
             until(&mut brain, &mut at, &victim, MonsterBrain::vanished);
             brain.told(5, at);

@@ -67,6 +67,8 @@ pub struct MonsterAct {
     pub damage: Option<i64>,
     /// How high the flames are that reach the player, and their damage.
     pub scorches: Option<(i32, i64)>,
+    /// The light of Kain holds him: what he loses, without reeling.
+    pub burns_him: Option<i64>,
     /// How many ticks the player cannot do anything from now on.
     pub holds: Option<u64>,
     /// Where it is at once.

@@ -1097,6 +1097,7 @@ pub struct FrameState {
     gate_seen: bool,
     guest_blow: Option<(i64, [i32; 3])>,
     guest_holds: u64,
+    guest_burned: Option<i64>,
     guest_drains: i64,
     /// What Zephon makes in his fight.
     brood: brood::Brood,
@@ -1105,6 +1106,8 @@ pub struct FrameState {
     visitor_sight: i32,
     /// How many ticks a light still holds him: he does nothing meanwhile.
     player_held_for: u64,
+    /// The light of Kain burns him: its clip, and the ticks since it began.
+    player_burned: Option<(u64, u64)>,
 }
 
 impl FrameState {
@@ -1324,11 +1327,13 @@ impl FrameState {
             gate_seen: false,
             guest_blow: None,
             guest_holds: 0,
+            guest_burned: None,
             guest_drains: 0,
             brood: brood::Brood::default(),
             newcomers: 0,
             visitor_sight: 0,
             player_held_for: 0,
+            player_burned: None,
         };
         if Realm::is_underworld_unit(&state.world.level.name) {
             state.realm = Realm::settled_spectral();
@@ -1806,6 +1811,8 @@ impl FrameState {
             main.script_place = main.script_place.or(used);
         }
         main.hold_him(std::mem::take(&mut self.guest_holds));
+        main.burn_him(self.guest_burned.take());
+        main.shocks.append(&mut self.shocks);
         main.drain_him(std::mem::take(&mut self.guest_drains));
         if let Some((damage, from)) = self.guest_blow.take() {
             main.strike_player(damage, std::array::from_fn(|axis| from[axis] - shift[axis]));
@@ -2211,7 +2218,7 @@ impl FrameState {
             // The dying state: clip 214 with 3 interpolation frames, once.
             return Some(PlayerClip::once(214, 3));
         }
-        if let Some(clip) = self.egg_clip().or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()).or_else(|| self.shove_clip()) {
+        if let Some(clip) = self.burned_clip().or_else(|| self.egg_clip()).or_else(|| self.climb_clip()).or_else(|| self.swim_clip()).or_else(|| self.rite_clip()).or_else(|| self.devour_clip()).or_else(|| self.stab_clip()).or_else(|| self.toss_clip()).or_else(|| self.grip_clip()).or_else(|| self.gate_clip()).or_else(|| self.shove_clip()) {
             return Some(clip);
         }
         if let (Some(ledges), Some(hang)) = (self.player_moves.ledges.as_ref(), self.player_ledge.as_ref()) {
@@ -3154,9 +3161,9 @@ impl FrameState {
                 }
             }
             CastOrder::FireAt(target) => {
-                let there = self.cast.who(target).and_then(|target| self.live.get(target).ok()).map(|target| target.position);
-                if let (Some(brain), Some(there)) = (self.monsters.get_mut(&id), there) {
-                    brain.told_to_fire_at(there);
+                let there = self.cast.who(target).and_then(|target| Some((target, self.live.get(target).ok()?.position)));
+                if let (Some(brain), Some((target, there))) = (self.monsters.get_mut(&id), there) {
+                    brain.told_to_fire_at(target, there);
                     self.cast.release(id);
                 }
             }
@@ -3301,6 +3308,7 @@ impl FrameState {
         let mut broken = Vec::new();
         let (mut shots, mut draws, mut cries) = (Vec::new(), Vec::new(), Vec::new());
         for (id, brain) in &mut self.monsters {
+            brain.kain_sees(&self.realm);
             if !self.cast.free(*id) {
                 brain.held_by_scene();
             }
@@ -3352,6 +3360,7 @@ impl FrameState {
         let gates = self.gates_of_melchiah();
         let sword = self.sword_of_kain().map(|(sword, ..)| sword);
         let (mut holds, mut drains, mut shakes, mut bursts) = (0, 0, false, false);
+        let (mut burned, mut jolts) = (None, Vec::new());
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         for id in &awake {
@@ -3466,6 +3475,8 @@ impl FrameState {
                 self.goodwill = arms::goodwill(self.goodwill, brain.is_human());
             }
             calls.extend(brain.takes_call().map(|kinds| (*id, afar::Call { kinds, foe: brain.rival() })));
+            burned = burned.or(act.burns_him);
+            jolts.extend(brain.takes_jolt());
             heard.extend(brain.takes_heard().map(|what| (what, object.position)));
             if brain.takes_cry() {
                 cries.push(object.position);
@@ -3536,6 +3547,8 @@ impl FrameState {
         } else {
             self.hold_him(holds);
         }
+        self.burn_him(burned);
+        jolts.into_iter().for_each(|jolt| self.shake_pad(jolt));
         self.drain_him(drains);
         for den in dens {
             self.ends_in_pieces(den);
@@ -5378,6 +5391,7 @@ impl FrameState {
         self.pad = self.input_queue.sample();
         let held = self.puppet.is_some() || self.player_held_for > 0;
         self.player_held_for = self.player_held_for.saturating_sub(1);
+        self.player_burned = self.player_burned.filter(|_| self.player_held_for > 0).map(|(serial, ticks)| (serial, ticks + 1));
         self.current_input = if held { InputFrame::NONE } else { self.pad };
     }
 
@@ -5946,6 +5960,9 @@ impl FrameState {
     pub fn player_borrows(&self) -> Option<&str> {
         if self.egg_holds_him() {
             return Some(crate::engine::zephon::EGG);
+        }
+        if self.player_burned.is_some() {
+            return Some("kain");
         }
         self.player_use.as_ref().filter(|used| used.borrows()).map(|used| used.lender.as_str())
     }

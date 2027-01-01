@@ -210,6 +210,10 @@ pub struct Soundscape {
     broken: HashSet<(usize, LiveId)>,
     /// The voice of the last splash.
     splash: Option<u32>,
+    /// The sounds of monsters that last as long as they do something, and those of the
+    /// tick before.
+    drones: HashMap<(usize, LiveId), (u16, Option<u32>)>,
+    droned: HashMap<(usize, LiveId), (u16, Option<u32>)>,
     listener: Listener,
     frames: u64,
     score: Score,
@@ -239,6 +243,8 @@ impl Soundscape {
             units: HashMap::new(),
             broken: HashSet::new(),
             splash: None,
+            drones: HashMap::new(),
+            droned: HashMap::new(),
             listener: Listener::default(),
             frames: 0,
             score: Score::open(bigfile, tune),
@@ -292,6 +298,9 @@ impl Soundscape {
         let frames = main.ticks() / TICKS;
         let due = frames.saturating_sub(self.frames).min(CATCH_UP);
         self.frames = frames;
+        self.droned = std::mem::take(&mut self.drones);
+        let lord = |frame: &FrameState| frame.monsters().any(|(_, brain)| brain.is_a_lord());
+        let mut lords = lord(main);
         self.unit(&name, main, [0; 3], due);
         let mut done = vec![name];
         for (name, shift) in places {
@@ -299,10 +308,12 @@ impl Soundscape {
             if !done.contains(&name)
                 && let Some(frame) = region.unit_mut(&name)
             {
+                lords |= lord(frame);
                 self.unit(&name, frame, shift, due);
                 done.push(name);
             }
         }
+        self.droned.drain().filter_map(|(_, (_, voice))| voice).for_each(|voice| self.speakers.stop(voice));
         if due > 0 {
             self.noises.settle(&mut self.speakers);
         }
@@ -324,6 +335,7 @@ impl Soundscape {
             let player = Player::sensing(main.monster_within(SENSE_REACH), main.player_health(), self.listener.spectral);
             for _ in 0..due {
                 self.score.follow(flags, player);
+                self.score.lords(lords);
                 self.score.tick(track.as_deref(), self.listener.spectral);
             }
         }
@@ -353,6 +365,31 @@ impl Soundscape {
                     self.splash = voice;
                 }
             }
+        }
+        for (id, brain) in frame.monsters() {
+            let Some(drone) = brain.drone() else { continue };
+            let Ok(object) = frame.live().get(*id) else { continue };
+            let at = std::array::from_fn(|axis| object.position[axis] + shift[axis]);
+            let heard = self.listener.hears(at, drone.reach, drone.volume, drone.pitch);
+            let key = (unit.number, *id);
+            let mut voice = match self.droned.remove(&key) {
+                Some((sound, voice)) if sound == drone.sound => {
+                    let plays = voice.filter(|voice| self.speakers.playing(*voice));
+                    match (plays, heard) {
+                        (Some(voice), Some(heard)) if drone.grows => self.speakers.change(voice, heard),
+                        _ => {}
+                    }
+                    if drone.grows && plays.is_none() { None } else { Some(voice) }
+                }
+                other => {
+                    if let Some(voice) = other.and_then(|(_, voice)| voice) {
+                        self.speakers.stop(voice);
+                    }
+                    None
+                }
+            };
+            let voice = *voice.get_or_insert_with(|| heard.and_then(|heard| self.speakers.play(drone.sound, heard)));
+            self.drones.insert(key, (drone.sound, voice));
         }
         for (maker, number, change) in frame.take_sound_orders() {
             self.noises.ask((unit.number, maker), number, change, &mut self.speakers);

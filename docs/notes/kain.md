@@ -51,11 +51,16 @@ times `0x200`, twice what it is for other monsters.
   - From afar, one light. When Raziel moves more than 10 units in the frame in which
     this state begins, it follows him. If he stands still, it goes to where he is when
     it leaves, and burns him within 300 of it. So he has to wait for it and step aside.
-  - A light that reaches him holds him until it ends and then takes its damage, once.
-    One blow is more than a bar of the material realm.
+  - A light that reaches him takes its damage one frame later, once, and holds him until
+    it ends. One blow is more than a bar of the material realm. He does not reel: he
+    drops what he does and plays clip 20 of the model of Kain, over and over at half
+    speed, and then goes back to standing in 12 frames.
 - **Struck (8).** A blow only counts while he charges or fires. After its clip he
   vanishes. After the third he is beaten and stands (2) for the scripts.
 - He only acts with Raziel in the same unit.
+- When a change of realm begins he drops what he does and stands.
+- A scene that takes him (`4E`) makes him stop charging or going from place to place. It
+  stops neither the light nor state 8.
 
 A weapon in Raziel's hand would not count (the blow has to be his own); there are none
 in the level.
@@ -68,7 +73,7 @@ in the level.
 | `monster.33 = 2` | he holds the sword in his hand (bone 26) and not at bone 14 |
 | `monster.33 = 1`, `5`, `6`, `7` | only of use in `chrono1` (§5) |
 | `monster.A3 = object`, `monster.33 = 3` | he fires three lights at it, or at Raziel, without harm |
-| `monster.A4`, `monster.33 = 4` | he stops |
+| `monster.A4`, `monster.33 = 4` | he stops, if the light is out; or else as soon as it is |
 
 `monster.38` answers `1` when he is beaten. The first two work while a scene holds him.
 
@@ -79,9 +84,30 @@ sword breaks and Kain leaves, and −6 gives the Soul Reaver (`player.6F = 3`).
 ## 4. The lights
 
 The first four effects of his model are bolts (`particles.md` §7): entry 44 near, 43
-from afar, 46 and 45 in `chrono1`. Each goes from the hand to its end. Near, the ends
-are bones of Raziel that change by chance every 5 frames. The light of the charge has
-the colour `1F 1F BF`; its radii go from 128 and 1024 to 0 and 64.
+from afar, 46 and 45 in `chrono1`. Each goes from the hand to its end. The light of the
+charge has the colour `1F 1F BF`; its radii go from 128 and 1024 to 0 and 64.
+
+Near, the ends are bones of Raziel, or of the object that a scene names: by chance any but
+the first, or the only one. The first light comes at once and the others 5 and 10 frames
+later. From then on every 5 frames one of them, by turns, goes to another bone. The one
+that follows him from afar goes to bone 1.
+
+## 4b. What is heard and felt (CONFIRMED)
+
+| When | Sound | Pitch | Volume | Reach |
+|---|---|---:|---:|---:|
+| he charges, as long as it lasts; it begins again if it runs out | `0x18E` | -200 to 100 | 30 to 100 | 32000 |
+| the light is out, until he stops firing | `0x18D` | 0 | 100 | 32762 |
+| he goes | `0x196` | 0 | 90 | 32000 |
+| he comes | `0x195` | 0 | 90 | 32000 |
+| he shrugs | `0x193` and `0x15` | 0 and 650 | 100 and 70 | 15500 |
+
+Every blow draws the white flash of the bosses from him (`particles.md`), also one that he
+shrugs off.
+
+The small motor of the pad turns for 2 frames as the light leaves and as he is struck. The
+big one turns from when the light reaches Raziel until it ends, at `0x80` from near and
+`0xC4` from afar.
 
 ## 5. The last fight, in `chrono1`
 
@@ -128,11 +154,7 @@ The scripts of `chrono1` run so:
 `engine::kain`; `frame::lair` gives him the marks, hangs the sword and holds Raziel, and
 `Flames::lights_of_kain` draws the lights.
 
-- INFERRED: Raziel stops as if no button was pressed. In the original his clip goes on
-  at half speed.
-- The hand is taken where the clip of the shot has it.
-- The three near lights end at three heights of his body, not at bones.
-- Of his sounds only those that end by themselves are there: he goes, he comes, he
-  shrugs. The one that grows as he charges and the one of the light are missing.
-- The lights at a dial end in its middle, not at bones of it.
-- A blow that he shrugs off draws no sparks from him.
+- In the frame between the touch of the light and its damage Raziel stops as if no button
+  was pressed. In the original his own clip goes on for that frame at half speed.
+- Whether the light from afar touches him is told with the hand where the clip has it, without
+  the blend into the clip.
