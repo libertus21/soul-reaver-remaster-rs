@@ -70,6 +70,18 @@ pub struct Edge {
     pub radius: i32,
 }
 
+/// Places of a weapon at rest, in its model's frame.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shape {
+    /// Its bone [`MIDDLE`], and the one of the segment that flies first.
+    pub middle: [i32; 3],
+    pub end: [i32; 3],
+    /// The bones with a sphere, beside the first bone: with that one they lie on the floor.
+    pub feet: Vec<[i32; 3]>,
+}
+
+const MIDDLE: usize = 2;
+
 /// A weapon's record (`PhysObWeaponProperties`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
@@ -97,6 +109,7 @@ pub struct Weapon {
     pub splinters: Option<Splinters>,
     /// Its bone [`GRIP`] at rest: the point that is in his hand.
     pub grip: [i32; 3],
+    pub shape: Shape,
     /// Its striking spheres, once its model is read, seen from the grip.
     pub edges: Vec<Edge>,
 }
@@ -156,6 +169,9 @@ impl Weapon {
     pub fn with_edges(mut self, model: &object::ObjectModel, spheres: &[object::Sphere]) -> Self {
         self.grip = grip(model);
         let [thrown, left, right] = self.segments;
+        let rest = |bone: usize| object::bone_rest_position(model, bone).unwrap_or_default();
+        let bones: std::collections::BTreeSet<usize> = spheres.iter().map(|sphere| sphere.bone).filter(|&bone| bone != 0).collect();
+        self.shape = Shape { middle: rest(MIDDLE), end: usize::try_from(thrown).map_or([0; 3], rest), feet: bones.into_iter().map(rest).collect() };
         for sphere in spheres.iter().filter(|sphere| sphere.id == object::STRIKES) {
             let hands = [(right, RIGHT), (left, LEFT), (thrown, THROWN)]
                 .iter()
@@ -243,6 +259,7 @@ fn read_weapon(data: &[u8], kind: u16, at: usize) -> Option<Weapon> {
         segments: [0xD, 0xE, 0xF].map(|field| data.get(at + field).map_or(-1, |&byte| byte as i8)),
         splinters: word(data, at + 0x18).filter(|&splinters| splinters != 0 && kind & BREAKS != 0).and_then(|splinters| Splinters::read(data, splinters as usize)),
         grip: [0; 3],
+        shape: Shape::default(),
         edges: Vec::new(),
     })
 }
@@ -447,8 +464,14 @@ pub struct Missile {
     pull: i64,
     /// It points the way that it falls.
     pub turns: bool,
+    /// It is on the floor and turns to lie on it, for this many ticks more.
+    lies_in: Option<u32>,
     age: u32,
 }
+
+/// A weapon on the floor turns for 10 frames at most, and so far in a tick.
+const SETTLES: u32 = 20;
+const TILT: f64 = 100.0;
 
 impl Missile {
     /// Thrown from `from` at `speed`: at `target` if there is one, else
@@ -462,12 +485,12 @@ impl Missile {
         } else {
             gap.map(|part| part / across)
         };
-        Self { velocity: ahead.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, age: 0 }
+        Self { velocity: ahead.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, lies_in: None, age: 0 }
     }
 
     /// Thrown the way that he looks.
     pub fn aimed(way: [f64; 3], speed: i64) -> Self {
-        Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, age: 0 }
+        Self { velocity: way.map(|part| (part * speed as f64 * 4096.0).round() as i64), rest: [0; 3], falls: false, pull: FALL, turns: false, lies_in: None, age: 0 }
     }
 
     /// It leaves something that looks along `facing`, 0 along `-y`: so fast
@@ -478,7 +501,22 @@ impl Missile {
     }
 
     pub fn dropped() -> Self {
-        Self { velocity: [0; 3], rest: [0; 3], falls: true, pull: FALL, turns: false, age: 0 }
+        Self { velocity: [0; 3], rest: [0; 3], falls: true, pull: FALL, turns: false, lies_in: None, age: 0 }
+    }
+
+    pub fn landed() -> Self {
+        Self { lies_in: Some(SETTLES), ..Self::dropped() }
+    }
+
+    /// It has reached the floor.
+    pub fn is_down(&self) -> bool {
+        self.lies_in.is_some()
+    }
+
+    /// One tick more on the floor. Returns whether it has turned for long enough.
+    pub fn settled(&mut self) -> bool {
+        self.lies_in = self.lies_in.map(|left| left.saturating_sub(1));
+        self.lies_in == Some(0)
     }
 
     /// The angles of a thing that looks where it flies.
@@ -522,6 +560,37 @@ pub fn lying(facing: i64) -> [i16; 3] {
 pub fn turned_point(at: [i32; 3], rotation: [i16; 3], point: [i32; 3]) -> [i32; 3] {
     let turn = pose::placed_turn(rotation);
     [0, 1, 2].map(|row| at[row] + (0..3).map(|axis| turn[row][axis] * point[axis] as f32).sum::<f32>().round() as i32)
+}
+
+/// The turn about what is across two ways, from one toward the other, `most` at once.
+fn turn_between(from: [f64; 3], to: [f64; 3], most: f64) -> pose::Mat3 {
+    let size = |way: [f64; 3]| way.iter().map(|part| part * part).sum::<f64>().sqrt();
+    let [a, b] = [from, to].map(|way| way.map(|part| part / size(way).max(1e-9)));
+    let cross = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let sin = size(cross);
+    let angle = sin.atan2((0..3).map(|axis| a[axis] * b[axis]).sum()).min(most * std::f64::consts::TAU / 4096.0);
+    let axis = if sin < 1e-9 { [0.0; 3] } else { cross.map(|part| part / sin) };
+    let (sin, cos) = if sin < 1e-9 { (0.0, 1.0) } else { angle.sin_cos() };
+    let [x, y, z] = axis;
+    let skew = [[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]];
+    [0, 1, 2].map(|row| [0, 1, 2].map(|col| (f64::from(u8::from(row == col)) * cos + skew[row][col] * sin + axis[row] * axis[col] * (1.0 - cos)) as f32))
+}
+
+/// The angles of a weapon whose ends are `from` each other, one tick nearer to `to`.
+pub fn turned_toward(rotation: [i16; 3], from: [i32; 3], to: [i32; 3]) -> [i16; 3] {
+    pose::placed_angles(pose::mat3_mul(turn_between(from.map(f64::from), to.map(f64::from), TILT), pose::placed_turn(rotation)))
+}
+
+/// The same with its `middle` right above its foot, but for so little that it knows
+/// which way to tip.
+pub fn stood_up(rotation: [i16; 3], middle: [i32; 3]) -> [i16; 3] {
+    let from = turned_point([0; 3], rotation, middle).map(f64::from);
+    pose::placed_angles(pose::mat3_mul(turn_between(from, [10.0, 0.0, 4096.0], 2048.0), pose::placed_turn(rotation)))
+}
+
+/// Where a weapon is whose `grip` is at `hand`.
+pub fn hung(hand: [i32; 3], rotation: [i16; 3], grip: [i32; 3]) -> ([i32; 3], [i16; 3]) {
+    (turned_point(hand, rotation, grip.map(|part| -part)), rotation)
 }
 
 /// Bone 49's matrix from its whole numbers (`TossMoves::hand`).
@@ -611,7 +680,7 @@ mod tests {
 
     #[test]
     fn a_weapon_picks_its_combo_and_damage() {
-        let staff = Weapon { kind: 0x201, damage: 0x2000, alt_damage: 0x1000, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0, 0, 2], splinters: None, grip: [0; 3], edges: Vec::new() };
+        let staff = Weapon { kind: 0x201, damage: 0x2000, alt_damage: 0x1000, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0, 0, 2], splinters: None, grip: [0; 3], shape: Default::default(), edges: Vec::new() };
         assert_eq!((staff.combo(0), staff.combo(10)), (1, 11));
         assert_eq!(staff.damage(0x9C4), 0x1388);
         let torch = Weapon { kind: 0x21, class: 2, ..staff.clone() };

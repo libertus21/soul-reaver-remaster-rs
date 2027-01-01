@@ -830,6 +830,16 @@ impl MonsterBrain {
         self.placed(position, bone)
     }
 
+    /// Its right or left hand, as its clip has it or as it is at rest.
+    pub fn grip(&self, hand: usize) -> [[i32; 4]; 3] {
+        let moves = self.setup.moves.as_ref();
+        let posed = moves.and_then(|moves| self.posed(|anim, time| moves.grip_at(anim, time, hand)));
+        posed.unwrap_or_else(|| {
+            let [x, y, z] = moves.map_or([0; 3], |moves| moves.hands[hand].1);
+            [[0x1000, 0, 0, x], [0, 0x1000, 0, y], [0, 0, 0x1000, z]]
+        })
+    }
+
     /// What `at` finds in the clip it plays, or in how it stands.
     fn posed<T>(&self, at: impl Fn(usize, i64) -> Option<T>) -> Option<T> {
         let (anim, time) = self.fight.play.map_or((self.setup.moves.as_ref()?.stands, 0), |play| (Some(play.anim), play.time()));

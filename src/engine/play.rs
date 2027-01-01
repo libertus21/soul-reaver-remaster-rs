@@ -4737,10 +4737,13 @@ impl PlayApp {
                 }
             }
         }
-        let (Some(look), Some(slots)) = (self.frame.look(), &mut pose.animation) else { return };
-        for &(bone, share) in gaze::bends(self.frame.aims()) {
+        // By hand, or at what he aims at by himself.
+        let look = self.frame.look().map(|look| ([look.left as f32, look.up as f32], self.frame.aims()));
+        let eyes = Some((self.frame.eyes(), false)).filter(|(eyes, _)| *eyes != [0.0; 2]);
+        let (Some(([left, up], aims)), Some(slots)) = (look.or(eyes), &mut pose.animation) else { return };
+        for &(bone, share) in gaze::bends(aims) {
             if let Some((bones, parent)) = self.assets.bones_of(body, slots, bone) {
-                gaze::bend(&bones, [parent, bone], [look.left as f32 * share, look.up as f32 * share], slots);
+                gaze::bend(&bones, [parent, bone], [left * share, up * share], slots);
             }
         }
     }

@@ -39,7 +39,7 @@ impl FrameState {
     fn is_gone(&mut self) {
         self.player_health.perish();
         self.reaver_goes();
-        self.drop_weapon();
+        self.drop_weapon(None);
         self.player_hold = None;
         self.realm = Realm::settled_spectral();
         self.apply_realm_geometry();
