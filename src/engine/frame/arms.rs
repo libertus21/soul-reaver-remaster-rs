@@ -5,7 +5,7 @@ use super::FrameState;
 use crate::engine::live::{LiveId, LiveObject};
 use crate::engine::monster::MonsterSetup;
 use crate::engine::monster_hurt::{DEAD, DYING, IMPALED, SKEWERED, SPEARED};
-use crate::engine::weapons::{Weapon, PLACED_DEAD};
+use crate::engine::weapons::{grasped, hand_matrix, Weapon, PLACED_DEAD};
 use crate::monster_moves::{HUNTER, WORSHIPPER};
 
 /// Right and left, of [`crate::monster_moves::MonsterMoves::hands`].
@@ -114,18 +114,20 @@ impl FrameState {
                 self.despawn_queue.push(id);
                 continue;
             };
-            let at = brain.setup.moves.as_ref().map_or([0; 3], |moves| moves.hands[arm.hand].1);
-            let at = crate::engine::perception::body_point(body.position, at, brain.facing());
-            if let Ok(object) = self.live.get_mut(id) {
-                object.position = at;
-            }
+            // It lets go as it has it then.
             if matches!(brain.state(), DYING | DEAD | SKEWERED | SPEARED | IMPALED) {
-                falls.push(id);
+                falls.push((id, body.position));
+                continue;
+            }
+            let grip = self.weapons.get(&id).map_or([0; 3], |weapon| weapon.grip);
+            let place = grasped(body.position, brain.facing() as f32, &hand_matrix(&brain.grip(arm.hand)), grip);
+            if let Ok(object) = self.live.get_mut(id) {
+                (object.position, object.rotation) = place;
             }
         }
-        for id in falls {
+        for (id, feet) in falls {
             self.arms.remove(&id);
-            self.rest_weapon(id);
+            self.open_hand(id, Some(feet));
         }
     }
 
@@ -176,7 +178,7 @@ mod tests {
     use super::*;
 
     fn weapon() -> Weapon {
-        Weapon { kind: 0, damage: 0x1000, alt_damage: 0x1000, class: 2, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0, 0, 7], edges: Vec::new() }
+        Weapon { kind: 0, damage: 0x1000, alt_damage: 0x1000, class: 2, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0, 0, 7], shape: Default::default(), edges: Vec::new() }
     }
 
     #[test]
@@ -192,7 +194,7 @@ mod tests {
         let (&bow, _) = frame.arms.first_key_value().expect("in its hand");
         run(&mut frame, 31, 1);
         assert!(frame.hanging_weapons().contains(&(bow, hunter, 29, [0, 0, 7])));
-        assert_eq!((frame.carrier(bow), frame.live.get(bow).expect("live").position[2]), (hunter, 300));
+        assert_eq!((frame.carrier(bow), frame.live.get(bow).expect("live").position[2]), (hunter, 293));
         // It takes it to another unit.
         let taken = frame.disarm(hunter);
         assert!(taken.len() == 1 && frame.arms.is_empty() && frame.live.get(bow).is_err());

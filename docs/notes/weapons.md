@@ -119,8 +119,23 @@ Crouching does not put it down: he crouches with it in his hand. The action butt
 - **Walking crouched.** He stops. Legs 3, head 69 and the chest's clip of the table in §3,
   once with blend 3. The stick does nothing meanwhile, and then he stands.
 
-When the clip of his chest ends, the weapon leaves his hand and falls. A blow cuts both
+When the clip of his chest ends, the weapon leaves his hand. A blow cuts both
 short, and the weapon stays in his hand.
+
+**Letting go** (CONFIRMED). The same for him and for a human that dies with one:
+
+- The weapon is where the hand of the clip has it, 20 higher.
+- From his place, 100 over the height of its bone 0, a line goes to 1.46 times as far as that
+  bone, and the same for bone 2. If a face is in the way whose normal is under `0xED9` high, the
+  weapon stands upright at his feet instead.
+- With a floor within 900 below it is there at once. Otherwise it falls.
+
+**Lying down** (CONFIRMED). Bone 0 and the bones that have a sphere look for the floor, from 300
+over them. The weapon goes so high that the lowest of them touches it. Then it turns from the way
+its first and last ones lie toward the way the floor lies under them: 200 of 4096 a frame at
+most, for up to 10 frames, unless a wall is in the way. Two that are over each other look a
+little apart along +x, so a staff that stands tips to that side. Urns and boulders have only
+bone 0 and stay as the hand leaves them.
 
 ## 5. Fighting with it
 
@@ -188,6 +203,14 @@ calls its soul, which flies back (`souls.md` §2). Then it plays action `0x17` a
 
 ## 7. Throwing it (CONFIRMED unless marked)
 
+**What else the button does.** With a human nearest in the reach of §6, and without the Soul
+Reaver, he strikes as with the action button, with bare hands too. With a heavy weapon he strikes
+at a vampire there, and by a human nothing happens. In the spectral realm he strikes at any
+monster there.
+
+**Aiming**, he turns to the target: bones 14, 16 and 17 by 50, 30 and 20 % of the way, left and
+up. How fast is INFERRED.
+
 **Button.** While the special button is held he aims; when it is let go he
 throws. Crouching gives up what he holds, but not a bolt. It is `Q`, as in the original. By a
 vampire he can run through, both buttons do §6.
@@ -218,10 +241,25 @@ flies where he looks instead. After 150 frames it is gone.
 | any other monster | a blow with the weapon's damage, pushing `+0x10` in `+0x12` frames; the weapon falls |
 | a wall (normal under `0xB50` high), by a weapon with type bit `0x200` | it stays in the wall, and can be taken again |
 | anything, by a weapon with type bit `0x1000` | it breaks (§10); a monster takes the blow first |
-| anything else | it stops and falls, 10 per frame |
+| anything else | it goes back as far as it flies in a frame, and falls, 10 per frame |
 
-The sphere that counts is the one of the throw segment (`+0x15`). On a staff it
-is at the end away from its striking head, which flies first.
+The sphere that counts is the one of the throw segment (`+0x15`). On a staff that is bone 0,
+the end away from its striking head, which flies first.
+
+**At a wall that he is near.** As it leaves his hand a line goes from its bone 2 three times as
+far as to the bone of the throw segment, at the height of that one. If bone 2 is behind him the
+line starts beside him. If it meets something (surfaces with the flag `0x1000` do not count):
+
+- A staff is moved until that end is there. It stays in the wall at once, unless it met an
+  object or a surface with the flag 1: then it falls.
+- Anything else is moved until a place two times as far as that end is there, and falls or
+  breaks.
+
+**In flight**, a staff stays in a wall of the level that it would reach within 4 frames. Its
+sphere just touches it.
+
+**Falling**, it lands on a floor within 158 below, or as far as it falls in that frame, and
+lies down as in §4.
 
 ## 8. Torches (CONFIRMED unless marked)
 
@@ -369,6 +407,10 @@ an object's list (`particles.md` §1). That one only makes the pieces: the scrip
   `engine::shatter` makes its pieces from its age alone.
 - A `Fixture` with a `weapon` is §9. `tick_use` moves that weapon to his hand.
 - `FrameState::walk_into_unit` takes the weapon in his hand to the next unit.
+- `frame::thrown` is what happens when it leaves a hand: `throw_weapon`, `fly_missile`,
+  `drop_missile`, `open_hand` (letting go) and `touches_floor` (lying down). `special_button`
+  and `tick_eyes` are the rest of §7. `Shape` has the bones they need, and
+  `PlayerMoves::opens` and `MonsterMoves::grips` the hands.
 - A thrown one flies on there by itself ([unit-doorways](unit-doorways.md) §4).
 - `frame::arms` makes what humans hold, takes it to other units with them and drops it.
 - `hang_weapons` draws a weapon at the animated bone it hangs from, 49 or 3,
@@ -398,7 +440,11 @@ temporary probe that printed each event:
 - two hit the `skinner`. It was fighting, so the first only hurt it. For the
   second the probe skipped that condition: it died with the staff in it.
 
-Aiming at a monster is covered by the unit tests only.
+Aiming at a monster, what a dead human lets go of and the throw button by a human are covered by
+the unit tests only.
+
+In the window: in `skinnr4` the staff taken out of the body and thrown stays in the wall ahead. In
+`add7` the spear laid down from the crouch lies flat on the floor by his hand.
 
 Torches, with a temporary probe that moved him next to the target:
 
@@ -426,31 +472,17 @@ Picking up was checked in `skinnr4` with the script
 
 ## Limits
 
-- What a human held falls to the floor at once, from where the hand is at rest, and stands
-  as it is drawn. A `wrshp` that threw its knife does not take another one.
-
 - What breaks takes the height of its own place as that of the floor under it. A monster that breaks in the air
   may drop its pieces to another height than in the original.
 - What breaks in another room than Raziel's does it in its resting pose.
 - A broken urn is back when its level is loaded again (INFERRED).
 - The game state keeps a held weapon at his hand's rest position turned with
-  him; that is where it falls from. Only its drawing and its spheres follow the
-  animated bone, and without `OBJECT/RAZIEL.SRA` the drawing does not either.
-- A soul placed elsewhere for a corpse is not tied to it.
-- With a weapon in his hand and a human nearest, the throw button makes the original
-  strike. We aim.
-- The blood is not drawn.
-- When only the foot of a long weapon is beyond a wall as he throws, the weapon
-  leaves with its foot at his hand (INFERRED).
-- When his hand is beyond a wall as he throws, the weapon drops at his feet
-  (INFERRED; the original pushes it back out of the wall).
-- When the end of it that does not strike is already beyond the wall that it hits, it
-  falls on this side (INFERRED).
-- A falling weapon slides down walls that lean, as he does (INFERRED).
-- Bosses are never finished by a staff (INFERRED).
+  him. When he dies with it, it falls from there. Its drawing, its spheres, a throw and laying
+  it down follow the animated bone.
+- A weapon that comes out of a body that is gone falls with the angles it had before.
+- Command `0x15` is not read. No torch of the game has its bit 0 (§8).
+- Steep faces do not push a falling weapon out as they push a body: it slides along them.
 - The soul of a human killed by a throw comes out. Once it is eaten, its body burns
   away and drops the weapon (INFERRED).
-- He does not look at the target while he aims.
 - `walbose`, the egg of the boss of `cathy55`, also burns and lights in
   `walfire`. The boss that makes them is not reproduced.
-- Command `0x15` is not read.

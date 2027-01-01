@@ -188,7 +188,7 @@ pub(crate) mod tests {
         let bare = swing.trail(&moves, None).unwrap();
         assert_eq!((bare.bones, bare.colours), ([30, 33], [[0x10, 0x80, 0xFF]; 2]));
         let torch = |lit| Weapon {
-            kind: 0x21, damage: 0, alt_damage: 0, class: 2, push: [0; 2], lit, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], edges: Vec::new(),
+            kind: 0x21, damage: 0, alt_damage: 0, class: 2, push: [0; 2], lit, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], shape: Default::default(), edges: Vec::new(),
         };
         assert_eq!(swing.trail(&moves, Some(&torch(false))), Some(bare));
         assert_eq!(swing.trail(&moves, Some(&torch(true))).unwrap().colours, [[0x32; 3]; 2]);
@@ -236,7 +236,7 @@ pub(crate) mod tests {
             grips: None,
             lifts: Vec::new(),
             drops: Vec::new(),
-            lays: Vec::new(),
+            lays: Vec::new(), opens: Default::default(),
             sinks: Vec::new(),
             stab: None,
             tosses: Vec::new(),
@@ -338,7 +338,7 @@ pub(crate) mod tests {
         let edge = |hands, z| Edge { hands, bone: 0, centre: [0, 0, z], radius: 110 };
         let staff = Weapon {
             kind: 0x201, damage: 0x2000, alt_damage: 0x1000, class: 1, push: [200, 4], lit: false, light: None, glow: 0,
-            segments: [0, 0, 2], splinters: None, grip: [0; 3],
+            segments: [0, 0, 2], splinters: None, grip: [0; 3], shape: Default::default(),
  edges: vec![edge(RIGHT, 400), edge(LEFT, 100)],
         };
         let mut swing = Swing::start(&moves, STANDING, 1).expect("swing");

@@ -305,6 +305,8 @@ pub struct MonsterMoves {
     pub ranged: Vec<Ranged>,
     /// `+0x23` and `+0x24`: the bones of its right and left hand, and where they are at rest.
     pub hands: [(usize, [i32; 3]); 2],
+    /// Those bones at every key of each animation record, of the humans that are made with weapons.
+    pub grips: Vec<[Vec<[[i32; 4]; 3]>; 2]>,
     /// `+0x17`: which of the objects of a level it can hide in.
     pub den: Option<usize>,
     /// What only the model of a hunter has.
@@ -556,6 +558,12 @@ impl MonsterMoves {
         let spines = numbers.iter().map(|clip| spine(clip).unwrap_or_default()).collect();
         let stands = table.and_then(|table| table.idle_anim());
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
+        let armed = u32_at(data, record + 0x10).is_some_and(|flags| [HUNTER as usize, WORSHIPPER as usize].contains(&flags));
+        let grip = |clip: &Option<usize>| {
+            let keys = posed.get(&(*clip).filter(|_| armed)?)?.as_ref()?;
+            Some(hands.map(|(hand, _)| keys.iter().filter_map(|bones| bones.get(hand).map(crate::player_moves::rows)).collect::<Vec<_>>()))
+        };
+        let grips = numbers.iter().map(|clip| grip(clip).unwrap_or_default()).collect();
         for throw in &mut ranged {
             let bone_then = || {
                 let clip = (*numbers.get(*throw.chain.get(throw.opens.0)?)?)?;
@@ -618,7 +626,7 @@ impl MonsterMoves {
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { den, postures, spines, stands, ranged, hands, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { den, postures, spines, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
@@ -635,6 +643,13 @@ impl MonsterMoves {
     pub fn spine_at(&self, anim: usize, time: i64) -> Option<[i32; 3]> {
         let (from, to, between) = self.keys_at(&self.spines, anim, time)?;
         Some(between(from, to))
+    }
+
+    /// Its right or left hand in a clip of its own.
+    pub fn grip_at(&self, anim: usize, time: i64, hand: usize) -> Option<[[i32; 4]; 3]> {
+        let keys = &self.grips.get(anim)?[hand];
+        let key = usize::try_from(time / self.clip(anim)?.key_time.max(1)).ok()?;
+        keys.get(key).or(keys.last()).copied()
     }
 
     /// The keys of a clip before and after `time`, and what is between two of their points then.

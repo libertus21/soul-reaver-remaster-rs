@@ -153,6 +153,7 @@ pub mod posture;
 mod fades;
 pub mod flinch;
 mod brood;
+mod thrown;
 mod burrow;
 mod flocks;
 mod lair;
@@ -997,6 +998,10 @@ pub struct FrameState {
     /// He aims or throws his weapon, and the weapons in the air.
     player_toss: Option<crate::engine::weapons::Toss>,
     player_look: Option<look::Look>,
+    /// How far to the left and up his body looks at what he aims at by himself.
+    player_eyes: [f32; 2],
+    /// What the throw button does in this tick.
+    special: thrown::Special,
     missiles: BTreeMap<LiveId, crate::engine::weapons::Missile>,
     /// What was thrown and has gone through a doorway in this tick.
     passing: Vec<passing::Passing>,
@@ -1270,6 +1275,8 @@ impl FrameState {
             spare_knife: None,
             player_toss: None,
             player_look: None,
+            player_eyes: [0.0; 2],
+            special: Default::default(),
             passing: Vec::new(),
             missiles: BTreeMap::new(),
             player_force: None,
@@ -3235,7 +3242,7 @@ impl FrameState {
             self.player_swing = None;
             return None;
         }
-        let pressed = self.current_input.is_pressed(InputButton::Action) && !self.action_taken;
+        let pressed = self.current_input.is_pressed(InputButton::Action) && !self.action_taken || self.special == thrown::Special::Strikes;
         if self.player_swing.is_none() && pressed && !self.is_low() {
             // Only at a full run he strikes on the run.
             let slow = matches!(self.stride, Stride::Creep { .. }) || matches!(self.stride, Stride::Pace(pace) if !pace.is_full());
@@ -3939,11 +3946,11 @@ impl FrameState {
 
     /// The nearest weapon on the floor that he can pick up.
     fn weapon_in_reach(&self, feet: [i32; 3]) -> Option<(i64, LiveId, u8)> {
-        use crate::engine::weapons::{ABOVE, BELOW, REACH};
+        use crate::engine::weapons::{Missile, ABOVE, BELOW, REACH};
         self
             .weapons
             .iter()
-            .filter(|(id, weapon)| weapon.liftable() && !self.missiles.contains_key(id) && !self.egg_is_shut_off(**id))
+            .filter(|(id, weapon)| weapon.liftable() && self.missiles.get(id).is_none_or(Missile::is_down) && !self.egg_is_shut_off(**id))
             .filter_map(|(&id, weapon)| {
                 let at = self.live.get(id).ok()?.position;
                 if self.skewers.get(&id).is_some_and(|body| !self.lies_dead(*body)) {
@@ -4002,7 +4009,8 @@ impl FrameState {
             if !lift.tick() {
                 self.player_lift = Some(lift);
             } else if lift.hands != Hands::Take {
-                self.drop_weapon();
+                let class = self.held_weapon().map_or(0, |weapon| weapon.class);
+                self.drop_weapon(moves.opens(lift.hands, class));
             }
         } else if self.player_held.is_none()
             && self.player_grounded
@@ -4016,6 +4024,7 @@ impl FrameState {
                 self.climb_plays += 1;
                 self.player_lift = Lift::start(&moves, class, Hands::Take, self.climb_plays);
                 self.player_held = Some(id);
+                self.missiles.remove(&id);
                 self.pull_out(id);
                 (taken, self.grasped) = (true, true);
             }
@@ -4064,7 +4073,7 @@ impl FrameState {
             self.climb_plays += 1;
             self.player_lift = Lift::start(&moves, class, hands, self.climb_plays);
             if self.player_lift.is_none() {
-                self.drop_weapon();
+                self.drop_weapon(None);
                 return true;
             }
         } else if !self.puts_down() {
@@ -4229,11 +4238,11 @@ impl FrameState {
             && self.player_devour.is_none();
         let buttons: &[_] = if means == Means::Reaver { &[InputButton::Throw] } else { &[InputButton::Action, InputButton::Throw] };
         // Crouched, the action button lays the weapon down.
-        let pressed = buttons.iter().any(|&button| self.current_input.is_pressed(button) && (button != InputButton::Action || !self.is_low()));
+        let pressed = buttons.iter().any(|&button| self.current_input.is_pressed(button) && (button != InputButton::Throw || self.special == thrown::Special::Own) && (button != InputButton::Action || !self.is_low()));
         if !ready || !pressed {
             return false;
         }
-        if self.current_input.is_pressed(InputButton::Throw) && self.try_too_soon(feet, means, spent) {
+        if self.current_input.is_pressed(InputButton::Throw) && self.special == thrown::Special::Own && self.try_too_soon(feet, means, spent) {
             return true;
         }
         let Some(who) = self.monster_to_stab(feet, means).filter(|_| !spent) else { return false };
@@ -4308,7 +4317,7 @@ impl FrameState {
             && self.player_lift.is_none()
             && self.player_devour.is_none()
             || self.floats();
-        if !ready || !self.current_input.is_pressed(InputButton::Throw) {
+        if !ready || self.special != thrown::Special::Own || !self.current_input.is_pressed(InputButton::Throw) {
             return false;
         }
         let class = self.held_weapon().map_or(0, |weapon| usize::from(weapon.class));
@@ -4382,34 +4391,7 @@ impl FrameState {
             self.bolts.push(Bolt { at: start, missile, age: if kind.is_some() { 0 } else { age }, kind, thing: None, foe: None, by: None, number: self.bolts_thrown, over: None });
             return;
         }
-        let Some(held) = self.player_held.take() else { return };
-        let facing = self.player_facing.unwrap_or(1024);
-        let missile = |frame: &Self, at| match frame.look_way() {
-            Some(way) => Missile::aimed(way, moves.speed),
-            None => Missile::thrown(at, facing, frame.throw_target(), moves.speed),
-        };
-        let grip = self.weapons.get(&held).map_or([0; 3], |weapon| weapon.grip);
-        let (palm, _) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand, [0; 3]);
-        let (whole, rotation) = grasped(feet, ((facing + 0x400) & 0xfff) as f32, &hand, grip);
-        // His hand may be beyond a wall he stands at: then it just drops. Only
-        // the foot of a long one may be in the wall behind him: then it leaves
-        // from his hand.
-        let clear = |at: [i32; 3]| self.world.collision.line_clear(self.inside(feet, at), at);
-        let free = clear(palm);
-        let at = if clear(whole) { whole } else { palm };
-        let inside = self.inside(feet, at);
-        if let Ok(object) = self.live.get_mut(held) {
-            (object.position, object.rotation) = if free { (at, rotation) } else { (inside, object.rotation) };
-        }
-        if free {
-            self.happens(held, Happening::Thrown);
-        }
-        if !free && self.brittle(held) {
-            self.shatter(held);
-            return;
-        }
-        let missile = if free { missile(self, at) } else { Missile::dropped() };
-        self.missiles.insert(held, missile);
+        self.throw_weapon(feet, moves);
     }
 
     /// The weapons in the air: one that meets a monster or a wall stays in
@@ -4423,6 +4405,10 @@ impl FrameState {
         }
         self.tick_bolts();
         for id in self.missiles.keys().copied().collect::<Vec<_>>() {
+            if self.missiles[&id].is_down() {
+                self.settle_missile(id);
+                continue;
+            }
             let Some(travel) = self.missiles.get_mut(&id).and_then(|missile| missile.step()) else {
                 self.missiles.remove(&id);
                 self.despawn_queue.push(id);
@@ -4609,96 +4595,6 @@ impl FrameState {
         self.blocks.get_mut(&id).is_some_and(|block| block.start(at, axis, blocks::EDGE_PATH, floor))
     }
 
-    fn drop_missile(&mut self, id: LiveId, travel: [i32; 3]) {
-        let over = self.turns_as_it_falls(id);
-        let Ok(object) = self.live.get_mut(id) else { return };
-        let at = object.position;
-        // It slides down a wall that leans, as he does: behind it is no floor.
-        // What was tossed also goes ahead, up to a wall.
-        let ahead = [at[0] + travel[0], at[1] + travel[1], at[UP]];
-        let [x, y, _] = if ahead == at || self.world.collision.line_clear(at, ahead) { ahead } else { at };
-        let through = [x, y, at[UP] + travel[UP]];
-        let (to, stands) = self.world.collision.slid_off(at, through, false).unwrap_or((through, false));
-        let floor = self.world.collision.ground_height(to[0], to[1], at[UP]).map(|floor| floor + over).filter(|&floor| floor >= to[UP]);
-        object.position = to;
-        match floor.or(stands.then_some(to[UP])) {
-            Some(floor) => {
-                object.position[UP] = floor;
-                // It comes to lie the way it pointed.
-                let tip = crate::engine::weapons::turned_point([0; 3], object.rotation, [0, 0, 1000]);
-                let facing = perception::facing_toward([0; 3], tip) - 0x400;
-                if self.weapons.get(&id).is_some_and(crate::engine::weapons::Weapon::lies) {
-                    object.rotation = crate::engine::weapons::lying(facing);
-                }
-                self.missiles.remove(&id);
-                self.happens(id, Happening::Hit);
-            }
-            None => {}
-        }
-    }
-
-    fn fly_missile(&mut self, id: LiveId, travel: [i32; 3]) {
-        use crate::engine::weapons::{turned_point, Missile, STEEP, THROWN};
-        /// Its sphere is checked this often in a tick, so it passes nothing.
-        const PARTS: i32 = 4;
-        let (Some(weapon), Ok(object)) = (self.weapons.get(&id).cloned(), self.live.get(id)) else { return };
-        let (start, rotation) = (object.position, object.rotation);
-        let edge = weapon.edges.iter().find(|edge| edge.hands & THROWN != 0);
-        let (centre, radius) = edge.map_or(([0; 3], 0), |edge| (edge.centre, edge.radius));
-        let length = travel.iter().map(|&part| f64::from(part).powi(2)).sum::<f64>().sqrt().max(1.0);
-        let reach = travel.map(|part| (f64::from(part) / length * f64::from(radius)) as i32);
-        let mut at = start;
-        // He may stand so near a wall that the end that flies first is in it.
-        let ahead = turned_point([0; 3], rotation, centre);
-        let mut met = (0..3).map(|axis| i64::from(ahead[axis]) * i64::from(travel[axis])).sum::<i64>() > 0
-            && !self.world.collision.line_clear(at, turned_point(at, rotation, centre));
-        if met {
-            self.missiles.insert(id, Missile::dropped());
-        }
-        for part in if met { 1..=0 } else { 1..=PARTS } {
-            let next = [0, 1, 2].map(|axis| start[axis] + travel[axis] * part / PARTS);
-            let (here, there) = (turned_point(at, rotation, centre), turned_point(next, rotation, centre));
-            let edge = [0, 1, 2].map(|axis| there[axis] + reach[axis]);
-            if let Some((_, normal)) = self.world.collision.line_face(here, edge) {
-                let size = normal.iter().map(|&axis| (axis as f64).powi(2)).sum::<f64>().sqrt();
-                let wall = (normal[UP] as f64).abs() * 4096.0 < size * STEEP as f64;
-                if weapon.sticks() && wall {
-                    self.missiles.remove(&id);
-                } else {
-                    self.missiles.insert(id, Missile::dropped());
-                    // Its other end may be beyond the wall already: it falls on this
-                    // side, or it would fall out of the level.
-                    if !self.world.collision.line_clear(here, at) {
-                        at = here;
-                    }
-                }
-                met = true;
-                break;
-            }
-            at = next;
-            if let Some((monster, ..)) = self.touched(&[(there, radius)]) {
-                if let Ok(object) = self.live.get_mut(id) {
-                    object.position = at;
-                }
-                if self.egg_hits(id, monster) {
-                    return;
-                }
-                self.monsters.get_mut(&monster).into_iter().for_each(MonsterBrain::hit_from_afar);
-                self.missile_hits(id, &weapon, monster, start);
-                met = true;
-                break;
-            }
-        }
-        if let Ok(object) = self.live.get_mut(id) {
-            object.position = at;
-        }
-        if met && self.brittle(id) {
-            self.shatter(id);
-        } else if met {
-            self.happens(id, Happening::Hit);
-        }
-    }
-
     /// A staff stays in a monster that is stunned or not aware of him; any
     /// other throw is a blow, and the weapon falls.
     fn missile_hits(&mut self, id: LiveId, weapon: &crate::engine::weapons::Weapon, monster: LiveId, from: [i32; 3]) {
@@ -4744,24 +4640,6 @@ impl FrameState {
             });
             if let Some((_, staff)) = near.min() {
                 self.skewers.insert(staff, body);
-            }
-        }
-    }
-
-    /// His hand opens: the weapon falls to the floor below it.
-    fn drop_weapon(&mut self) {
-        if let Some(held) = self.player_held.take() {
-            self.rest_weapon(held);
-        }
-    }
-
-    /// A weapon nothing holds falls to the floor below it.
-    fn rest_weapon(&mut self, weapon: LiveId) {
-        if let Ok(object) = self.live.get_mut(weapon) {
-            let at = object.position;
-            if let Some(floor) = self.world.collision.ground_height(at[0], at[1], at[UP]) {
-                object.position[UP] = floor;
-                self.happens(weapon, Happening::Hit);
             }
         }
     }
@@ -6577,6 +6455,8 @@ impl FrameState {
         }
 
         self.player_tilt.rights();
+        self.special = Default::default();
+        self.tick_eyes();
         if self.player_climb.is_some() {
             self.tick_climb(player);
             self.carry_weapon();
@@ -6599,6 +6479,7 @@ impl FrameState {
         let reels = self.player_flinch.is_some();
         if !slides && !reels {
             self.tick_look();
+            self.special = self.special_button();
         }
         if !slides && !reels && (self.tick_put_down() || self.tick_rite() || self.tick_stab() || self.tick_toss() || self.player_look.is_some() || self.tick_devour() || self.tick_grip() || self.tick_shove(player)) {
             self.player_moving = false;
@@ -10809,7 +10690,7 @@ pub(crate) mod tests {
     }
 
     fn torch_weapon(lit: bool) -> crate::engine::weapons::Weapon {
-        crate::engine::weapons::Weapon { kind: 0x21, damage: 0x2000, alt_damage: 0x1000, class: 2, push: [200, 4], lit, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], edges: Vec::new() }
+        crate::engine::weapons::Weapon { kind: 0x21, damage: 0x2000, alt_damage: 0x1000, class: 2, push: [200, 4], lit, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], shape: Default::default(), edges: Vec::new() }
     }
 
     /// Raziel with a torch in his hand that shines.
@@ -11360,7 +11241,7 @@ pub(crate) mod tests {
         let mut object = frame.live.get(frame.player.expect("player")).expect("live").clone();
         (object.name, object.position) = ("stdskin".to_string(), [0, 0, 0]);
         let staff = frame.live.spawn(object.clone());
-        frame.weapons.insert(staff, Weapon { kind: 1, damage: 0x2000, alt_damage: 0, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], edges: Vec::new() });
+        frame.weapons.insert(staff, Weapon { kind: 1, damage: 0x2000, alt_damage: 0, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], shape: Default::default(), edges: Vec::new() });
         frame.player_held = Some(staff);
         (object.name, object.position, object.class) = ("skinner".to_string(), at, crate::engine::class::RenderClass::Monster);
         let vampire = frame.live.spawn(object);
@@ -11671,7 +11552,7 @@ pub(crate) mod tests {
         object.name = "stdskin".to_string();
         let staff = frame.live.spawn(object.clone());
         let edges = vec![Edge { hands: THROWN, bone: 1, centre: [0, 0, 100], radius: 110 }];
-        frame.weapons.insert(staff, Weapon { kind: 0x201, damage: 0x2000, alt_damage: 0, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], edges });
+        frame.weapons.insert(staff, Weapon { kind: 0x201, damage: 0x2000, alt_damage: 0, class: 1, push: [200, 4], lit: false, light: None, glow: 0, segments: [0; 3], splinters: None, grip: [0; 3], shape: Default::default(), edges });
         frame.player_held = Some(staff);
         (object.name, object.position, object.class) = ("skinner".to_string(), [0, 2000, 0], crate::engine::class::RenderClass::Monster);
         let vampire = frame.live.spawn(object);
@@ -12002,7 +11883,7 @@ pub(crate) mod tests {
         frame.live.get_mut(thing).expect("live").rotation = [0; 3];
         run(&mut frame, 31, 200);
         let at = frame.live.get(thing).expect("live").position;
-        assert!(frame.missiles.is_empty() && at[2] == 0 && (2700..3000).contains(&at[1]), "{at:?}");
+        assert!(frame.missiles.is_empty() && at[2] == 0 && (2500..3000).contains(&at[1]), "{at:?}");
     }
 
     #[test]

@@ -232,6 +232,8 @@ pub struct PlayerMoves {
     pub drops: Vec<Option<Gait>>,
     /// The same from the crouch, where he stays down.
     pub lays: Vec<Option<Gait>>,
+    /// Bone 49 at the end of each of `drops` and `lays`, when the weapon leaves it.
+    pub opens: [Vec<Option<[[i32; 4]; 3]>>; 2],
     /// Going down to the crouch with each weapon class; the first has bare hands.
     pub sinks: Vec<Option<Gait>>,
     /// Running a vampire through with a staff (`docs/notes/weapons.md` §6).
@@ -602,6 +604,20 @@ fn toss(data: &[u8], block: usize, (class, bone): (usize, usize), model: &Object
     })
 }
 
+/// Bone 49 as the clips of his legs and his torso end.
+fn open_hand(model: &ObjectModel, animation: &SraAnimation, gait: &Gait) -> Option<[[i32; 4]; 3]> {
+    let last = |clip: usize| {
+        let key = animation.frame_count_of(clip).ok()?.checked_sub(1)?;
+        Some(animation.poses(&animation.decode_clip_index(clip, key).ok()?))
+    };
+    let (legs, mut slots) = (last(gait.clips[0])?, last(gait.clips[1])?);
+    let section = crate::engine::actors::RAZIEL_SECTIONS[0].clone();
+    slots.get_mut(section.clone())?.copy_from_slice(legs.get(section)?);
+    let parents = model.bones.iter().map(|bone| bone.parent as i16).collect();
+    let locals: Vec<[f32; 3]> = model.bones.iter().map(|bone| bone.local.map(f32::from)).collect();
+    Some(rows(pose::compose_with_locals(&BoneHierarchy::from_parents(parents), &slots, &locals).get(HAND)?))
+}
+
 /// The clips of the powers. The table has them in another order: the shift, force,
 /// stone, fire, sound, water and sunlight.
 fn rites(data: &[u8], block: usize, animation: &SraAnimation) -> Vec<Vec<RiteStep>> {
@@ -891,8 +907,9 @@ impl PlayerMoves {
         let grips = grips(data, block, model, animation);
         let torso = |clips: &[usize]| clips.iter().map(|&clip| (clip != 0).then(|| Gait::of([clip; 3], LIFT_BLEND, animation)).flatten()).collect();
         let lifts: Vec<Option<Gait>> = torso(&LIFTS);
-        let drops = torso(&DROPS).into_iter().map(|gait| gait.map(|gait| Gait { clips: [DROP_BODY[0], gait.clips[1], DROP_BODY[1]], ..gait })).collect();
+        let drops: Vec<Option<Gait>> = torso(&DROPS).into_iter().map(|gait| gait.map(|gait| Gait { clips: [DROP_BODY[0], gait.clips[1], DROP_BODY[1]], ..gait })).collect();
         let lays = armed_once(LAY_ROWS, data, block, animation);
+        let opens = [&drops, &lays].map(|gaits: &Vec<Option<Gait>>| gaits.iter().map(|gait| open_hand(model, animation, gait.as_ref()?)).collect());
         let mut sinks = armed_once(SINK_ROWS, data, block, animation);
         sinks[0] = Gait::of([SINK; 3], LIFT_BLEND, animation);
         let stab = Gait::of([STAB; 3], LIFT_BLEND, animation).map(|gait| Gait { clips: [STAB, STAB, 0], ..gait });
@@ -907,7 +924,18 @@ impl PlayerMoves {
         let shot = toss(data, block, (crate::engine::force::REAVER_CLASS, crate::engine::reaver::BONE), model, animation);
         let rites = rites(data, block, animation);
         let hand = crate::object::bone_rest_position(model, HAND).unwrap_or_default();
-        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, lean_ticks, shove_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, wrist, pelvis })
+        Some(Self { combos, fire_trail, clips, hand_radius, fidget_ticks, grab_ticks, lean_ticks, shove_ticks, flip_ticks, tip_ticks, gaits, climbs, ledges, shoves, swims, devours, grips, lifts, drops, lays, opens, sinks, stab, torch, missed, bodies, stances, armed, flinches, reave, blade: None, tosses, force, shot, rites, hand, wrist, pelvis })
+    }
+
+    /// His hand as it lets go of a weapon of `class` on the floor.
+    pub fn opens(&self, hands: crate::engine::weapons::Hands, class: u8) -> Option<[[i32; 4]; 3]> {
+        use crate::engine::weapons::Hands;
+        let class = usize::from(class);
+        match hands {
+            Hands::Take => None,
+            Hands::Put => *self.opens[0].get(class)?,
+            Hands::Lay => *self.opens[1].get(class.min(4))?,
+        }
     }
 
     /// Read the player's `.SRA` from the `OBJECT` folder beside the archive.
