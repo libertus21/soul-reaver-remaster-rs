@@ -168,6 +168,8 @@ pub struct Shine {
     pub pulse: Option<Pulse>,
     /// The bars that it goes through.
     pub sieve: Option<Sieve>,
+    /// What is under this plane is in the ground and is not drawn.
+    pub sunk: Option<Sieve>,
 }
 
 /// The bit of a texture record (`+0x0A`) that puts a face of a room in the shade.
@@ -191,7 +193,7 @@ pub fn char(colour: [u8; 3]) -> [u8; 3] {
 
 impl Default for Shine {
     fn default() -> Self {
-        Self { groups: [0; 2], floor: true, shaded: false, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None, sieve: None }
+        Self { groups: [0; 2], floor: true, shaded: false, charred: false, stone: 0, faint: 0, dissolving: None, pulse: None, sieve: None, sunk: None }
     }
 }
 

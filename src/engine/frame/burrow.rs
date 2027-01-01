@@ -1,6 +1,7 @@
 //! The soft ground that monsters go under (`docs/notes/monster-burrow.md`).
 
 use super::{FrameState, HORIZONTAL_A, HORIZONTAL_B, UP};
+use crate::engine::dissolve::Sieve;
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_burrow::Ground;
 use crate::engine::perception::Prey;
@@ -24,7 +25,9 @@ impl FrameState {
         brain.burrow.ground.soft = soft_floor(world, at, STEP).is_some();
         let dry = |floor: &i32| world.level.water.is_none_or(|water| *floor > water);
         let place = brain.seeks_place(prey).and_then(|place| Some([place[0], place[1], soft_floor(world, place, NEAR).filter(dry)?]));
-        brain.burrow.ground = Ground { place, ..brain.burrow.ground };
+        let floor = world.monster_walls().highest_normal(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP] + STEP);
+        let plane = floor.and_then(|(height, normal)| Sieve::facing(normal.map(i64::from), [at[HORIZONTAL_A], at[HORIZONTAL_B], height]));
+        brain.burrow.ground = Ground { place, plane, ..brain.burrow.ground };
     }
 
     /// Whether something can touch it, for all else that it is.

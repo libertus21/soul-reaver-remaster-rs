@@ -3,6 +3,7 @@
 
 use crate::engine::monster::MonsterBrain;
 use crate::engine::monster_ambush::{HIDING, SPRINGING, SPRINGS, WAITS};
+use crate::engine::dissolve::Sieve;
 use crate::engine::monster::TICKS_PER_SECOND;
 use crate::engine::monster_wander::WANDERING;
 use crate::engine::perception::{Prey, Sensed};
@@ -36,6 +37,8 @@ pub struct Ground {
     pub soft: bool,
     /// The place it asked for, on its soft floor.
     pub place: Option<[i32; 3]>,
+    /// The plane of the floor that it stands on.
+    pub plane: Option<Sieve>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +49,8 @@ pub struct Burrow {
     /// When it gets to where it goes, and where that is.
     until: u64,
     place: [i32; 3],
+    /// What is under this is not drawn, as it goes down or comes out.
+    cut: Option<Sieve>,
     pub ground: Ground,
     bursts: bool,
 }
@@ -75,6 +80,11 @@ impl MonsterBrain {
         matches!(self.burrow.phase, Some(Phase::Under | Phase::Sinks { seen: false })) || self.lurk.is_hidden()
     }
 
+    /// The plane that hides what is under it, as it goes down and comes out.
+    pub fn sunk_in(&self) -> Option<Sieve> {
+        self.burrow.cut.filter(|_| matches!(self.burrow.phase, Some(Phase::Sinks { seen: true } | Phase::Rises)))
+    }
+
     /// It has broken out of the ground since the last call.
     pub fn takes_burst(&mut self) -> bool {
         std::mem::take(&mut self.burrow.bursts)
@@ -100,6 +110,7 @@ impl MonsterBrain {
     fn sinks(&mut self) {
         let seen = !self.is_unseen();
         self.burrow.phase = Some(Phase::Sinks { seen });
+        self.burrow.cut = self.burrow.ground.plane;
         self.play(Some(SINKS), false);
     }
 
@@ -166,6 +177,8 @@ impl MonsterBrain {
                     self.burrow.phase = Some(Phase::Under);
                 }
             }
+            // What others it knows of does not bring it out.
+            Some(_) if self.sensed().is_none() => {}
             Some(_) => match (self.setup.behaviour, enemy) {
                 (WAITS, Some(_)) => self.takes_up(self.setup.triggered_behaviour),
                 (SPRINGS, Some(record)) => {
@@ -184,6 +197,7 @@ impl MonsterBrain {
     pub(super) fn breaks_out(&mut self) {
         if self.burrow.phase.is_some() {
             self.burrow.phase = Some(Phase::Rises);
+            self.burrow.cut = self.burrow.ground.plane;
             self.burrow.bursts = true;
         }
     }
@@ -209,6 +223,7 @@ mod tests {
         (setup.model_flags, setup.variant_index, setup.sense_radius) = (SKINNER, 1, 1000);
         (setup.behaviour, setup.initial_behaviour, setup.triggered_behaviour) = (WAITS, WAITS, SPRINGS);
         brain.burrow.ground.soft = soft;
+        brain.burrow.ground.plane = Sieve::facing([0, 0, 1], [0; 3]);
         brain
     }
 
@@ -228,6 +243,7 @@ mod tests {
         assert!(!brain.is_untouchable());
         tick(&mut brain, &mut at, -1500);
         assert!(brain.is_untouchable() && !brain.is_unseen(), "it goes down");
+        assert!(brain.sunk_in().is_some());
         (0..300).for_each(|_| tick(&mut brain, &mut at, -1500));
         assert!(brain.is_unseen() && brain.state() == HIDING && brain.setup.behaviour == SPRINGS);
         assert!(!brain.is_solid());
@@ -235,10 +251,23 @@ mod tests {
             tick(&mut brain, &mut at, -900);
         }
         assert_eq!(brain.state(), SPRINGING);
-        assert!(!brain.is_unseen() && brain.is_untouchable());
+        assert!(!brain.is_unseen() && brain.is_untouchable() && brain.sunk_in().is_some());
         assert!(brain.takes_burst() && !brain.takes_burst());
         (0..200).for_each(|_| tick(&mut brain, &mut at, -900));
-        assert!(!brain.is_untouchable(), "its spring is over");
+        assert!(!brain.is_untouchable() && brain.sunk_in().is_none(), "its spring is over");
+    }
+
+    #[test]
+    fn under_the_ground_only_raziel_brings_it_out() {
+        let (mut brain, mut at) = (skinner(true), [0; 3]);
+        brain.create(Footing::Ground);
+        (0..300).for_each(|_| tick(&mut brain, &mut at, -60000));
+        assert!(brain.is_unseen() && brain.sensed().is_none());
+        let villager = Sensed { distance: 300, local: [0, -300, 0], senses: 1, fresh: false, expires: u64::MAX };
+        brain.hides_under(at, &prey(-300), Some(villager));
+        assert_eq!((brain.state(), brain.setup.behaviour), (HIDING, WAITS));
+        tick(&mut brain, &mut at, -900);
+        assert_eq!(brain.setup.behaviour, SPRINGS, "it knows of him");
     }
 
     #[test]
