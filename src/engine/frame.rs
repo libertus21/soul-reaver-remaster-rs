@@ -996,6 +996,8 @@ pub struct FrameState {
     player_swim: Option<crate::engine::swim::Swim>,
     /// Raziel sucking souls in (`soul.rs`).
     player_devour: Option<Devour>,
+    /// The living human whose soul he sucks.
+    player_sips: Option<LiveId>,
     /// Raziel holding a stunned monster (`grip.rs`).
     player_grip: Option<Grip>,
     /// The weapon in his hand, and his pick-up clip while it plays.
@@ -1289,6 +1291,7 @@ impl FrameState {
             player_ledge: None,
             player_swim: None,
             player_devour: None,
+            player_sips: None,
             player_grip: None,
             player_held: None,
             shining: None,
@@ -3340,6 +3343,7 @@ impl FrameState {
     /// Time stands still for the monsters of the other plane, so they are
     /// skipped.
     fn tick_monsters(&mut self) {
+        self.lets_it_be();
         self.tick_fades();
         self.tick_posture();
         let Some(prey) = self.guest.or_else(|| self.prey()) else {
@@ -3354,7 +3358,7 @@ impl FrameState {
         let spectral = self.realm.player_plane() == crate::engine::realm::Plane::Spectral;
         let zone = self.world.level.unit_id;
         let mouth = self.mouth().filter(|_| spectral);
-        let (mut eaten, mut left, mut screams) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut eaten, mut left, mut screams, mut draughts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut births = Vec::new();
         let mut wounds = Vec::new();
         let mut blow = None;
@@ -3557,6 +3561,8 @@ impl FrameState {
             jolts.extend(brain.takes_jolt());
             heard.extend(brain.takes_heard().map(|what| (what, object.position)));
             screams.extend(brain.takes_scream(object.position));
+            screams.extend(brain.takes_gulp(object.position));
+            draughts.extend(act.gives);
             if brain.takes_cry() {
                 cries.push(object.position);
             }
@@ -3674,6 +3680,10 @@ impl FrameState {
         }
         self.cue(cries.into_iter().map(Cue::wails));
         self.cue(screams);
+        for draught in draughts {
+            self.shake_pad(Shock::sip(draught.shakes));
+            self.player_health.devour(self.realm.player_plane(), draught.juice);
+        }
         self.cue(heard.into_iter().flat_map(|(what, at)| Cue::of_kain(what, at)));
         for (id, splinters) in broken {
             self.break_up(id, splinters);
@@ -4002,7 +4012,7 @@ impl FrameState {
                 if means == Means::Reaver {
                     brain.quail();
                 }
-                let end = self.beside(feet, at, toward, means);
+                let end = self.beside(feet, at, toward, means.apart());
                 self.player_facing = Some(toward);
                 self.player_stab = Some(Stab::start(gait, id, [feet, end], means, self.climb_plays + 1));
             }
@@ -4012,10 +4022,20 @@ impl FrameState {
                 // Only with the Soul Reaver he goes to it.
                 let mut end = feet;
                 if means == Means::Reaver {
-                    end = self.beside(feet, at, toward, means);
+                    end = self.beside(feet, at, toward, means.apart());
                     self.player_facing = Some(toward);
                 }
                 self.player_stab = Some(Stab::start(gait, id, [feet, end], means, self.climb_plays + 1).failing());
+            }
+            Deed::Sip => {
+                let Some(devours) = moves.devours.as_ref() else { return false };
+                brain.is_sipped();
+                let gives = brain.sipped().then_some(id);
+                let end = self.beside(feet, at, toward, crate::engine::monster_sip::APART);
+                let Some(him) = self.player.and_then(|player| self.live.get_mut(player).ok()) else { return false };
+                him.position = end;
+                (self.player_facing, self.player_sips) = (Some(toward), gives);
+                self.player_devour = Some(Devour::start(devours, true, self.climb_plays + 1));
             }
         }
         self.player_crouching = false;
@@ -4342,8 +4362,8 @@ impl FrameState {
     }
 
     /// Where he ends up to finish a monster that is `at`, looking at it.
-    fn beside(&self, feet: [i32; 3], at: [i32; 3], facing: i64, means: Means) -> [i32; 3] {
-        let end = step_ahead(at, facing + 0x800, means.apart());
+    fn beside(&self, feet: [i32; 3], at: [i32; 3], facing: i64, apart: i64) -> [i32; 3] {
+        let end = step_ahead(at, facing + 0x800, apart);
         let mut beyond = self.floor_beyond.clone();
         beyond.take_walls(&self.walls_beyond, [0; 3], feet, beyond::WALL_REACH, false);
         monster_step(&self.world.collision, Some(&beyond), feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
@@ -4852,8 +4872,9 @@ impl FrameState {
         let moves = Arc::clone(&self.player_moves);
         let Some(devours) = moves.devours.as_ref() else { return false };
         let held = self.current_input.is_held(InputButton::Devour);
+        let over = self.player_sips.is_some_and(|id| !self.monsters.get(&id).is_some_and(MonsterBrain::sipped));
         if let Some(mut devour) = self.player_devour.take() {
-            if devour.tick(devours, held) {
+            if devour.tick(devours, held && !over) {
                 self.player_devour = Some(devour);
                 return true;
             }
@@ -4867,6 +4888,9 @@ impl FrameState {
             && self.player_hold.is_none()
             || self.floats();
         if free && self.current_input.is_pressed(InputButton::Devour) {
+            if let Some(who) = self.human_to_sip() {
+                return self.takes_hold(who, Deed::Sip);
+            }
             self.player_crouching = false;
             self.climb_plays += 1;
             let armed = self.player_held.is_some() || self.blade().is_some();
@@ -4874,6 +4898,34 @@ impl FrameState {
             return true;
         }
         false
+    }
+
+    /// The nearest human in his reach whose soul he can suck, unless his hands are
+    /// full with something heavy.
+    fn human_to_sip(&self) -> Option<afar::Who> {
+        use crate::engine::weapons::{ABOVE, BELOW, HEAVY, REACH};
+        let (feet, facing) = (self.player_position()?, self.player_facing.unwrap_or(1024));
+        let hands = self.held_weapon().is_none_or(|weapon| weapon.class != HEAVY);
+        let near = self.in_touch().filter(|(.., open)| hands && open.sip).filter_map(|(who, at, _)| {
+            let [x, y, up] = [0, 1, 2].map(|axis| i64::from(at[axis] - feet[axis]));
+            let distance = crate::engine::player_health::approx_distance(x, y);
+            let off = crate::engine::player_physics::angle_diff(facing, perception::facing_toward(feet, at) - 0x400).abs();
+            let steep = (up.abs() as f64).atan2((x as f64).hypot(y as f64)) * 2048.0 / std::f64::consts::PI;
+            let ahead = off < crate::engine::monster_sip::ARC && steep < crate::engine::monster_sip::ARC as f64;
+            (distance < REACH && (BELOW..ABOVE).contains(&(at[UP] - feet[UP])) && ahead).then_some((distance, who))
+        });
+        near.min().map(|(_, who)| who)
+    }
+
+    /// Once he does not suck any more he lets go of the human, whatever came between.
+    fn lets_it_be(&mut self) {
+        let holds = self.player_devour.as_ref().is_some_and(|devour| devour.stage != crate::engine::soul::Stage::Close);
+        if let Some(id) = self.player_sips.filter(|_| !holds) {
+            self.player_sips = None;
+            if let Some(brain) = self.monsters.get_mut(&id) {
+                brain.is_spared();
+            }
+        }
     }
 
     fn devour_clip(&self) -> Option<PlayerClip> {
@@ -10316,6 +10368,50 @@ pub(crate) mod tests {
         assert_eq!(frame.player_clip().map(|clip| clip.clip), Some(47), "his hands close");
         run(&mut frame, 164, 30);
         assert!(frame.player_devour.is_none() && frame.sucks_toward().is_none());
+    }
+
+    #[test]
+    fn he_sucks_at_a_living_villager_as_long_as_he_holds_the_button() {
+        use crate::engine::monster_hurt::{DEAD, STUNNED};
+        use crate::player_moves::{Devours, Gait};
+        let begin = || {
+            let (mut frame, torch, villager) = with_torch(true, 500);
+            let gait = |clip: usize| Gait {
+                clips: [0, clip, 0],
+                blend: 0,
+                looping: clip == 79,
+                motion: crate::monster_moves::MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 100, tail: 100, root: vec![[0; 3]; 9] },
+            };
+            let devours = Devours { draw: gait(78), armed: gait(94), hold: gait(79), gulp: gait(80), close: gait(47), height: 500 };
+            frame.set_player_moves(super::PlayerMoves { devours: Some(devours), ..Default::default() });
+            frame.player_held = None;
+            frame.weapons.remove(&torch);
+            frame.monsters.insert(villager, crate::engine::monster_sip::tests::villager());
+            (1..5).for_each(|index| tick(&mut frame, index));
+            frame.player_health.hit(0x4000);
+            frame.queue_input(InputEvent::press(InputButton::Devour));
+            tick(&mut frame, 5);
+            (frame, villager)
+        };
+        let (mut frame, villager) = begin();
+        let before = frame.player_health();
+        let gap = |frame: &FrameState| crate::engine::perception::relative(frame.player_position().expect("he"), 0, frame.live.get(villager).expect("it").position).0;
+        assert!((200..=225).contains(&gap(&frame)), "he goes to it: {}", gap(&frame));
+        assert!(frame.monsters[&villager].sipped());
+        assert_eq!(frame.player_clip().and_then(|clip| clip.sections), Some([0, 94, 0]));
+        (6..106).for_each(|index| tick(&mut frame, index));
+        let gained = frame.player_health() - before;
+        assert!((25_000..27_000).contains(&gained), "{gained}");
+        frame.queue_input(InputEvent::release(InputButton::Devour));
+        (106..110).for_each(|index| tick(&mut frame, index));
+        assert_eq!((frame.monsters[&villager].state(), frame.player_sips), (STUNNED, None), "he lets it live");
+
+        let (mut frame, villager) = begin();
+        (6..330).for_each(|index| tick(&mut frame, index));
+        assert!(frame.monsters[&villager].defeated() && frame.player_sips.is_none());
+        (330..400).for_each(|index| tick(&mut frame, index));
+        assert!(frame.monsters.get(&villager).is_none_or(|brain| brain.state() == DEAD));
+        assert!(frame.souls.is_empty() && frame.player_devour.is_none(), "nothing is left to rise");
     }
 
     #[test]

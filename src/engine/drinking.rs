@@ -54,7 +54,7 @@ impl MonsterBrain {
 
     /// The bone to which the life goes that it drinks now.
     pub fn drinks_with(&self) -> Option<usize> {
-        self.dumah_drinks_with().or_else(|| (self.state() == DRINKING && !self.entry_pending()).then_some(self.setup.eye_bone))
+        self.dumah_drinks_with().or_else(|| (self.state() == DRINKING && !self.entry_pending() && !self.mortal()).then_some(self.setup.eye_bone))
     }
 }
 

@@ -349,6 +349,7 @@ pub struct MonsterBrain {
     pub(super) drinks_until: u64,
     pub(super) ghost: Ghost,
     pub(super) conduct: crate::engine::monster_manners::Conduct,
+    pub(super) sip: crate::engine::monster_sip::Sip,
     /// Who it is for the others.
     pub(super) me: Option<crate::engine::frame::afar::Who>,
     /// It swoops on its enemy, also after a blow came between.
@@ -421,6 +422,7 @@ impl MonsterBrain {
             called: false,
             ally: None,
             ghost: Ghost::default(),
+            sip: Default::default(),
             conduct: Default::default(),
             me: None,
             swooping: false,
@@ -552,6 +554,7 @@ impl MonsterBrain {
             SPRINGING => self.start_spring(),
             LURKING => self.starts_to_lurk(),
             FIRING => self.enter_firing(),
+            DRINKING if self.mortal() => self.starts_to_give(),
             DRINKING => self.starts_to_drink(),
             25 => self.play_alert(),
             DODGING => self.step_aside(),
@@ -809,6 +812,7 @@ impl MonsterBrain {
             // Its step ends, or it knows none.
             DODGING if !self.entry_pending && (self.shown().is_none() || self.alert_played()) => self.switch(13),
             13 if self.thirsty && enemy.is_some() => self.switch(DRINKING),
+            DRINKING if self.mortal() => act.gives = self.gives(position),
             DRINKING => {
                 self.drink(position, prey, enemy, &mut act);
                 self.levels(position, prey, &mut act);

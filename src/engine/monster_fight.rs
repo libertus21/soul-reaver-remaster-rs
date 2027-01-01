@@ -83,6 +83,8 @@ pub struct MonsterAct {
     pub draws: bool,
     /// What it drains from him in a frame, `0x1000` for as much as he loses by himself.
     pub drains: Option<i64>,
+    /// What Raziel sucks out of it.
+    pub gives: Option<crate::engine::monster_sip::Draught>,
     /// The ground shakes.
     pub shakes: bool,
     /// How much higher it is: of one that flies.

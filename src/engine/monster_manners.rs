@@ -43,7 +43,7 @@ pub struct Conduct {
     cowers: bool,
     cries: bool,
     /// Where Raziel is.
-    him: [i32; 3],
+    pub(super) him: [i32; 3],
 }
 
 impl Manners {
@@ -78,6 +78,15 @@ impl MonsterBrain {
         let friend = self.setup.model_flags & HUMANS != 0 && self.setup.variant.enemies & PLAYER_TYPE == 0;
         let him = self.sensed().filter(|_| friend)?.distance;
         self.rivals.iter().all(|other| !other.ally || other.record.distance >= him).then_some(him)
+    }
+
+    /// It kneels before him, or did when it was last at rest.
+    pub(super) fn on_its_knees(&self) -> bool {
+        matches!(self.conduct.honour, Honour::Kneels | Honour::Stays)
+    }
+
+    pub(super) fn is_villager(&self) -> bool {
+        self.setup.model_flags & VILLAGER == VILLAGER
     }
 
     /// The entry of state 2.

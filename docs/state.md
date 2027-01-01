@@ -129,7 +129,7 @@ python -B tools/py/progress.py --write
 - [x] Abilities given by the levels, and kept ([notes](notes/abilities.md))
 - [~] Constricting: two laps at a run ([notes](notes/constrict.md))
 - [x] The objects that give health
-- [ ] Sucking the soul of a human that is alive
+- [x] Sucking the soul of a human that is alive ([notes](notes/souls.md))
 
 ## Doors, machines and puzzles
 
