@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::engine::cutscene;
-use crate::engine::keys::{ACTIONS, Keys};
+use crate::engine::keys::{ACTIONS, Action, Keys};
 
 /// 15 frames to come in, and as many to leave.
 pub const HINT_TICKS: u32 = 30;
@@ -90,7 +90,7 @@ impl Advice {
 /// `D` turns the camera, which no key does.
 fn key(action: char, keys: &Keys) -> Option<String> {
     let action = ACTIONS.get(action.to_digit(16)? as usize)?;
-    action.button().map(|_| keys.of(*action).label())
+    (*action != Action::Map).then(|| keys.of(*action).label())
 }
 
 #[cfg(test)]

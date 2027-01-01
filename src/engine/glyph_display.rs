@@ -169,9 +169,7 @@ impl GlyphDisplay {
         } else if self.stays > 0 {
             self.stays -= 1;
         } else {
-            let to = if self.open { THERE } else { AWAY };
-            let step = ((to - self.left) >> 1).clamp(-FASTEST, FASTEST);
-            self.left = if step == 0 { to } else { self.left + step };
+            self.slide(if self.open { THERE } else { AWAY });
         }
         self.took = took;
         self.compass = match (self.stays, self.left) {
@@ -179,6 +177,16 @@ impl GlyphDisplay {
             (_, AWAY) => 1.0,
             _ => (self.compass + COMES).min(1.0),
         };
+    }
+
+    /// The same while the game waits under its menu: the energy comes in beside the health.
+    pub fn tick_pause(&mut self) {
+        self.slide(THERE);
+    }
+
+    fn slide(&mut self, to: i32) {
+        let step = ((to - self.left) >> 1).clamp(-FASTEST, FASTEST);
+        self.left = if step == 0 { to } else { self.left + step };
     }
 
     /// How much of the compass shows. It makes room for them.
@@ -247,6 +255,17 @@ mod tests {
         assert!(shown.ring.is_some() && shown.compass() == 1.0);
         (0..12).for_each(|_| shown.tick(None, None));
         assert_eq!((shown.left, shown.ring), (AWAY, None));
+    }
+
+    #[test]
+    fn a_pause_shows_the_energy_and_its_end_takes_it_away() {
+        let mut shown = GlyphDisplay::default();
+        shown.tick_pause();
+        assert_eq!(shown.left, AWAY + FASTEST);
+        (0..12).for_each(|_| shown.tick_pause());
+        assert_eq!((shown.left, shown.ring), (THERE, None));
+        (0..12).for_each(|_| shown.tick(None, None));
+        assert_eq!((shown.left, shown.compass()), (AWAY, 1.0));
     }
 
     #[test]

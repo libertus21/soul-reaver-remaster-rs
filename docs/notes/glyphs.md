@@ -22,8 +22,11 @@ The data block of the `glphicon` object has the costs (bytes from `+0x04`), the 
 
 ## 2. The ring
 
-- The button of the glyphs opens a ring over him, and closes it. The world stands
-  still meanwhile.
+- The button of the glyphs opens a ring over him, and closes it, when it is let go. The world
+  stands still meanwhile.
+- Walking or running he comes to a stop first, and hears no button until he stands, as when he
+  sucks a [soul](souls.md). Turning on the spot, using a power or while the world changes realm
+  he does not hear it.
 - It opens at place 7. Left and right turn it to the next power that he has:
   `0x249` for each place, `0x40` a frame, and only when it is nearer than `0x40` to
   where it goes.
@@ -31,6 +34,23 @@ The data block of the `glphicon` object has the costs (bytes from `+0x04`), the 
   a sound says no, and the ring stays.
 - In the spectral realm and while he swims only the shift is allowed.
 - Sounds: `0x11` opens, `0x0F` closes, `0x12` turns, `0x10` refuses.
+
+**The shortcuts.** While the button is held and the ring is closed, another button uses a power
+at once, if he has it and its energy, it works here and no wave goes on. Otherwise that
+button does what it always does. The first one of this list counts:
+
+| Button | Power | Status |
+|---|---|---|
+| aim | fire | CONFIRMED |
+| action | stone | CONFIRMED |
+| devour | sound | CONFIRMED |
+| jump | force | CONFIRMED |
+| crouch | water | CONFIRMED |
+| map | the shift | INFERRED: it is the only action left |
+| look around | sunlight | CONFIRMED |
+
+Whatever he does ends for it. Off the ground he falls on while he uses the power, and he lets
+go of a wall or a ledge. Letting the button of the glyphs go afterwards still opens the ring, if he is done by then.
 
 ## 3. What he does
 
@@ -62,7 +82,7 @@ hurts him. Force, sound, stone and sunlight have a hum of their own ([sounds](so
 ## 4. The wave
 
 It begins at his feet and does its work once on every monster of his realm that it
-comes to, if that is less than 7/8 of its whole size above or below him. Walls do not
+comes to, in all the units that are loaded, if that is less than 7/8 of its whole size above or below him. Walls do not
 stop it. The speed falls by half a unit a frame. The wave of stone also shakes the
 camera: 60 frames at half strength.
 
@@ -109,6 +129,7 @@ has what shows, `src/engine/display.rs` draws it.
 | His energy comes in from the left to 24 from the side: `TEX/34001.DDS`, 32 to each side, on line 23, and the number 38 on from there on line 32. The cost of the chosen power goes before it: `4/20` | CONFIRMED |
 | It goes half of the way in a frame, at most 12 | CONFIRMED |
 | The number is dark, (32, 32, 48) of 128, when he has all the energy that he can have | CONFIRMED |
+| In a pause it comes in the same way, beside the health, and goes when the game goes on | CONFIRMED |
 | It also shows for 30 frames when he takes energy, or room for it | CONFIRMED |
 | The compass is hidden while the ring is open and in those 30 frames. After them it comes back by 16 of 255 a frame | CONFIRMED |
 
@@ -221,18 +242,21 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - `FrameState::tick_ring` runs before everything else of a tick, and ends the tick
   while the ring is open.
 - `MonsterBrain::enchant` is the table of §4. `Shine::stone` makes a body grey.
+- `FrameState::shortcut` is the list of §2. `told` is the button that he comes to a stop for.
+- `FrameState::wave_beside` takes the wave over each unit around. It remembers what it has
+  reached by unit, and goes on when he walks through a doorway.
 - `Tab`, or the view button of a pad, opens and closes the ring. `--input-script` has
-  the button `glyphs`.
+  the button `glyphs`, and `glyphs+action` is a shortcut.
 
 ## Limits
 
-- In a pause the original also shows the energy.
 - The clip of the shift comes after the shift has begun, as there. The `shift` button
   of `--input-script` still shifts without it.
 - A pad through XInput has no light, so the colours do nothing.
-- The remaster also has a shortcut for each power while the button of the glyphs is
-  held. The names of those buttons are not known yet.
-- A wave does not go into the next unit.
+- A shortcut does not work while he holds a block or a monster, takes something up or uses a
+  thing. The original takes it there too.
+- After a shortcut in the air he falls straight down: what is left of his way forward was not read.
+- That the ring is deaf to a sneaking Raziel is taken from the soul's button, not read.
 - Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
   window and comes to lie in the next unit, `soundg4`
   ([unit-doorways](unit-doorways.md)).

@@ -208,7 +208,7 @@ impl TitleView {
     }
 
     /// The energy at the left, with the cost of the chosen power before it.
-    fn draw_energy(&mut self, shapes: &mut Vec<Shape>, painter: &egui::Painter, place: Place, energy: &Counter, black: f32) {
+    pub(super) fn draw_energy(&mut self, shapes: &mut Vec<Shape>, painter: &egui::Painter, place: Place, energy: &Counter, black: f32) {
         let left = MIDDLE - place.area.width() / place.line / 2.0 + energy.left as f32;
         if let Some(picture) = self.picture(ENERGY_PICTURE) {
             let to = Rect::from_min_size(place.square(left, ENERGY[0]), vec2(ENERGY[1], ENERGY[1]) * place.line);

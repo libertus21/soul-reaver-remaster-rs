@@ -380,6 +380,7 @@ mod tests {
     use super::*;
     use crate::engine::input::{InputButton, InputEvent};
     use crate::engine::monster::MonsterSetup;
+    use crate::engine::monster_hurt::THROWN;
     use crate::engine::monster_hurt::tests::wounded;
     use crate::engine::soul::Soul;
     use crate::engine::world::World;
@@ -443,6 +444,32 @@ mod tests {
         };
         assert!(hits(false) > 0);
         assert_eq!(hits(true), 0);
+    }
+
+    #[test]
+    fn the_wave_of_a_glyph_goes_over_the_next_unit_once_and_crosses_with_him() {
+        use crate::engine::glyphs::{FORCE, Wave};
+        let mut main = FrameState::new(world_with_floor(0, 0));
+        main.world.level.unit_id = Some(1);
+        tick(&mut main, 0);
+        let mut unit = beside([-3000, 0, 0], skinner());
+        let id = *unit.monsters.keys().next().expect("a monster");
+        main.wave = Wave::of(FORCE, [0; 3]);
+        for _ in 0..4 {
+            main.tick_wave();
+            main.wave_beside(&mut unit, SHIFT.map(|part| -part));
+        }
+        assert_ne!(unit.monsters[&id].state(), THROWN, "it is 2000 away");
+        for _ in 0..8 {
+            main.tick_wave();
+            main.wave_beside(&mut unit, SHIFT.map(|part| -part));
+        }
+        assert_eq!(unit.monsters[&id].state(), THROWN);
+        assert_eq!(main.wave.as_ref().map(|wave| wave.at), Some([0; 3]));
+        main.walk_into_unit(&mut unit, SHIFT.map(|part| -part));
+        let wave = main.wave.as_mut().expect("it goes on");
+        assert_eq!(wave.at, SHIFT.map(|part| -part));
+        assert!(!wave.reaches(Who { unit: 2, id }, [-3000, 0, 0]), "it was there before");
     }
 
     #[test]

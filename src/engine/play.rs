@@ -279,6 +279,7 @@ fn parse_script_button(raw: &str) -> Option<InputButton> {
         "sneak" => Some(InputButton::Sneak),
         "glyphs" => Some(InputButton::Glyphs),
         "look" => Some(InputButton::Look),
+        "map" => Some(InputButton::Map),
         _ => None,
     }
 }
@@ -3354,6 +3355,7 @@ fn open_window(
         glyphs: GlyphDisplay::default(),
         glyph_skin: None,
         spiral_frame: 0,
+        menu_frames: 0.0,
         title_menu: options.title.then(|| Title::open(&options.bigfile, settings.clone(), shelf(options))),
         title_view: None,
         settings,
@@ -4186,6 +4188,8 @@ struct PlayApp {
     /// How the ring looks, once it is asked for.
     glyph_skin: Option<glyph_display::Skin>,
     spiral_frame: u64,
+    /// The frames of the display that a pause has lasted and nothing has shown yet.
+    menu_frames: f32,
     /// The title and the main menu, until a game starts, and what draws them.
     title_menu: Option<Title>,
     title_view: Option<TitleView>,
@@ -4980,6 +4984,7 @@ impl PlayApp {
 
     fn set_mode(&mut self, mode: CameraMode) {
         self.mode = mode;
+        self.frame.forgets_ring();
         for button in InputButton::ALL {
             self.frame.queue_input(InputEvent::release(button));
         }
@@ -4995,7 +5000,7 @@ impl PlayApp {
         if let Some(ending) = &self.ending {
             return backend.draw_page(&mut view.show_ending(backend, ending, size), 0.0);
         }
-        let mut layer = view.show(backend, title, None, size);
+        let mut layer = view.show(backend, title, None, None, size);
         backend.draw_page(&mut layer, title.black())
     }
 
@@ -5182,6 +5187,7 @@ impl PlayApp {
     fn let_go(&mut self) {
         self.keys = CameraKeys::default();
         self.frame.set_stick([0; 2]);
+        self.frame.forgets_ring();
         for button in InputButton::ALL {
             self.frame.queue_input(InputEvent::release(button));
         }
@@ -5703,7 +5709,9 @@ impl ApplicationHandler for PlayApp {
                         let realm = self.frame.realm();
                         (0..frames).for_each(|_| self.compass.tick(realm.morph_time(), realm.morph_type() != 0));
                         (0..frames).for_each(|_| self.glyphs.tick(self.frame.ring(), self.frame.took_energy()));
+                        (0..self.menu_frames as u32).for_each(|_| self.glyphs.tick_pause());
                     }
+                    self.menu_frames = self.menu_frames.fract();
                     let health = bar.map(|_| &self.spiral);
                     let turn = self.frame.follow_view().map_or(0.0, |view| compass::turn(view.eye, view.target));
                     let compass = bar.filter(|_| self.settings.compass).map(|_| (self.compass, turn, self.glyphs.compass()));
@@ -5720,7 +5728,7 @@ impl ApplicationHandler for PlayApp {
                     let shown = Shown { health, compass, black: self.frame.fade().black(), spoken: text, advice, mark, glyphs, glyphs_at, energy };
                     let drawn = if let (Some(title), 1.., 1..) = (&self.title_menu, size.width, size.height) {
                         let view = self.title_view.get_or_insert_with(|| TitleView::new(backend, &self.bigfile));
-                        let mut layer = view.show(backend, title, health, [size.width, size.height]);
+                        let mut layer = view.show(backend, title, health, shown.energy.as_ref(), [size.width, size.height]);
                         backend.draw_under(&scene, [0.0, 0.0, size.width as f32, size.height as f32], &mut layer)
                     } else if shown.is_empty() || size.width == 0 || size.height == 0 {
                         backend.draw(&scene)
@@ -5781,6 +5789,7 @@ impl ApplicationHandler for PlayApp {
         }
         if let Some(title) = &mut self.title_menu {
             let mut order = title.tick(dt);
+            self.menu_frames += dt * 30.0;
             self.last_dt = 0.0;
             if let Some(Order::Load(slot)) = order {
                 let memory = Memory::load(&shelf(&self.options).file(slot));

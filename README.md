@@ -17,7 +17,7 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 90%** `█████████░` · **1:1 with the original: 84%** `████████░░`
+**Playable: 90%** `█████████░` · **1:1 with the original: 85%** `████████░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
@@ -28,13 +28,13 @@ Soul Reaver 1:
 | [Combat and weapons](docs/state.md#combat-and-weapons) | `██████████` | 100% | 100% | 15 · 0 · 0 |
 | [Monsters](docs/state.md#monsters) | `██████████` | 100% | 100% | 26 · 0 · 0 |
 | [Bosses](docs/state.md#bosses) | `██████████` | 100% | 100% | 7 · 0 · 0 |
-| [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `████████░░` | 85% | 71% | 5 · 2 · 0 |
+| [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `█████████░` | 92% | 85% | 6 · 1 · 0 |
 | [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `██████░░░░` | 65% | 40% | 4 · 5 · 1 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 130 lines** | | **90%** | **84%** | 110 · 15 · 5 |
+| **All 130 lines** | | **90%** | **85%** | 111 · 14 · 5 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.
@@ -135,6 +135,7 @@ These are the keys of the original. The options of the game change them, and an 
 | Right click on the run | put the camera behind him; held in the air, go round him |
 | `E` held | drink souls |
 | `Tab` | the ring of the glyphs: `A` and `D` turn it, a left click uses the power. It begins at the shift between realms |
+| `Tab` held, and another | a power at once: `Space` force, left click stone, `E` sound, `Ctrl` water, `Q` fire, right click sunlight, `C` the shift |
 | `Esc` | pause, options and saving |
 
 ## Original and Plus

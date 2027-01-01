@@ -132,13 +132,13 @@ The keyboard item of `0x121` opens a page with a line for each action. `keys.rs`
 | The mouse turns the camera without any button held | CONFIRMED |
 
 - The mouse is held in the window while he is played, and free in the menus.
-- `Tab` opens the ring of the [glyphs](glyphs.md).
+- `Tab` opens the ring of the [glyphs](glyphs.md). Held, the other keys use a power at once.
 - The keys are in `.sr1_settings.txt`, by the number of the action.
 
 The pad's item opens the same page for its buttons ([pad](pad.md) §2).
 
 ## 8. What the engine does not have yet
 
-- These items show as not ready: the map and the page of the shortcuts among the keys.
+- This item shows as not ready: the page of the shortcuts among the keys.
 - There is no launcher, so both ways out close the window.
 - The version of the game in the corner, the company logos and the intro film.

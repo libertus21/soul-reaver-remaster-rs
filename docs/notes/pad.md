@@ -27,7 +27,7 @@ long to say no. Without the focus of the window the pad does nothing (both ours)
 | `LT`, view | crouch, the ring of the [glyphs](glyphs.md) |
 | `RB` | sneak |
 | `RT` | [look around](look.md) |
-| `LB` | map: the engine does not have it yet |
+| `LB` | map: the engine has none yet. With the button of the glyphs held, it shifts realm |
 | menu | pause |
 
 In the menus `A` accepts and `B` goes back. That the menu button accepts there

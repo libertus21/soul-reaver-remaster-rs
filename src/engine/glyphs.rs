@@ -2,6 +2,7 @@
 //! it, and the wave that goes out from him (`docs/notes/glyphs.md`).
 
 use crate::engine::glows::Shape;
+use crate::engine::frame::afar::Who;
 use crate::engine::live::LiveId;
 use crate::engine::monster_fight::Play;
 use crate::engine::player_physics::TIME_MULT_PER_TICK;
@@ -202,7 +203,7 @@ pub struct Wave {
     pub ticks: u64,
     light: Light,
     /// What it has reached: it does its work once.
-    reached: Vec<LiveId>,
+    reached: Vec<Who>,
 }
 
 impl Wave {
@@ -217,14 +218,23 @@ impl Wave {
         self.ticks as f32 / 2.0
     }
 
-    /// One tick. Returns whether it goes on.
-    pub fn tick(&mut self) -> bool {
+    /// One tick.
+    pub fn tick(&mut self) {
         self.ticks += 1;
-        !self.light.done(self.frames())
+    }
+
+    /// Whether it has come to its end.
+    pub fn over(&self) -> bool {
+        self.light.done(self.frames())
+    }
+
+    /// The same as seen from a unit that is `shift` away.
+    pub fn travels(&mut self, shift: [i32; 3]) {
+        self.at = std::array::from_fn(|axis| self.at[axis] + shift[axis]);
     }
 
     /// Whether it comes to `id` at `place` now. It is lower than it is wide.
-    pub fn reaches(&mut self, id: LiveId, place: [i32; 3]) -> bool {
+    pub fn reaches(&mut self, id: Who, place: [i32; 3]) -> bool {
         let gap = [0, 1, 2].map(|axis| i64::from(place[axis] - self.at[axis]));
         let away = crate::engine::player_health::approx_distance(gap[0], gap[1]);
         let near = away <= self.light.size(self.frames()).0 as i64;
@@ -236,6 +246,9 @@ impl Wave {
     }
 
     pub fn shape(&self) -> Option<Shape> {
+        if self.over() {
+            return None;
+        }
         self.light.shape(&[Place::level(self.at)], self.frames(), self.ticks / 2)
     }
 }
@@ -289,15 +302,17 @@ pub(crate) mod tests {
     #[test]
     fn a_wave_reaches_each_thing_once_and_not_far_above() {
         let mut wave = Wave::of(FORCE, [0; 3]).expect("wave");
-        let ids: Vec<_> = (1..4).map(|index| LiveId { index, generation: 1 }).collect();
+        let ids: Vec<_> = (1..4).map(|index| Who { unit: 1, id: LiveId { index, generation: 1 } }).collect();
         let places = [[2000, 0, 0], [0, 2000, 4600], [0, 7000, 0]];
         let mut seen = Vec::new();
-        while wave.tick() {
+        while !wave.over() {
+            wave.tick();
             let now = wave.ticks;
             seen.extend((0..3).filter(|&index| wave.reaches(ids[index], places[index])).map(|index| (index, now)));
         }
         // 1875 as the game measures it, at 512 a frame.
         assert_eq!((seen, wave.ticks), (vec![(0, 8)], 21));
+        assert!(wave.shape().is_none());
         assert!(Wave::of(SHIFT, [0; 3]).is_none());
     }
 }
