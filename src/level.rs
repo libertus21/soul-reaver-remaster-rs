@@ -709,6 +709,8 @@ impl TerrainGroup {
     pub const SHADE: u16 = 8;
     pub const FIRE: u16 = 0x20;
     pub const SUN: u16 = 0x50;
+    /// A wall with one of these does to who touches it what the ground does.
+    pub const HARMS: u16 = 0xE0;
     pub const WATER: u16 = 0x80;
     /// He does not take hold of its edges (`docs/notes/ledges.md`).
     pub const NO_HOLD: u16 = 0x8000;

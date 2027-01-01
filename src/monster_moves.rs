@@ -320,6 +320,8 @@ pub struct MonsterMoves {
     pub postures: Vec<Vec<Vec<[i32; 3]>>>,
     /// The same of its bone 3.
     pub spines: Vec<Vec<[i32; 3]>>,
+    /// The same of its bone 1.
+    pub hips: Vec<Vec<[i32; 3]>>,
     /// The record of the clip it stands with.
     pub stands: Option<usize>,
     /// How high its bone 1 is above its root at rest: the water check's point.
@@ -452,7 +454,7 @@ impl MonsterMoves {
         for (centre, radius) in &mut self.body {
             (*centre, *radius) = (centre.map(sized), sized(*radius));
         }
-        self.postures.iter_mut().flatten().chain(&mut self.spines).flatten().for_each(|at| *at = at.map(sized));
+        self.postures.iter_mut().flatten().chain(&mut self.spines).chain(&mut self.hips).flatten().for_each(|at| *at = at.map(sized));
         self.pelvis = sized(self.pelvis);
         self.impaled_at = self.impaled_at.map(sized);
         self.hung.values_mut().flatten().for_each(|at| *at = at.map(sized));
@@ -551,11 +553,11 @@ impl MonsterMoves {
             keys.as_ref()?.iter().map(|bones| flesh.iter().map(|sphere| place(bones, sphere)).collect()).collect::<Option<Vec<_>>>()
         };
         let postures = numbers.iter().map(|clip| posture(clip).unwrap_or_default()).collect();
-        let spine = |clip: &Option<usize>| {
+        let path = |clip: &Option<usize>, bone: usize| {
             let keys = posed.get(&(*clip)?)?.as_ref()?;
-            keys.iter().map(|bones| Some(bones.get(3)?.translation.map(|axis| axis.round() as i32))).collect::<Option<Vec<_>>>()
+            keys.iter().map(|bones| Some(bones.get(bone)?.translation.map(|axis| axis.round() as i32))).collect::<Option<Vec<_>>>()
         };
-        let spines = numbers.iter().map(|clip| spine(clip).unwrap_or_default()).collect();
+        let [hips, spines] = [1, 3].map(|bone| numbers.iter().map(|clip| path(clip, bone).unwrap_or_default()).collect());
         let stands = table.and_then(|table| table.idle_anim());
         let hands = [HANDS, HANDS + 1].map(|at| data.get(record + at).map_or(0, |&hand| usize::from(hand))).map(|hand| (hand, bone(hand)));
         let armed = u32_at(data, record + 0x10).is_some_and(|flags| [HUNTER as usize, WORSHIPPER as usize].contains(&flags));
@@ -626,7 +628,7 @@ impl MonsterMoves {
         let pierced = (usize::from(*data.get(record + 0x25)?), [i64::from(*data.get(record + 0x26)?), i64::from(*data.get(record + 0x27)?)]);
         let aura = crate::engine::monster_ghost::aura(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { den, postures, spines, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {
@@ -642,6 +644,12 @@ impl MonsterMoves {
     /// Its bone 3 at a time of that clip, in the model's frame.
     pub fn spine_at(&self, anim: usize, time: i64) -> Option<[i32; 3]> {
         let (from, to, between) = self.keys_at(&self.spines, anim, time)?;
+        Some(between(from, to))
+    }
+
+    /// The same of its bone 1.
+    pub fn hip_at(&self, anim: usize, time: i64) -> Option<[i32; 3]> {
+        let (from, to, between) = self.keys_at(&self.hips, anim, time)?;
         Some(between(from, to))
     }
 

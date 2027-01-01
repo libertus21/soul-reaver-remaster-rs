@@ -755,6 +755,14 @@ impl CollisionMesh {
         crossed.map(|(_, flags)| *flags)
     }
 
+    /// The flags of the walls that a body runs into or stands against whose spheres go from
+    /// `was` to `now`, if they have any of `which`.
+    pub fn met_flags(&self, was: &[([i32; 3], i32)], now: &[([i32; 3], i32)], which: u16) -> Vec<u16> {
+        let flagged = self.sight.iter().zip(&self.sight_flags).filter(|(face, flags)| **flags & which != 0 && !is_floor(face));
+        let meets = |face: &[[i32; 3]; 3]| was.iter().zip(now).any(|(&(before, _), &(at, radius))| pushed_off(face, before.map(f64::from), at.map(f64::from), f64::from(radius)).is_some());
+        flagged.filter(|(face, _)| meets(face)).map(|(_, flags)| *flags).collect()
+    }
+
     /// How far along the line from `from` to `to` the first face is, as a part
     /// of its length.
     pub fn line_hit(&self, from: [i32; 3], to: [i32; 3]) -> Option<f64> {
@@ -1720,6 +1728,8 @@ mod tests {
         assert_eq!((room.ground(0, 0, 10), room.ground(0, 0, -10)), (Some((0, 0x40)), None));
         assert_eq!(room.line_flags([0, 0, 100], [0, 99, 100]).collect::<Vec<_>>(), [0x20]);
         assert_eq!(room.line_flags([0, 0, 100], [0, 40, 100]).count(), 0);
+        let meets = |far, which| room.met_flags(&[([0, 0, 100], 20)], &[([0, far, 100], 20)], which);
+        assert_eq!((meets(99, 0xE0), meets(99, 0x40), meets(20, 0xE0)), (vec![0x20], vec![], vec![]));
         assert_eq!(room.union_walls(&CollisionMesh::default()).line_flags([0, 0, 100], [0, 99, 100]).count(), 1);
         assert_eq!(CollisionMesh::of_room(&vertices, &[[0, 1, 2]], &[]).ground(0, 0, 10), Some((0, 0)));
     }

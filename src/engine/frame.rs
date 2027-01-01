@@ -3433,6 +3433,9 @@ impl FrameState {
                 lair::feels_bars(brain, &gates, bars, &was, object.position, act.step, body);
             }
             let posed = !was.is_empty() && brain.is_solid();
+            let wanted = [object.position[0] + act.step[0], object.position[1] + act.step[1], object.position[UP]];
+            // A wall in the sun burns it too.
+            let brushed = if act.step == [0; 2] || was.is_empty() { Vec::new() } else { self.world.monster_walls().met_flags(&was, &brain.body(wanted), TerrainGroup::HARMS) };
             if brain.swims() {
                 // It has gone where it goes.
             } else if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
@@ -3466,16 +3469,15 @@ impl FrameState {
             }
             // `MON_CheckEnvironment`: its bone 1 at or under the surface is in
             // the water (`vampire-deaths.md`).
-            let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
             let dry = brain.setup.model_flags & AQUATIC != 0 || brain.is_rahab();
-            let wet = !dry && water.is_some_and(|water| object.position[UP] + pelvis <= water);
+            let wet = !dry && water.is_some_and(|water| brain.hip(object.position[UP]) <= water);
             // Out of the water the ground under it counts, if nobody holds it.
             let depth = if brain.flying() { FLYING_OVER } else { ON_FEET };
             let ground = (!dry && !wet && !brain.held()).then(|| ground_exposures(self.world.monster_walls(), sun, object.position, depth));
             let near = hazards.iter().flat_map(|(hazard, at)| hazard.reaches([0, 1, 2].map(|axis| at[axis] - object.position[axis])));
             let near = near.filter(|&what| !wet || what != Exposure::Fire);
             let hidden = brain.lurk.is_hidden();
-            for what in wet.then_some(Exposure::Water).into_iter().chain(ground.into_iter().flatten()).chain(near).filter(|_| !hidden) {
+            for what in wet.then_some(Exposure::Water).into_iter().chain(ground.into_iter().flatten()).chain(brushed.into_iter().flat_map(|flags| Exposure::of_ground(flags, sun))).chain(near).filter(|_| !hidden) {
                 if brain.exposed(what) {
                     wounds.extend(brain.own_wound(*id, WORLD_DROPS));
                 }
@@ -3728,19 +3730,25 @@ impl FrameState {
         let limp = self.monsters.iter().filter(|(id, brain)| brain.limp() && !waits(**id, brain) && !self.flights.contains_key(id));
         let limp: Vec<LiveId> = limp.filter(|(id, brain)| hangs(**id, brain)).map(|(id, _)| *id).collect();
         self.flights.extend(limp.into_iter().map(|id| (id, Flight::dropped())));
+        // One that drowns in his hands goes down too.
+        for (&id, _) in self.monsters.iter().filter(|(_, brain)| brain.sinks_drowned() && brain.entry_pending()) {
+            self.flights.entry(id).or_insert_with(Flight::dropped);
+        }
         let ids: Vec<LiveId> = self.flights.keys().copied().collect();
-        let sun = self.sun();
+        let (sun, water) = (self.sun(), self.world.level.water.filter(|_| !spectral));
         for id in ids {
             let (Some(brain), Ok(object), Some(flight)) = (self.monsters.get_mut(&id), self.live.get_mut(id), self.flights.get_mut(&id)) else {
                 self.flights.remove(&id);
                 continue;
             };
-            let limp = brain.limp();
+            let limp = brain.limp() || brain.sinks_drowned();
             if !limp && !brain.flying() && !brain.entry_pending() && !flight.leaps {
                 self.flights.remove(&id);
                 continue;
             }
             let from = object.position;
+            let dry = brain.setup.model_flags & AQUATIC != 0 || brain.is_rahab();
+            flight.wades(!dry && water.is_some_and(|water| brain.hip(from[UP]) <= water));
             let travel = flight.step();
             let across = [travel[0], travel[1], 0];
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
@@ -3780,7 +3788,7 @@ impl FrameState {
                     let length = f64::from(travel[0]).hypot(f64::from(travel[1])).max(1.0);
                     let past = (length + 2.0 * f64::from(radius)) / length;
                     let end = [0, 1, 2].map(|axis| centre[axis] + (f64::from(across[axis]) * past) as i32);
-                    for what in walls.line_flags(centre, end).flat_map(|flags| Exposure::of_ground(flags, sun)) {
+                    for what in walls.line_flags(centre, end).filter(|flags| flags & TerrainGroup::HARMS != 0).flat_map(|flags| Exposure::of_ground(flags, sun)) {
                         if brain.exposed(what) {
                             wound = brain.own_wound(id, WORLD_DROPS);
                         }
@@ -11747,6 +11755,40 @@ pub(crate) mod tests {
             // The throw came before the stun began, so its health comes back in the air.
             assert!(!stunned && frame.monsters[&vampire].health() > 0);
         }
+    }
+
+    #[test]
+    fn a_vampire_thrown_into_the_water_sinks_and_gets_up_when_it_is_gone() {
+        use crate::engine::monster_hurt::DEAD;
+        let (mut frame, torch, vampire) = with_torch(true, 1500);
+        frame.player_held = None;
+        frame.weapons.remove(&torch);
+        // A pool 2000 deep, with its water 500 under the brink.
+        frame.world.collision = floor_mesh(&[(0, -5000, 5000, -5000, 1000), (-2000, -5000, 5000, 1000, 9000)]);
+        frame.world.level.water = Some(-500);
+        let mut brain = crate::engine::monster_hurt::tests::wounded(0x42);
+        let moves = std::sync::Arc::make_mut(brain.setup.moves.as_mut().expect("moves"));
+        moves.variants[0].vulns.water = 3;
+        moves.pelvis = 300;
+        frame.monsters.insert(vampire, brain);
+        tick(&mut frame, 5);
+        frame.throw_monster(vampire, 0x400, [crate::engine::grip::THROW_POWER, crate::engine::grip::THROW_LIFT]);
+        let at = |frame: &FrameState| frame.live.get(vampire).expect("live").position;
+        let mut index = 6;
+        while !frame.monsters[&vampire].defeated() && index < 200 {
+            tick(&mut frame, index);
+            index += 1;
+        }
+        let drowns = at(&frame);
+        assert!((-1000..-700).contains(&drowns[2]) && drowns[1] > 2000, "where its bone 1 is under: {drowns:?}");
+        (index..index + 20).for_each(|index| tick(&mut frame, index));
+        let sinks = at(&frame);
+        assert!((sinks[1] - drowns[1]).abs() < 60 && (150..260).contains(&(drowns[2] - sinks[2])), "{drowns:?} {sinks:?}");
+        (index + 20..index + 400).for_each(|index| tick(&mut frame, index));
+        assert_eq!((at(&frame)[2], frame.monsters[&vampire].state()), (-2000, DEAD), "on the bottom");
+        frame.world.level.water = None;
+        (index + 400..index + 1000).for_each(|index| tick(&mut frame, index));
+        assert!(!frame.monsters[&vampire].defeated(), "{}", frame.monsters[&vampire].state());
     }
 
     #[test]

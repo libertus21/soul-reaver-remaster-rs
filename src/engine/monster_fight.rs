@@ -830,6 +830,12 @@ impl MonsterBrain {
         self.placed(position, bone)
     }
 
+    /// How high its bone 1 is when it stands `at` a height: the point that the water reaches.
+    pub fn hip(&self, at: i32) -> i32 {
+        let moves = self.setup.moves.as_ref();
+        at + moves.map_or(0, |moves| self.posed(|anim, time| moves.hip_at(anim, time)).map_or(moves.pelvis, |hip| hip[2]))
+    }
+
     /// Its right or left hand, as its clip has it or as it is at rest.
     pub fn grip(&self, hand: usize) -> [[i32; 4]; 3] {
         let moves = self.setup.moves.as_ref();

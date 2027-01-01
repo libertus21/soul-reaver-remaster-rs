@@ -5,9 +5,11 @@ use crate::engine::blood::{Bleeding, Blood, Flow, Wound};
 use crate::engine::dissolve::Dissolving;
 use crate::engine::drinking::POSSESSED;
 use crate::engine::glyphs;
+use crate::engine::kain::Drone;
 use crate::engine::live::LiveId;
 use crate::engine::memory::Wounds;
 use crate::engine::monster::MonsterBrain;
+use crate::engine::monster_fight::Play;
 use crate::engine::monster_ghost::{FLEEING, SHAKE, TIMID};
 use crate::engine::perception::{self, Sensed};
 use crate::engine::player_physics::TIME_MULT_PER_TICK;
@@ -380,14 +382,23 @@ impl MonsterBrain {
         self.corpse() && self.state() == DEAD && !self.hurt.rising
     }
 
-    /// Placed drowned, and now the surface of the water is under it.
+    /// The water killed it: it sinks to the ground, also once it is dead.
+    pub fn sinks_drowned(&self) -> bool {
+        self.drowned() && matches!(self.state(), DYING | DEAD) && !self.hurt.rising
+    }
+
+    fn drowned(&self) -> bool {
+        self.hurt.cause == Some(Exposure::Water) || self.corpse() && self.setup.death == DROWNED
+    }
+
+    /// It lies drowned, and now the surface of the water is under it.
     pub fn dries(&self, height: i32, water: Option<i32>) -> bool {
-        self.corpse() && !self.hurt.rising && self.setup.death == DROWNED && self.stays_dead() && water.is_none_or(|water| water < height)
+        self.state() == DEAD && !self.hurt.rising && self.drowned() && self.stays_dead() && water.is_none_or(|water| water < height)
     }
 
     /// `0x100001B`: the weapon is pulled out of the dead body, which gets up.
     pub fn pull_out(&mut self) {
-        if self.state() == DEAD && self.hurt.kept && !self.hurt.rising {
+        if self.state() == DEAD && self.stays_dead() && !self.hurt.rising {
             self.hurt = Hurt { rising: true, ..Hurt::default() };
             if !self.play_action(RISE, false) {
                 self.stand();
@@ -447,10 +458,9 @@ impl MonsterBrain {
         if !burns {
             self.hurt.burns_until = 0;
         }
-        // A body just thrown is not reached yet. In the air the water has to
-        // wait until it lands, because here nothing sinks.
-        let leaving = self.state() == THROWN && (!burns || self.entry_pending());
-        if self.defeated() || self.petrified() || self.state() == HARMED || self.hurt.cause.is_some() || leaving {
+        // A body just thrown is not reached yet. One that flies in flames still drowns.
+        let leaving = self.state() == THROWN && self.entry_pending();
+        if self.defeated() || self.petrified() || self.state() == HARMED || self.hurt.cause.is_some() && burns || leaving {
             return false;
         }
         match self.fears(exposure) {
@@ -751,6 +761,12 @@ impl MonsterBrain {
         }
     }
 
+    /// What it sounds like as long as it drowns.
+    pub(super) fn chokes(&self) -> Option<Drone> {
+        let drowns = self.state() == DYING && !self.entry_pending() && self.hurt.cause == Some(Exposure::Water);
+        drowns.then_some(Drone { sound: 0x23, pitch: 600, volume: 80, reach: 10000, grows: false })
+    }
+
     /// How far its dead body is gone, 4096 for all.
     fn wasted(&self) -> Option<i32> {
         let wastes = self.lifeless() && !self.stays_dead() && !self.has_left();
@@ -1037,9 +1053,9 @@ impl MonsterBrain {
             // passed, and lies dead when that clip ends.
             DYING if self.hurt.cause.is_some() => {
                 let falling = shown.is_some() && shown == self.action(FALL);
-                if falling && !playing {
-                    self.switch(DEAD);
-                } else if !falling && self.clock() > self.hurt.falls_at && !self.play_action(FALL, false) {
+                // It writhes to the end of the clip's round.
+                let turns = !falling && (!playing || self.fight.play.as_mut().is_none_or(Play::laps));
+                if falling && !playing || turns && self.clock() > self.hurt.falls_at && !self.play_action(FALL, false) {
                     self.switch(DEAD);
                 }
             }
@@ -1267,18 +1283,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_flight_the_water_does_not_reach_it() {
+    fn in_flight_the_water_drowns_it_and_it_gets_up_when_the_water_goes() {
         let (mut brain, mut position) = (drownable(0x42), [0; 3]);
         brain.take_blow(position, blow(-300, 0x3000));
         run(&mut brain, &mut position, 1);
         brain.grab(0);
         run(&mut brain, &mut position, 2);
         brain.throw();
+        assert!(!brain.exposed(Exposure::Water), "it has not left his hand");
         run(&mut brain, &mut position, 1);
-        assert!(!brain.exposed(Exposure::Water));
-        brain.land(-20);
+        assert!(brain.exposed(Exposure::Water) && brain.sinks_drowned() && brain.drone().is_none());
         run(&mut brain, &mut position, 1);
-        assert!(brain.exposed(Exposure::Water), "it dies once it lands");
+        assert_eq!(brain.drone().map(|drone| drone.sound), Some(0x23));
+        run(&mut brain, &mut position, 300);
+        assert!(brain.state() == DEAD && brain.sinks_drowned() && brain.drone().is_none());
+        assert!(brain.soul().is_some() && brain.charred());
+        assert!(!brain.dries(0, Some(100)) && brain.dries(0, Some(-1)));
+        brain.pull_out();
+        assert!(!brain.sinks_drowned() && !brain.charred() && brain.health() > 0);
     }
 
     #[test]
