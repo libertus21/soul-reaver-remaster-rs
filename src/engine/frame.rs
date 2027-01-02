@@ -147,6 +147,7 @@ const WAITS: u32 = 8;
 
 pub mod gate;
 pub mod bars;
+mod carries;
 pub mod arms;
 mod death;
 pub mod posture;
@@ -341,7 +342,7 @@ use crate::engine::daytime::{Daytime, Phase};
 use crate::level::{TerrainGroup, Who};
 use crate::engine::blocks::{self, Block, Doing, Hold};
 use crate::engine::pickups::{Energy, Pickup};
-use crate::engine::movers::Mover;
+use crate::engine::movers::{Mover, Ride};
 use crate::engine::picture::{Fade, Shake};
 use crate::engine::cast::{Cast, CastOrder, Manner};
 use crate::engine::gaze::{Gaze, Tilt};
@@ -718,28 +719,42 @@ fn step_ahead(at: [i32; 3], angle: i64, distance: i64) -> [i32; 2] {
     [at[HORIZONTAL_A] + part(radians.cos()), at[HORIZONTAL_B] + part(radians.sin())]
 }
 
+/// What there is around a monster besides its level: the terrain of other units, and
+/// the solid things near it.
+#[derive(Clone, Copy, Default)]
+struct Around<'a> {
+    beyond: Option<&'a CollisionMesh>,
+    things: &'a [&'a CollisionMesh],
+}
+
+/// The floor at a place under `top`: that of the level, or of a thing that stands on it.
+fn floor_at(walls: &CollisionMesh, around: Around<'_>, at: [i32; 3], top: i32) -> Option<i32> {
+    let ground = |mesh: &CollisionMesh| mesh.ground_height(at[HORIZONTAL_A], at[HORIZONTAL_B], top);
+    let level = ground(walls).or_else(|| around.beyond.and_then(&ground));
+    level.into_iter().chain(around.things.iter().filter_map(|thing| ground(thing))).max()
+}
+
 /// Move a monster by its clip's step: stopped by walls and at the edge of the
 /// floor.
-fn monster_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], step: [i32; 2], body: Body) -> [i32; 3] {
+fn monster_step(walls: &CollisionMesh, around: Around<'_>, from: [i32; 3], step: [i32; 2], body: Body) -> [i32; 3] {
     let mut delta = [0; 3];
     delta[HORIZONTAL_A] = step[0];
     delta[HORIZONTAL_B] = step[1];
-    let joined = beyond.filter(|beyond| beyond.has_walls()).map(|beyond| walls.joined_near(from, beyond::WALL_REACH, beyond));
-    footed(walls, beyond, from, joined.as_ref().unwrap_or(walls).sweep(from, delta, body)).unwrap_or(from)
+    let joined = around.beyond.filter(|beyond| beyond.has_walls()).map(|beyond| walls.joined_near(from, beyond::WALL_REACH, beyond));
+    let to = joined.as_ref().unwrap_or(walls).sweep(from, delta, body);
+    let to = around.things.iter().fold(to, |to, thing| thing.sweep(from, [0, 1, 2].map(|axis| to[axis] - from[axis]), body));
+    footed(walls, around, from, to).unwrap_or(from)
 }
 
 /// The height of `at`, or that of the floor that it would be under.
-fn over_floor(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, at: [i32; 3]) -> i32 {
-    let ground = |mesh: &CollisionMesh| mesh.ground_height(at[HORIZONTAL_A], at[HORIZONTAL_B], at[UP] + MONSTER_STEP_HEIGHT).filter(|_| mesh.has_ground());
-    at[UP].max(ground(walls).or_else(|| beyond.and_then(&ground)).unwrap_or(at[UP]))
+fn over_floor(walls: &CollisionMesh, around: Around<'_>, at: [i32; 3]) -> i32 {
+    at[UP].max(floor_at(walls, around, at, at[UP] + MONSTER_STEP_HEIGHT).unwrap_or(at[UP]))
 }
 
 /// `to` on its floor, if one is near enough to that of `from`.
-fn footed(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3], mut to: [i32; 3]) -> Option<[i32; 3]> {
+fn footed(walls: &CollisionMesh, around: Around<'_>, from: [i32; 3], mut to: [i32; 3]) -> Option<[i32; 3]> {
     if walls.has_ground() {
-        let top = to[UP].saturating_add(MONSTER_STEP_HEIGHT);
-        let ground = |mesh: &CollisionMesh| mesh.ground_height(to[HORIZONTAL_A], to[HORIZONTAL_B], top);
-        let ground = ground(walls).or_else(|| beyond.and_then(&ground));
+        let ground = floor_at(walls, around, to, to[UP].saturating_add(MONSTER_STEP_HEIGHT));
         to[UP] = ground.filter(|ground| *ground >= from[UP].saturating_sub(MONSTER_STEP_HEIGHT))?;
     }
     Some(to)
@@ -747,16 +762,19 @@ fn footed(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, from: [i32; 3],
 
 /// The same with its spheres where its clip has them, which were at `was` before. They
 /// also meet the walls when only the clip moves them.
-fn body_step(walls: &CollisionMesh, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, was: &[([i32; 3], i32)], from: [i32; 3], step: [i32; 2]) -> [i32; 3] {
+fn body_step(walls: &CollisionMesh, around: Around<'_>, brain: &MonsterBrain, was: &[([i32; 3], i32)], from: [i32; 3], step: [i32; 2]) -> [i32; 3] {
     let straight = [from[0] + step[0], from[1] + step[1], from[2]];
     // One that flies keeps its height, but does not go under a floor.
-    let footed = |to: [i32; 3]| if brain.flies() { Some([to[0], to[1], over_floor(walls, beyond, to)]) } else { footed(walls, beyond, from, to) };
+    let footed = |to: [i32; 3]| if brain.flies() { Some([to[0], to[1], over_floor(walls, around, to)]) } else { footed(walls, around, from, to) };
     let to = if step == [0; 2] { from } else { footed(straight).unwrap_or(straight) };
     let body = brain.body(to);
     let by = walls.bumped(was, &body).map_or([0; 3], |bump| bump.by);
-    let moved: Vec<_> = body.iter().map(|&(at, radius)| ([0, 1, 2].map(|axis| at[axis] + by[axis]), radius)).collect();
-    let more = beyond.and_then(|beyond| beyond.bumped(was, &moved)).map_or([0; 3], |bump| bump.by);
-    let by = [by[0] + more[0], by[1] + more[1]];
+    let by = around.beyond.into_iter().chain(around.things.iter().copied()).fold(by, |by, mesh| {
+        let moved: Vec<_> = body.iter().map(|&(at, radius)| ([0, 1, 2].map(|axis| at[axis] + by[axis]), radius)).collect();
+        let more = mesh.bumped(was, &moved).map_or([0; 3], |bump| bump.by);
+        [0, 1, 2].map(|axis| by[axis] + more[axis])
+    });
+    let by = [by[0], by[1]];
     if step == [0; 2] && by == [0; 2] {
         return from;
     }
@@ -3555,11 +3573,13 @@ impl FrameState {
             } else if act.step != [0; 2] || posed && !brain.duty() && act.place.is_none() {
                 let ghost = brain.is_ghost() == Some(true);
                 let walls = bars.filter(|_| ghost).map_or(self.world.monster_walls(), |[_, rest]| rest);
-                let beyond = self.grounds.get(id).map(|ground| &ground.mesh);
+                // A scene takes it through things, and so does being a ghost.
+                let things = if brain.duty() || ghost { Vec::new() } else { carries::things_near(self.solids.iter(), |thing| self.cast.away(thing), object.position) };
+                let around = Around { beyond: self.grounds.get(id).map(|ground| &ground.mesh), things: &things };
                 let mut to = if posed {
-                    body_step(walls, beyond, brain, &was, object.position, act.step)
+                    body_step(walls, around, brain, &was, object.position, act.step)
                 } else {
-                    monster_step(walls, beyond, object.position, act.step, body)
+                    monster_step(walls, around, object.position, act.step, body)
                 };
                 if bars.is_some() && !ghost && lair::blocked(&gates, object.position, to, body) {
                     to = object.position;
@@ -3572,7 +3592,7 @@ impl FrameState {
                     && let Some(passing) = Self::walks_out(&self.world.doorways, *id, object.position, to, pelvis)
                 {
                     self.passing.push(passing);
-                } else if !brain.duty() && let Some(edge) = Self::over_edge(&self.world, beyond, brain, object.position, act.step, body) {
+                } else if !brain.duty() && let Some(edge) = Self::over_edge(&self.world, around, brain, object.position, act.step, body) {
                     let angle = brain.facing() - 0x400;
                     let speed = brain.steps_off();
                     object.position = edge;
@@ -3583,7 +3603,7 @@ impl FrameState {
             }
             object.position = act.put.unwrap_or(object.position);
             if act.rises != 0 {
-                object.position[UP] = over_floor(self.world.monster_walls(), self.grounds.get(id).map(|ground| &ground.mesh), [object.position[0], object.position[1], object.position[UP] + act.rises]);
+                object.position[UP] = over_floor(self.world.monster_walls(), Around { beyond: self.grounds.get(id).map(|ground| &ground.mesh), things: &[] }, [object.position[0], object.position[1], object.position[UP] + act.rises]);
             }
             if let Some(soul) = brain.rival().filter(|_| act.eats) {
                 let sucker = Sucker { soul: soul.id, monster: me, at: object.position, waist: brain.waist(object.position), body: brain.body(object.position) };
@@ -3839,13 +3859,13 @@ impl FrameState {
     }
 
     /// Where its step takes it if the floor ends there and it goes down.
-    fn over_edge(world: &World, beyond: Option<&CollisionMesh>, brain: &MonsterBrain, from: [i32; 3], step: [i32; 2], body: Body) -> Option<[i32; 3]> {
+    fn over_edge(world: &World, around: Around<'_>, brain: &MonsterBrain, from: [i32; 3], step: [i32; 2], body: Body) -> Option<[i32; 3]> {
         if step == [0; 2] || !brain.goes_anywhere() || brain.flies() {
             return None;
         }
         let walls = world.monster_walls();
         let to = [from[0] + step[0], from[1] + step[1], from[UP]];
-        let ends = footed(walls, beyond, from, to).is_none() && walls.sweep(from, [step[0], step[1], 0], body) == to;
+        let ends = footed(walls, around, from, to).is_none() && walls.sweep(from, [step[0], step[1], 0], body) == to;
         // Its unit ends with a doorway, which is not an edge.
         let up = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
         let leaves = |door: &Doorway| door.crossed([from[0], from[1], from[UP] + up], [to[0], to[1], to[UP] + up]);
@@ -3903,7 +3923,8 @@ impl FrameState {
             let wanted = [0, 1, 2].map(|axis| from[axis] + travel[axis]);
             let posed = brain.body(from);
             let hits = |walls: &CollisionMesh| walls.bumped(&posed, &brain.body(wanted)).filter(|bump| bump.by[..2] != [0; 2]);
-            let bump = hits(walls).or_else(|| hits(&around?.mesh));
+            let things = carries::things_near(self.solids.iter(), |thing| self.cast.away(thing), from);
+            let bump = hits(walls).or_else(|| hits(&around?.mesh)).or_else(|| things.iter().find_map(|thing| hits(thing)));
             let mut to = match bump {
                 Some(bump) => [wanted[0] + bump.by[0], wanted[1] + bump.by[1], from[2]],
                 None if posed.is_empty() => walls.sweep(from, across, body),
@@ -3960,7 +3981,8 @@ impl FrameState {
             to[UP] = from[UP] + travel[UP];
             let ground = if walls.has_ground() {
                 let under = |mesh: &CollisionMesh| mesh.ground_height(to[0], to[1], from[UP].max(to[UP]) + MONSTER_STEP_HEIGHT);
-                under(walls).or_else(|| under(&around?.mesh))
+                let level = under(walls).or_else(|| under(&around?.mesh));
+                level.into_iter().chain(things.iter().filter_map(|thing| under(thing))).max()
             } else {
                 None
             };
@@ -3987,10 +4009,11 @@ impl FrameState {
         }
     }
 
-    /// The floor of another unit is right under it.
+    /// The floor of another unit is right under it, or a thing that it lies on.
     fn lies_beyond(&self, id: LiveId, at: [i32; 3]) -> bool {
-        let floor = self.grounds.get(&id).and_then(|ground| ground.mesh.ground_height(at[0], at[1], at[UP] + GROUND_PROBE_DEPTH));
-        floor.is_some_and(|floor| (at[UP] - floor).abs() <= GROUND_PROBE_DEPTH)
+        let floor = |mesh: &CollisionMesh| mesh.ground_height(at[0], at[1], at[UP] + GROUND_PROBE_DEPTH);
+        let things = carries::things_near(self.solids.iter(), |thing| self.cast.away(thing), at);
+        self.grounds.get(&id).map(|ground| &ground.mesh).into_iter().chain(things).filter_map(floor).any(|floor| (at[UP] - floor).abs() <= GROUND_PROBE_DEPTH)
     }
 
     /// The grab state: the attack button by a stunned monster in front of
@@ -4424,7 +4447,7 @@ impl FrameState {
         let end = step_ahead(at, facing + 0x800, apart);
         let mut beyond = self.floor_beyond.clone();
         beyond.take_walls(&self.walls_beyond, [0; 3], feet, beyond::WALL_REACH, false);
-        monster_step(&self.world.collision, Some(&beyond), feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
+        monster_step(&self.world.collision, Around { beyond: Some(&beyond), things: &[] }, feet, [end[0] - feet[0], end[1] - feet[1]], self.player_body)
     }
 
     /// The throw button at a monster that is well, or with a torch that is out: he
@@ -5702,13 +5725,18 @@ impl FrameState {
             let Some(block) = self.blocks.get(&id) else { continue };
             let Ok(object) = self.live.get_mut(id) else { continue };
             (object.position, object.rotation) = block.drawn();
-            self.solids.insert(id, Arc::new(block.solid()));
+            let solid = Arc::new(block.solid());
+            let before = self.solids.insert(id, Arc::clone(&solid));
+            let ride = Ride::new((was, [0; 3]), (at, [0; 3]));
             // What is stacked on it goes along, also over an edge and down.
             for &above in stacks.iter().filter(|(under, _)| *under == id).flat_map(|(_, stack)| stack) {
                 let (Some(block), Ok(object)) = (self.blocks.get_mut(&above), self.live.get_mut(above)) else { continue };
                 block.carry([0, 1, 2].map(|axis| at[axis] - was[axis]));
                 object.position = block.drawn().0;
                 self.solids.insert(above, Arc::new(block.solid()));
+            }
+            if let Some(before) = before {
+                self.move_monsters(id, [&before, &solid], &ride, true);
             }
             let falls = self.blocks.get(&id).is_some_and(Block::falls);
             let Some(hold) = self.player_hold.as_mut().filter(|hold| hold.block == id && hold.doing == Doing::Moves) else { continue };
@@ -5925,36 +5953,13 @@ impl FrameState {
     /// realm stand still: a door that is closing stays open for a spectral
     /// Raziel.
     fn tick_movers(&mut self) {
-        let plane = self.realm.world_plane();
-        let moved: Vec<LiveId> = self
-            .movers
-            .iter_mut()
-            .filter(|(_, mover)| mover.moves_in(plane))
-            .filter_map(|(&id, mover)| mover.tick(i64::from(TICK_TIME_MULT)).then_some(id))
-            .collect();
+        let realm = self.realm;
+        let time = |mover: &Mover| i64::from(TICK_TIME_MULT) * mover.pace(&realm) >> 12;
+        let moved: Vec<LiveId> = self.movers.iter_mut().filter_map(|(&id, mover)| mover.tick(time(mover)).then_some(id)).collect();
+        self.despawn_queue.extend(self.movers.iter().filter(|(_, mover)| mover.is_gone()).map(|(id, _)| *id));
         for id in moved {
             self.follow_path(id);
         }
-    }
-
-    /// Put an object where its path has it, and Raziel with it when he stands
-    /// on it.
-    fn follow_path(&mut self, id: LiveId) {
-        let Some((at, rotation)) = self.movers.get(&id).map(Mover::place) else { return };
-        let Ok(object) = self.live.get_mut(id) else { return };
-        let (was_at, was_turned) = (object.position, object.rotation);
-        (object.position, object.rotation) = (at, rotation);
-        self.set_solid(id);
-        if self.player_rides != Some(id) {
-            return;
-        }
-        let turn = i64::from(rotation[2]) - i64::from(was_turned[2]);
-        if let Some(player) = self.player.and_then(|player| self.live.get_mut(player).ok()) {
-            let away = [0, 1, 2].map(|axis| player.position[axis] - was_at[axis]);
-            let away = perception::turned(away, turn).map(|axis| ((axis + 0x800) >> 12) as i32);
-            player.position = [at[0] + away[0], at[1] + away[1], player.position[UP] + at[UP] - was_at[UP]];
-        }
-        self.player_facing = self.player_facing.map(|facing| (facing + turn) & 0xfff);
     }
 
     /// What an object on a path is solid with, where it is now.
@@ -7732,7 +7737,7 @@ impl FrameState {
             if let Some(anchor) = spawn.anchor.as_mut() {
                 spawn.position = anchor.spawn_position(&self.realm);
             }
-            let form = spawn.monster.as_ref().map_or_else(Form::default, |setup| Form { model: setup.variant.model, scale: setup.variant.scale });
+            let form = spawn.monster.as_ref().map_or_else(Form::default, |setup| Form { model: setup.variant.model, scale: setup.variant.scale, ..Form::default() });
             let object = LiveObject {
                 class: spawn
                     .class
@@ -8172,7 +8177,7 @@ pub(crate) mod tests {
         let player = frame.player().unwrap();
         frame.live.get_mut(player).unwrap().position = [107, 8, 100];
         frame.queue_spawn_with_class("lift", None, [7, 8, 100], None);
-        frame.furnish_spawn([0, 0, 512], None, Some(mover(0x0100_0000, 1, &plate)));
+        frame.furnish_spawn([0, 0, 512], None, Some(mover(0x0100_0400, 1, &plate)));
         let run = |frame: &mut FrameState, ticks: u64| {
             for _ in 0..ticks {
                 frame.frame(Duration::from_nanos(16_666_667)).unwrap();
@@ -8195,6 +8200,13 @@ pub(crate) mod tests {
         frame.realm = material;
         run(&mut frame, 40);
         assert_eq!(frame.movers[&id].frame(), 0, "and it goes on when he is back");
+        // One without the flag that takes along goes up with him, and turns under him.
+        frame.movers.insert(id, mover(0x0100_0000, 1, &plate));
+        frame.live.get_mut(player).unwrap().position = [107, 8, 100];
+        frame.player_sight_point[2] = 400;
+        run(&mut frame, 2);
+        frame.movers.get_mut(&id).unwrap().obey(PathOrder::Play(true));
+        assert_eq!(run(&mut frame, 40), [107, 8, 300]);
     }
 
     #[test]

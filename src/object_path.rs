@@ -22,11 +22,13 @@ struct RotationKey {
     turn: [i16; 4],
 }
 
-/// The position and rotation keys of one object.
+/// The position, rotation and size keys of one object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectPath {
     position: Vec<PositionKey>,
     rotation: Vec<RotationKey>,
+    /// How big it is along each of its axes, 4096 for one.
+    size: Vec<PositionKey>,
     /// How it goes on at its end: bits 2 and 4 start it again.
     pub repeats: u8,
 }
@@ -37,42 +39,39 @@ impl ObjectPath {
         let at = usize::try_from(offset).ok().filter(|at| *at != 0)?;
         let position = channel(data, at, 0, POSITION_KEY)?;
         let rotation = channel(data, at + 4, 1, ROTATION_KEY)?;
-        let repeats = position.0.or(rotation.0)?;
-        let position = position.1.iter().map(|key| PositionKey {
-            frames: i64::from(half(key, 0)),
-            at: [2, 4, 6].map(|at| i64::from(half(key, at))),
-            out: [8, 12, 16].map(|at| i64::from(word(key, at))),
-            into: [20, 24, 28].map(|at| i64::from(word(key, at))),
-        });
+        let size = channel(data, at + 8, 0, POSITION_KEY)?;
+        let repeats = position.0.or(rotation.0).or(size.0)?;
+        let places = |keys: Vec<&[u8]>| -> Vec<PositionKey> {
+            let read = |key: &&[u8]| PositionKey {
+                frames: i64::from(half(key, 0)),
+                at: [2, 4, 6].map(|at| i64::from(half(key, at))),
+                out: [8, 12, 16].map(|at| i64::from(word(key, at))),
+                into: [20, 24, 28].map(|at| i64::from(word(key, at))),
+            };
+            keys.iter().map(read).collect()
+        };
         let rotation = rotation.1.iter().map(|key| RotationKey {
             frames: i64::from(half(key, 0)),
             turn: [2, 4, 6, 8].map(|at| half(key, at)),
         });
-        Some(Self { position: position.collect(), rotation: rotation.collect(), repeats })
+        Some(Self { position: places(position.1), rotation: rotation.collect(), size: places(size.1), repeats })
     }
 
     /// How many frames it lasts: those of its positions, or of its turns when it
-    /// only turns.
+    /// only turns, or else of its sizes.
     pub fn frames(&self) -> i64 {
-        let position: i64 = self.position.iter().map(|key| key.frames).sum();
-        if self.position.is_empty() { self.rotation.iter().map(|key| key.frames).sum() } else { position }
+        let keys = if self.position.is_empty() { &self.size } else { &self.position };
+        if self.position.is_empty() && !self.rotation.is_empty() { self.rotation.iter().map(|key| key.frames).sum() } else { keys.iter().map(|key| key.frames).sum() }
     }
 
     /// Where it is at `time`, in the unit's own coordinates.
     pub fn position(&self, time: i64) -> Option<[i32; 3]> {
-        let (index, part) = find(self.position.iter().map(|key| key.frames), time)?;
-        let key = &self.position[index];
-        let Some(next) = self.position.get(index + 1).filter(|_| part > 0) else {
-            return Some(key.at.map(|axis| axis as i32));
-        };
-        let s = part * 8 / key.frames;
-        let s2 = s * s >> 15;
-        let s3 = s2 * s >> 15;
-        let (leaves, comes) = (s3 - 2 * s2 + s, s3 - s2);
-        let (to, from) = (3 * s2 - 2 * s3, 2 * s3 - 3 * s2 + 0x8000);
-        Some([0, 1, 2].map(|axis| {
-            (next.at[axis] * to + key.at[axis] * from + next.into[axis] * comes + key.out[axis] * leaves >> 15) as i32
-        }))
+        along(&self.position, time)
+    }
+
+    /// How big it is at `time` along each of its own axes, 4096 for one.
+    pub fn size(&self, time: i64) -> Option<[i32; 3]> {
+        along(&self.size, time)
     }
 
     /// How it is turned at `time`, on top of its record's rotation.
@@ -86,6 +85,23 @@ impl ObjectPath {
         };
         Some(matrix(turn))
     }
+}
+
+/// What a curve through `keys` has at `time`.
+fn along(keys: &[PositionKey], time: i64) -> Option<[i32; 3]> {
+    let (index, part) = find(keys.iter().map(|key| key.frames), time)?;
+    let key = &keys[index];
+    let Some(next) = keys.get(index + 1).filter(|_| part > 0) else {
+        return Some(key.at.map(|axis| axis as i32));
+    };
+    let s = part * 8 / key.frames;
+    let s2 = s * s >> 15;
+    let s3 = s2 * s >> 15;
+    let (leaves, comes) = (s3 - 2 * s2 + s, s3 - s2);
+    let (to, from) = (3 * s2 - 2 * s3, 2 * s3 - 3 * s2 + 0x8000);
+    Some([0, 1, 2].map(|axis| {
+        (next.at[axis] * to + key.at[axis] * from + next.into[axis] * comes + key.out[axis] * leaves >> 15) as i32
+    }))
 }
 
 /// The repeat bits and the keys of one kind; `None` in the first when there are
@@ -184,6 +200,16 @@ pub(crate) mod tests {
         // A quarter turn about z carries x to y; half way it is half of that.
         let x = |frame| path.rotation(frame * FRAME).unwrap().map(|row| (row[0] * 100.0).round());
         assert_eq!([x(0), x(5), x(10)], [[100.0, 0.0, 0.0], [71.0, 71.0, 0.0], [0.0, 100.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_path_changes_how_big_it_is() {
+        let (mut data, at) = lift(10, 200, [0, 0, 2896, 2896], 1);
+        assert_eq!(ObjectPath::parse(&data, at).unwrap().size(0), None);
+        // The keys of its place, read as sizes.
+        data.copy_within(at as usize..at as usize + 4, at as usize + 8);
+        let path = ObjectPath::parse(&data, at).unwrap();
+        assert_eq!([0, 5, 10].map(|frame| path.size(frame * FRAME)), [Some([7, 8, 100]), Some([7, 8, 200]), Some([7, 8, 300])]);
     }
 
     #[test]

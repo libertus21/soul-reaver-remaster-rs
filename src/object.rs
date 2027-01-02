@@ -413,6 +413,8 @@ pub struct Sphere {
     pub id: u8,
     pub centre: [i32; 3],
     pub radius: i32,
+    /// Raziel cannot go through it.
+    pub stops: bool,
 }
 
 /// The collision spheres of every bone (`docs/notes/player-combat.md` section 4).
@@ -431,7 +433,8 @@ pub fn spheres(bytes: &[u8]) -> Vec<Sphere> {
         for at in (0..count.min(MAX_BONE_SPHERES)).map(|index| list + index * SPHERE_STRIDE) {
             let fields = (half(at + 8), half(at + 10), half(at + 12), half(at + 14));
             if let ((Some(x), Some(y), Some(z), Some(radius)), Some(&id)) = (fields, data.get(at + 4)) {
-                found.push(Sphere { bone, id, centre: [x, y, z], radius });
+                let stops = header_flags(bytes) & SOLID != 0 && word(at).is_some_and(|flags| flags & STOPS != 0);
+                found.push(Sphere { bone, id, centre: [x, y, z], radius, stops });
             }
         }
     }
@@ -522,6 +525,15 @@ pub fn posed_solid_triangles(bytes: &[u8], poses: &[pose::SlotPose]) -> Vec<[[i3
     solid_in(bytes, Some(poses))
 }
 
+/// Whether it is solid with a box: what comes down with one crushes monsters.
+pub fn has_solid_box(bytes: &[u8]) -> bool {
+    let Some((data, _)) = object_view(bytes).filter(|_| header_flags(bytes) & SOLID != 0) else { return false };
+    let word = |at: usize| read_u32(data, at).map(|word| word as usize);
+    let Some((bones, table)) = word(0x0C).and_then(word).and_then(|model| word(model + 0x18).zip(word(model + 0x1C))) else { return false };
+    let shapes = |bone: usize| word(table + bone * BONE_STRIDE + 0x14).filter(|&shapes| shapes != 0);
+    (0..bones.min(MAX_SPHERE_BONES)).filter_map(shapes).any(|shapes| word(shapes + 16).is_some_and(|count| count > 0))
+}
+
 fn solid_in(bytes: &[u8], poses: Option<&[pose::SlotPose]>) -> Vec<[[i32; 3]; 3]> {
     let (Some((data, _)), Ok(model)) = (object_view(bytes), parse_object(bytes)) else { return Vec::new() };
     if header_flags(bytes) & SOLID == 0 || model.class_flags & PORTAL != 0 {
@@ -570,12 +582,14 @@ fn solid_in(bytes: &[u8], poses: Option<&[pose::SlotPose]>) -> Vec<[[i32; 3]; 3]
 /// warp gate, whose shape only tells who goes through.
 const SOLID: u32 = 0x50;
 const PORTAL: u32 = 0x0100_0000;
+/// The flag of a sphere that stops Raziel.
+const STOPS: usize = 0x2000;
 const MAX_BONE_SOLIDS: usize = 256;
 const SOLID_FACE: usize = 12;
 const SOLID_BOX: usize = 28;
 
 /// The twelve triangles of a box, seen from outside.
-fn box_triangles(low: [i32; 3], high: [i32; 3]) -> [[[i32; 3]; 3]; 12] {
+pub(crate) fn box_triangles(low: [i32; 3], high: [i32; 3]) -> [[[i32; 3]; 3]; 12] {
     let corner = |bits: usize| std::array::from_fn(|axis| if bits >> axis & 1 == 0 { low[axis] } else { high[axis] });
     [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]]
         .map(|face| face.map(corner))

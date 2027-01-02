@@ -90,6 +90,20 @@ impl Realm {
         if self.morph_type == 0 { Plane::Material } else { Plane::Spectral }
     }
 
+    /// How fast time goes in `plane`, [`ONE`] for the whole of it, for what slows down
+    /// with its realm: it stands still from the first quarter of the change away from it
+    /// to the last one of the change back.
+    pub fn pace(&self, plane: Plane) -> i64 {
+        let time = i64::from(self.morph_time.clamp(0, MORPH_DONE));
+        let quarter = i64::from(MORPH_DONE) / 4;
+        let part = match (self.morph_time == MORPH_DONE, self.world_plane() == plane) {
+            (true, here) => quarter * i64::from(here),
+            (false, true) => quarter - time.min(quarter),
+            (false, false) => (time - 3 * quarter).max(0),
+        };
+        part * i64::from(ONE) / quarter
+    }
+
     /// Ask for the next morph to complete in one step (the original's
     /// instant-shift message, used by scripted shifts).
     pub fn set_instant(&mut self) {

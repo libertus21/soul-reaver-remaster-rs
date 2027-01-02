@@ -4,6 +4,7 @@
 
 use super::{FALL_CLIP, FrameState, IDLE_CLIP, PlayerClip};
 use crate::engine::collision::CollisionMesh;
+use crate::engine::movers::Ride;
 use crate::engine::perception;
 
 /// The two spheres of his body, in the model's frame or in the world.
@@ -85,6 +86,17 @@ impl FrameState {
         self.player_posture.was.is_some_and(|was| self.body_now([0; 3]).is_some_and(|now| now != was))
     }
 
+    /// The spheres of things near `at` that he cannot go through.
+    fn rounds_near(&self, at: [i32; 3]) -> impl Iterator<Item = ([i32; 3], i32)> + '_ {
+        let things = self.touches.iter().filter(|(id, touch)| !touch.rounds.is_empty() && !self.cast.away(**id));
+        let rounds = things.filter_map(|(id, touch)| Some((touch, self.live.get(*id).ok()?)));
+        let rounds = rounds.flat_map(|(touch, object)| {
+            let ride = Ride::new(([0; 3], [0; 3]), (object.position, object.rotation));
+            touch.rounds.iter().map(move |&(centre, radius)| (ride.place(centre), radius))
+        });
+        rounds.filter(move |(centre, radius)| (0..2).all(|axis| (centre[axis] - at[axis]).abs() < radius + super::carries::THING_REACH))
+    }
+
     /// Where a step takes him: what his spheres run into on the way, from where the clip
     /// had them before it, pushes him back; in the air also up or down. `None` when it is not known where they are.
     pub(super) fn body_swept(&self, walls: &CollisionMesh, before: [i32; 3], delta: [i32; 3]) -> Option<[i32; 3]> {
@@ -112,6 +124,11 @@ impl FrameState {
                 now = now.map(|(at, radius)| (moved(at, by), radius));
                 (after, stopped) = (moved(after, by), true);
             }
+            for (centre, wide) in self.rounds_near(after) {
+                let Some(by) = out_of(&now, centre, wide) else { continue };
+                now = now.map(|(at, radius)| (moved(at, by), radius));
+                (after, stopped) = (moved(after, by), true);
+            }
             if !stopped {
                 return Some(after);
             }
@@ -119,6 +136,24 @@ impl FrameState {
         // In a narrow corner they do not agree: he stays rather than go through one.
         Some(before)
     }
+}
+
+#[cfg(test)]
+impl Posture {
+    /// A body that stands like this and does not move.
+    pub(super) fn still(body: Spheres) -> Self {
+        Self { shown: Some(body), ..Self::default() }
+    }
+}
+
+/// How far across a body has to go to be out of a sphere.
+fn out_of(body: &Spheres, centre: [i32; 3], wide: i32) -> Option<[i32; 3]> {
+    body.iter().find_map(|&(at, radius)| {
+        let away = [0, 1, 2].map(|axis| f64::from(at[axis] - centre[axis]));
+        let (far, reach) = (away.iter().map(|axis| axis * axis).sum::<f64>().sqrt(), f64::from(radius + wide));
+        let out = |axis: usize| (away[axis] * (reach - far) / far).round() as i32;
+        (far > 0.0 && far < reach).then(|| [out(0), out(1), 0]).filter(|by| *by != [0; 3])
+    })
 }
 
 /// Part of the way from one pose of the body to another.
