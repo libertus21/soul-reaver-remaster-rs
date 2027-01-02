@@ -34,10 +34,22 @@ Raziel's clips have his 66 bones, so the same file is read with two sizes.
 3. He is put at his distance, looking at it. Both clips start together.
 4. A door starts to close when his clip ends. He walks on with clip 123, 16 units
    every 1/30 s.
-5. A held lever goes back when he lets go of the button. The clip with which
+5. A held lever goes back when he lets go of the button, or when something hurts him.
+   A blow in any other use waits until he is done. The clip with which
    `lngswch` does has one key and moves nothing, and lasts 1/30 s.
 
 A disabled one plays its refusal, or does nothing.
+
+What decides whether he uses it (CONFIRMED in the binary):
+
+- The button looks for a block to hold first, then a door or a switch, and then what
+  he works with what he holds (`soul-reaver.md`). With none of them it is an attack.
+- Something heavy in his hands keeps him from blocks, doors and switches.
+- Walking, he comes to a stop first, and hears no button and no stick until he stands.
+  Without a sound he does not use it. A weapon at his feet he takes as he walks.
+- One that still moves can be used again: a door that closes opens once more.
+- One that turns (kind 7) is used from a quarter farther on after each time, because its
+  own turn counts once more. If a level starts it on, its first turn moves nothing.
 
 ## Scripts
 
@@ -75,12 +87,9 @@ button: 110 tries.
 
 ## Limits
 
-- Doors on the edge between two levels (those of `out3`, `cathy67`, `cathy69`,
-  `htotun1` and `stone14`) can be used only from the level that has them.
-- Objects of class 3 are not read. Those that move along a path are in
-  `object-paths.md`.
-- Pushed blocks (class 0) are not read.
-- The fixed camera stands at the place of its object and does not travel along its
-  path, and it cuts where the original glides.
-- Switches without an `.SRA` of their own (`flrswci`, `lngswch`) work at once,
-  without a gesture.
+- The use from a quarter farther on and the use while it moves are only checked in
+  tests, not seen in the original game.
+
+The other classes have their own notes: 0 in `push-blocks.md`, 3 in `weapons.md` and
+`soul-reaver.md`, and what moves along a path in `object-paths.md`. The cameras of the
+scripts are in `live-scenes.md`.

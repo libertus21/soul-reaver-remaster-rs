@@ -1,7 +1,7 @@
 //! What Raziel has near him to use, and what he has done at least once: the
 //! scripts of the tutorial ask for both (`docs/notes/event-runtime.md`).
 
-use super::{FrameState, PlayerView};
+use super::{FrameState, InputButton, PlayerView, Stride};
 use crate::engine::blocks;
 use crate::engine::hint::Hint;
 use crate::engine::realm::Plane;
@@ -50,6 +50,56 @@ impl FrameState {
             && self.player_shove.is_none()
     }
 
+    /// Something heavy keeps his hands from blocks, doors and switches.
+    pub(super) fn is_laden(&self) -> bool {
+        self.held_weapon().is_some_and(|weapon| weapon.class == crate::engine::weapons::HEAVY)
+    }
+
+    /// Something by him makes the action button the one to use things, and not to strike.
+    fn has_a_use(&self, at: [i32; 3]) -> bool {
+        let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
+        self.block_in_front(at, blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT).is_some()
+            || self.block_in_front(at, blocks::FLIPPED, blocks::FLIP_REACH, blocks::FLIP_HEIGHT).is_some()
+            || self.at_bars()
+            || self.switch_to_use(at).is_some()
+            || self.fixture_in_reach(at, facing).is_some()
+            || self.warp_mark(at).is_some()
+    }
+
+    /// On his way he comes to a stop before he uses what is by him, and hears nothing
+    /// until he stands. Without a sound he does not use it. A weapon at his feet he takes
+    /// as he walks. Returns whether he is not at it yet.
+    pub(super) fn comes_to_use(&mut self) -> bool {
+        let still = matches!(self.stride, Stride::Still);
+        if self.told == Some(InputButton::Action) {
+            let stands = self.free() && still;
+            self.told = self.told.filter(|_| self.free() && !still);
+            self.current_input = self.current_input.only(InputButton::Action).without_press(InputButton::Action);
+            if stands {
+                self.current_input = self.current_input.with_press(InputButton::Action);
+            }
+            return !stands;
+        }
+        let Some(at) = self.player_position().filter(|_| self.current_input.is_pressed(InputButton::Action) && self.free() && !self.is_low()) else {
+            return false;
+        };
+        let takes = self.player_held.is_none() && self.realm.player_plane() == Plane::Material && self.weapon_in_reach(at).is_some();
+        let stops = matches!(self.stride, Stride::Stop(_));
+        match self.stride {
+            Stride::Walk | Stride::Pace(_) if takes => true,
+            Stride::Walk | Stride::Pace(_) | Stride::Stop(_) if stops && takes || self.has_a_use(at) => {
+                self.told = Some(InputButton::Action);
+                self.current_input = self.current_input.only(InputButton::Action).without_press(InputButton::Action);
+                true
+            }
+            Stride::Creep { .. } if !takes && self.has_a_use(at) => {
+                self.current_input = self.current_input.without_press(InputButton::Action);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Where the thing is that he could use now, for the mark over it
     /// (`docs/notes/advice.md`): what a script waits for goes first.
     pub fn to_use(&self) -> Option<[i32; 3]> {
@@ -57,8 +107,7 @@ impl FrameState {
         if !self.free() || self.gate().is_some() || self.puppet.is_some() || self.player_health.dying() {
             return None;
         }
-        // Heavy things keep his hands from blocks and switches.
-        let hands = !self.held_weapon().is_some_and(|weapon| weapon.class == crate::engine::weapons::HEAVY);
+        let hands = !self.is_laden();
         let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
         let place = |id| self.live.get(id).ok().map(|object| object.position);
         self.script_place

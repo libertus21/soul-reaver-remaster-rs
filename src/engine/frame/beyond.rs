@@ -110,9 +110,8 @@ impl FrameState {
     }
 
     /// The nearest door or switch of the next unit in his reach, nearer than `than`.
-    fn switch_beyond(&self, at: [i32; 3], facing: i64, than: Option<i64>) -> Option<usize> {
-        let near = self.switches_beyond.iter().enumerate().filter(|(_, found)| !found.switch.busy());
-        let near = near.filter_map(|(index, found)| Some((found.switch.within_reach(found.at, at, facing)?, index)));
+    pub(super) fn switch_beyond(&self, at: [i32; 3], facing: i64, than: Option<i64>) -> Option<usize> {
+        let near = self.switches_beyond.iter().enumerate().filter_map(|(index, found)| Some((found.switch.within_reach(found.at, at, facing)?, index)));
         near.min().filter(|(distance, _)| than.is_none_or(|than| *distance < than)).map(|(_, index)| index)
     }
 
