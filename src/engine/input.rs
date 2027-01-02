@@ -154,6 +154,11 @@ impl InputFrame {
         Self { pressed: self.pressed & !button.bit(), ..self }
     }
 
+    /// The same, with a press of this button that waited.
+    pub fn with_press(self, button: InputButton) -> Self {
+        Self { pressed: self.pressed | button.bit(), ..self }
+    }
+
     pub fn is_held(self, button: InputButton) -> bool {
         self.held & button.bit() != 0
     }

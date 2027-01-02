@@ -996,7 +996,7 @@ pub struct FrameState {
     player_swim: Option<crate::engine::swim::Swim>,
     /// Raziel sucking souls in (`soul.rs`).
     player_devour: Option<Devour>,
-    /// He was told to suck souls, or to open the ring of the glyphs, on his way, and
+    /// He was told to suck souls, to use something or to open the ring of the glyphs, on his way, and
     /// comes to a stop first.
     told: Option<InputButton>,
     /// The living human whose soul he sucks.
@@ -4158,7 +4158,7 @@ impl FrameState {
     fn switch_in_reach(&self, at: [i32; 3]) -> Option<(i64, LiveId)> {
         let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
         let near = |(&id, switch): (&LiveId, &Switch)| {
-            let object = self.live.get(id).ok().filter(|_| !switch.busy())?;
+            let object = self.live.get(id).ok()?;
             Some((switch.within_reach(object.position, at, facing)?, id))
         };
         self.switches.iter().filter_map(near).min()
@@ -4957,7 +4957,7 @@ impl FrameState {
         }
         // On his way he comes to a stop first, and hears nothing until he stands. Then he
         // sucks if the button is still held.
-        if let Some(button) = self.told.filter(|button| *button == InputButton::Glyphs || !matches!(self.stride, Stride::Still)) {
+        if let Some(button) = self.told.filter(|button| *button != InputButton::Devour || !matches!(self.stride, Stride::Still)) {
             self.current_input = self.current_input.only(button);
             return false;
         }
@@ -5837,6 +5837,9 @@ impl FrameState {
         if !self.current_input.is_pressed(InputButton::Action) || self.is_low() || self.player_swing.is_some() {
             return None;
         }
+        if self.is_laden() {
+            return None;
+        }
         let (id, place) = self.block_in_front(at, blocks::PUSHED, blocks::GRAB_REACH, blocks::GRAB_HEIGHT)?;
         let toward = self.stand_at(player, place);
         self.player_hold = Some(Hold::new(id, toward));
@@ -6198,7 +6201,8 @@ impl FrameState {
             return Some(step);
         }
         if let Some(used) = self.player_use.as_mut() {
-            let held = self.current_input.is_held(InputButton::Action);
+            // A blow makes him let go of a lever, and he feels it then.
+            let held = self.current_input.is_held(InputButton::Action) && self.blow_waits.is_none();
             let tick = used.tick(held);
             let (target, way, beyond) = (used.target(), used.way(), used.beyond.clone());
             if tick.lets_go {
@@ -6222,7 +6226,11 @@ impl FrameState {
         let at = self.player_position()?;
         // The model looks along -y, Raziel's angle 0 along +x.
         let facing = (self.player_facing.unwrap_or(1024) + 0x400) & 0xfff;
-        if let Some((found, way)) = self.fixture_in_reach(at, facing) {
+        // Doors and switches come before what he works with what he holds.
+        let own = self.switch_in_reach(at).filter(|_| !self.is_laden());
+        let than = own.map(|(distance, _)| distance);
+        let switches = own.is_some() || !self.is_laden() && self.switch_beyond(at, facing, than).is_some();
+        if !switches && let Some((found, way)) = self.fixture_in_reach(at, facing) {
             let toward = match found.fixture.squared {
                 true => i64::from(found.yaw) + 0x400,
                 false => perception::facing_toward(at, found.at) - 0x400,
@@ -6239,8 +6247,7 @@ impl FrameState {
             }
             return Some([0; 2]);
         }
-        let own = self.switch_in_reach(at);
-        if let Some((used, stands, toward)) = self.use_beyond(at, facing, own.map(|(distance, _)| distance)) {
+        if switches && let Some((used, stands, toward)) = self.use_beyond(at, facing, than) {
             (self.player_use, self.player_carry) = (Some(used), [0; 2]);
             self.player_uses += 1;
             self.player_facing = Some((toward - 0x400) & 0xfff);
@@ -6752,7 +6759,7 @@ impl FrameState {
             self.player_moving = false;
             return;
         }
-        let used = if slides || reels { None } else { self.tick_use(player) };
+        let used = if slides || reels || self.comes_to_use() { None } else { self.tick_use(player) };
         self.action_taken = !slides && !reels && used.is_none() && self.tick_lift();
         let busy = slides || reels || used.is_some();
         let [right, forward] = if busy { [0; 2] } else { self.current_input.stick() };
@@ -11547,6 +11554,63 @@ pub(crate) mod tests {
         assert!(!next.switches()[&door].passable());
         worked.into_iter().for_each(|(_, id, handled)| next.put_switch(id, handled));
         assert!(next.switches()[&door].passable() && next.switches()[&door].busy());
+    }
+
+    /// He stands before a door, or another switch, with what he holds.
+    fn before_a_switch(kind: u8, class: u8) -> (FrameState, LiveId) {
+        let (mut frame, held, place) = with_torch(true, 5000);
+        let mut model = crate::switch_data::tests::door();
+        model.record.kind = kind;
+        frame.switches.insert(place, super::Switch::new(Arc::new(model)));
+        frame.live.get_mut(place).expect("it is there").position = [0, 300, 0];
+        if class == 0 {
+            (frame.player_held, _) = (None, frame.weapons.remove(&held));
+        } else {
+            frame.weapons.get_mut(&held).expect("he holds it").class = class;
+        }
+        frame.player_facing = Some(1024);
+        (frame, place)
+    }
+
+    #[test]
+    fn on_his_way_he_stops_before_he_opens_a_door_and_without_a_sound_he_leaves_it() {
+        for (sneaks, opens) in [(false, true), (true, false)] {
+            let (mut frame, door) = before_a_switch(crate::switch_data::DOOR, 0);
+            if sneaks {
+                frame.queue_input(InputEvent::press(InputButton::Sneak));
+            }
+            frame.queue_input(InputEvent::press(InputButton::Forward));
+            tick(&mut frame, 1);
+            frame.stride = if sneaks { super::Stride::Creep { low: false, play: super::Play::new(0, &crate::monster_moves::tests::clip(), true, 1) } } else { super::Stride::Walk };
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 2);
+            assert!(frame.player_use.is_none() && frame.player_swing.is_none(), "not yet");
+            tick(&mut frame, 3);
+            assert_eq!((frame.player_use.is_some(), frame.switches[&door].passable()), (opens, opens));
+        }
+    }
+
+    #[test]
+    fn with_something_heavy_in_his_hands_he_opens_no_door() {
+        for (class, opens) in [(1, true), (crate::engine::weapons::HEAVY, false)] {
+            let (mut frame, door) = before_a_switch(crate::switch_data::DOOR, class);
+            frame.queue_input(InputEvent::press(InputButton::Action));
+            tick(&mut frame, 1);
+            assert_eq!(frame.switches[&door].passable(), opens);
+        }
+    }
+
+    #[test]
+    fn a_blow_makes_him_let_go_of_a_lever() {
+        let (mut frame, lever) = before_a_switch(crate::switch_data::HELD, 0);
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        for index in 1..60 {
+            tick(&mut frame, index);
+        }
+        assert!(frame.player_use.is_some() && frame.switches[&lever].passable(), "he holds it");
+        assert!(!frame.strike_player(0x800, [0, 900, 0]), "he does not feel it yet");
+        tick(&mut frame, 60);
+        assert!(frame.player_use.is_none() && !frame.switches[&lever].passable());
     }
 
     #[test]

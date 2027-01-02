@@ -34,12 +34,14 @@ pub struct Switch {
     open: bool,
     /// How many times it went on or off.
     worked: u32,
+    /// How much it turned the last time.
+    turned: i16,
 }
 
 impl Switch {
     pub fn new(model: Arc<SwitchModel>) -> Self {
         let (state, clip) = (model.record.state, model.record.rest);
-        Self { model, state, clip, play: None, time: 0, closes_in: None, open: false, worked: 0 }
+        Self { model, state, clip, play: None, time: 0, closes_in: None, open: false, worked: 0, turned: 0 }
     }
 
     pub fn state(&self) -> u16 {
@@ -48,11 +50,11 @@ impl Switch {
 
     /// How it will be once what it does is over.
     pub fn note(&self) -> [i64; 2] {
-        [i64::from(self.state & !(TURNING_ON | TURNING_OFF)), self.clip.into()]
+        [i64::from(self.state & !(TURNING_ON | TURNING_OFF)) | i64::from(self.turned) << 16, self.clip.into()]
     }
 
     pub fn recall(&mut self, [state, clip]: [i64; 2]) {
-        (self.state, self.clip) = (state as u16, clip as u8);
+        (self.state, self.turned, self.clip) = (state as u16, (state >> 16) as i16, clip as u8);
         self.open = self.state & ON != 0;
         self.time = self.model.clips.get(&self.clip).map_or(0, |motion| motion.duration());
     }
@@ -99,6 +101,7 @@ impl Switch {
                 self.open = true;
                 self.worked += 1;
                 self.start(on);
+                self.turned = turn;
                 turn
             }
             (true, true) => {
@@ -106,7 +109,7 @@ impl Switch {
                 self.open = true;
                 self.worked += 1;
                 self.start(off);
-                turn
+                std::mem::replace(&mut self.turned, turn)
             }
             (is_on, false) => {
                 if let Some(clip) = refuse[usize::from(is_on)] {
@@ -233,8 +236,10 @@ impl Use {
         }
         let gesture = record.gestures[usize::from(switch.state & ON != 0) + if switch.state & ENABLED == 0 { 2 } else { 0 }]?;
         let motion = switch.model.gestures.get(&gesture).cloned();
-        let facing = (i64::from(yaw) + side + 0x800).rem_euclid(0x1000);
-        let place = perception::body_point(at, [0, if side == 0 { record.stand } else { -record.stand }, 0], i64::from(yaw));
+        // One that turns is used from a quarter farther on after each time.
+        let yaw = i64::from(yaw) + i64::from(switch.turned);
+        let facing = (yaw + side + 0x800).rem_euclid(0x1000);
+        let place = perception::body_point(at, [0, if side == 0 { record.stand } else { -record.stand }, 0], yaw);
         let turn = switch.work();
         let still = MonsterClip { speed: 0x1000, blend: 0, start: 0, key_time: 0, tail: 0, root: Vec::new() };
         let play = Play::new(usize::from(gesture), motion.as_ref().unwrap_or(&still), false, serial);
@@ -412,6 +417,24 @@ mod tests {
         assert!((0..500).all(|_| !used.tick(true).over));
         let end = used.tick(false);
         assert!(end.over && end.lets_go);
+    }
+
+    #[test]
+    fn one_that_turns_is_used_a_quarter_farther_on_and_stays_so_in_a_saved_game() {
+        let mut model = door();
+        model.record.kind = TURNS;
+        let mut crank = Switch::new(Arc::new(model));
+        let begin = |crank: &mut Switch, yaw| {
+            let (_, _, facing, turn) = Use::begin(id(), "flrswci", [0; 3], yaw, crank, [0, -250, 0], 1).expect("it turns");
+            (facing, turn)
+        };
+        assert_eq!(begin(&mut crank, 0), (0x800, 0x400));
+        let mut again = crank.clone();
+        again.recall(crank.note());
+        // While it still moves he can use it again.
+        assert!(crank.busy());
+        assert_eq!(begin(&mut crank, 0x400), (0, 0x400));
+        assert_eq!(begin(&mut again, 0x400), (0, 0x400));
     }
 
     #[test]
