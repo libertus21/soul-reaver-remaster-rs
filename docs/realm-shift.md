@@ -33,7 +33,9 @@ into the spectral one. The full format and the rules for editing it are in
      original does);
    - vertex colour, fog and the background colour blend between the realms.
 5. **End.** Positions snap exactly, and the original swaps in the spectral
-   face normals and BSP spheres.
+   face normals and BSP spheres. From then on the objects of the other realm stand
+   still, and he cannot use them: in the spectral realm no block, door, switch or
+   crank answers him ([notes](notes/object-paths.md#the-other-realm-stands-still)).
 
 This "distortion" of walls and objects is the whole visible effect. There is
 no screen shader: the remaster's hooks for one are empty in this build.

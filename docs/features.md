@@ -120,10 +120,12 @@ drowned tower, lets the water of `tower11` rise with a block, and takes the glyp
 `tower8` ([notes](notes/glyphs.md)).
 
 In `sunrm1` he comes back to the material realm while the turning beam is on the mirror, and
-wins the glyph of sunlight ([notes](notes/vmo-table.md)). Scripts also flood and drain rooms.
+wins the glyph of sunlight. The way there, with the rooms of the gas and the steam, was played
+in one go ([notes](notes/gas-and-steam-rooms.md)). Scripts also flood and drain rooms.
 They make it snow and rain, and set how far the fog is ([notes](notes/weather.md)).
 
-While he is in the spectral realm the doors, lifts and bridges of the material one stand still,
+While he is in the spectral realm the doors, lifts and bridges of the material one stand still
+and no block, door, switch or weapon answers him,
 which is how he gets through a door that shuts too soon ([notes](notes/object-paths.md)); the
 obelisks of `out15` and the mechanisms of `cathy7` and `pillars1` answer, and he reaches a door
 that stands in the next room ([notes](notes/soul-reaver.md)). Some walls stop only blocks,

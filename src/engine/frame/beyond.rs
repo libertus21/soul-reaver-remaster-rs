@@ -111,7 +111,7 @@ impl FrameState {
 
     /// The nearest door or switch of the next unit in his reach, nearer than `than`.
     pub(super) fn switch_beyond(&self, at: [i32; 3], facing: i64, than: Option<i64>) -> Option<usize> {
-        let near = self.switches_beyond.iter().enumerate().filter_map(|(index, found)| Some((found.switch.within_reach(found.at, at, facing)?, index)));
+        let near = self.switches_beyond.iter().enumerate().filter(|_| self.reaches_things()).filter_map(|(index, found)| Some((found.switch.within_reach(found.at, at, facing)?, index)));
         near.min().filter(|(distance, _)| than.is_none_or(|than| *distance < than)).map(|(_, index)| index)
     }
 
@@ -173,7 +173,7 @@ impl FrameState {
     pub(super) fn fixture_in_reach(&self, at: [i32; 3], facing: i64) -> Option<(Found, usize)> {
         let material = self.realm.player_plane() == Plane::Material;
         let holds = self.holds();
-        let near = self.found_fixtures([0; 3]).chain(self.beyond.iter().cloned()).filter_map(|found| {
+        let near = self.found_fixtures([0; 3]).chain(self.beyond.iter().cloned()).filter(|_| self.reaches_things()).filter_map(|found| {
             let fire = &found.fixture;
             let way = fire.way(holds).filter(|_| material || fire.weapon.is_none())?;
             let (distance, local) = perception::relative(at, facing, found.at);

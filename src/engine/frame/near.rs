@@ -51,6 +51,12 @@ impl FrameState {
             && self.player_shove.is_none()
     }
 
+    /// Blocks, doors, switches and the rest of the things belong to the material realm. Once the
+    /// world has changed to the other he can do nothing with them.
+    pub(super) fn reaches_things(&self) -> bool {
+        self.realm.world_plane() == Plane::Material
+    }
+
     /// Something heavy keeps his hands from blocks, doors and switches.
     pub(super) fn is_laden(&self) -> bool {
         self.held_weapon().is_some_and(|weapon| weapon.class == crate::engine::weapons::HEAVY)
