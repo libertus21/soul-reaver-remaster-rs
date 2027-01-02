@@ -6,6 +6,7 @@ Usage (inside tools/py):
 The plan file names the unit where Raziel is and what to do, in order:
     start <unit>
     side <unit> x <less|more> <x>      he is in that unit there (optional)
+    out <x> <y>                        he cannot stand there: a niche that the block closes (optional)
     buttons <unit> <+x> <-x> <+y> <-y> the button for each way, as the camera starts (optional)
     block <unit> <record> to <x> <y> <z> turn <z turn, or any>
     block <unit> <record> to <x> <y> <z> along <z turn>   its y axis on that line, either way
@@ -33,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 SQUARE = 640
 AXES = ((1, 0), (-1, 0), (0, 1), (0, -1))
 # He stands this far from the middle of the block, and takes a few steps to face it.
-STAND = {'move': 500, 'roll': 620}
+STAND = {'move': 520, 'roll': 620}
 
 
 def times(a, b):
@@ -104,7 +105,7 @@ class Game:
         name = os.path.join(self.folder, f'run_{next(self.names)}')
         ticks = sum(int(part.split(':')[1]) for part in script.split(','))
         command = [self.exe, '--play', '--headless', '--ticks', str(ticks), '--bigfile', self.data, '--unit', unit,
-                   '--player-pos', ','.join(map(str, at)), '--input-script', script, '--write-save', name + '_out.txt']
+                   '--player-pos', ' ' + ','.join(map(str, at)), '--input-script', script, '--write-save', name + '_out.txt']
         if save:
             with open(name + '_in.txt', 'w', newline='\n') as file:
                 file.write(save.text())
@@ -131,13 +132,16 @@ class Game:
         across = [(axis[1], axis[0]), (-axis[1], -axis[0])]
         for side in [behind] + ([ahead] + across if kind == 'move' else []):
             at = (x + side[0] * STAND[kind], y + side[1] * STAND[kind], z + 5)
+            if any(max(abs(at[0] - out[0]), abs(at[1] - out[1])) < SQUARE // 2 for out in self.outs):
+                continue
             unit = self.unit(at[0])
             ways = self.buttons.get(unit)
             # Without buttons he goes toward a point of the level, whatever the camera does.
             face, way = (ways[to] if ways else f'{at[0] + 3000 * to[0]}/{at[1] + 3000 * to[1]}' for to in ((-side[0], -side[1]), axis))
-            hands = f'action:30,action+{way}:12,action:110' if kind == 'move' else 'action:4,wait:148'
-            after, _, _ = self.run(unit, at, f'wait:20,{face}:8,wait:6,{hands},wait:70', save)
-            if after.place(block) != (x, y, z):
+            hands = f'action:130,action+{way}:12,action:110' if kind == 'move' else 'action:4,wait:148'
+            after, _, _ = self.run(unit, at, f'wait:20,{face}:16,wait:6,{hands},wait:70', save)
+            # A blow from too near only pushes: then it has not turned.
+            if after.place(block) != (x, y, z) and (kind == 'move' or after.turn(block) != save.turn(block)):
                 return after, side
         return None
 
@@ -222,6 +226,7 @@ def main(argv):
     blocks = [((line[1], int(line[2])), line) for line in lines if line[0] in ('block', 'step', 'wait')]
     buttons = {line[1]: dict(zip(AXES, line[2:6])) for line in lines if line[0] == 'buttons'}
     game = Game(exe, data, folder, start, sides, buttons)
+    game.outs = [tuple(map(int, line[1:3])) for line in lines if line[0] == 'out']
     game.blocks = sorted({block for block, line in blocks if line[0] != 'wait'})
     notes = os.path.join(folder, 'tried.json')
     tried = json.load(open(notes)) if os.path.exists(notes) else {}

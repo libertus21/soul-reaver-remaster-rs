@@ -9812,6 +9812,16 @@ pub(crate) mod tests {
         assert_eq!((next.cast().who(4), next.strays().count()), (Some(id), 0), "it is at home");
         assert_eq!(next.strayed(&frame, shift), [id]);
         assert!(next.strayed(&next, [0; 3]).is_empty());
+        // The scripts of the unit where it is know it by its number there.
+        let taken = next.take_block(id, Some(2054)).expect("a block");
+        let id = frame.put_block(taken, shift);
+        let place = frame.strays().find_map(|(_, home)| home.place()).expect("it has a number");
+        assert_eq!((frame.cast().who(place), next.cast().who(4)), (Some(id), None));
+        let kept = frame.strays_things().map(|(home, thing)| (home.slot, thing.unit)).collect::<Vec<_>>();
+        assert_eq!(kept, [(4, None)], "it is still a thing of its own unit");
+        let taken = frame.take_block(id, None).expect("a block");
+        next.put_block(taken, back);
+        assert_eq!(frame.cast().who(place), None);
     }
 
     #[test]

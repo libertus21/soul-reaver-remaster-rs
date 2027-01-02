@@ -232,7 +232,9 @@ blow, not by a hold:
     counts, with their walls and blocks;
   - the block that he holds goes with him through the doorway;
   - one that stands where its unit has no floor and his has one comes into his;
-  - the scripts there find it by its number, and a saved game keeps it by its own unit.
+  - the scripts of every unit read it and order it where it is now, by its number. In `stone11`
+    that is how the scene begins as soon as the sixth block is pushed onto its mark. A saved
+    game keeps it by its own unit.
 - Only a face that looks up is a floor for a block. In `oracle18` the walls that keep the blocks in
   (`0x100`) are boxes that look inward, and blocks fall in through the lid.
 - `stone1` has one block (`frcblk`) and `nighta5` has six. With the level's
