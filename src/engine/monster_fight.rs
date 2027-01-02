@@ -392,6 +392,18 @@ impl MonsterBrain {
         Some(Shown { anim: play.anim, looping: play.looping, serial: play.serial, ticks: play.ticks })
     }
 
+    /// The number of its clip, among all of its file, and the frame it is at.
+    pub fn clip_played(&self) -> Option<[i32; 2]> {
+        let play = self.fight.play?;
+        let clip = (*self.setup.moves.as_ref()?.numbers.get(play.anim)?)?;
+        Some([clip as i32, (play.time() / 100) as i32])
+    }
+
+    /// The number of the clip of one of its records.
+    pub fn clip_of(&self, record: usize) -> Option<usize> {
+        *self.setup.moves.as_ref()?.numbers.get(record)?
+    }
+
     /// State 25's entry: the alert clip, once.
     pub(super) fn play_alert(&mut self) {
         self.calling = self.calls_out();

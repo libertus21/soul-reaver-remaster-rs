@@ -143,7 +143,9 @@ impl EventRuntime {
     /// do not: they are kept for it.
     pub(super) fn waits_for(&self, target: &Val, signal_index: usize) -> bool {
         let of_event = event_variable(target).is_some();
-        !of_event && self.chain_elsewhere(target, signal_index).is_some_and(|(unit, _)| self.abroad.near(unit).is_none())
+        // Nor does it go on with an object that is gone or not made yet.
+        let lacks = |(unit, what): (i16, Val)| self.abroad.near(unit).is_none_or(|there| there.lacks(&what, 0));
+        !of_event && self.chain_elsewhere(target, signal_index).map_or_else(|| self.lacks(target, signal_index), lacks)
     }
 
     pub(super) fn read_abroad(&self, unit: i16, what: &Val, word: i32, player_pos: [i32; 3]) -> Option<Val> {
@@ -152,8 +154,10 @@ impl EventRuntime {
             return vars.get(index).map(|value| Val::Num((*value).into()));
         }
         let there = if event_variable(what).is_some() { self.abroad.unit(unit) } else { self.abroad.near(unit) }?;
-        let read = there.resolve(what, 0, word, between(player_pos, self.origin, there.origin))?;
-        Some(moved(read, there.origin, self.origin))
+        there.peeks.set(self.peeks.get());
+        let read = there.resolve(what, 0, word, between(player_pos, self.origin, there.origin));
+        there.peeks.set(false);
+        Some(moved(read?, there.origin, self.origin))
     }
 
     pub(super) fn write_abroad(&mut self, unit: i16, what: &Val, value: Val, signal_index: usize, word: i32, player_pos: [i32; 3]) {

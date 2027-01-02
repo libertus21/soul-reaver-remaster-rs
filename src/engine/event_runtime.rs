@@ -26,7 +26,8 @@ use crate::engine::memory::UnitMemory;
 use crate::engine::realm::Plane;
 use crate::campath::Campath;
 use crate::engine::movers::{Mover, PathOrder, Round};
-use crate::engine::cast::CastOrder;
+use crate::engine::cast::{CastOrder, Part};
+use crate::engine::daytime::Phase;
 use crate::engine::noises::Change;
 use crate::engine::soundscape::{Maker, SoundOrder};
 use crate::engine::scenes::{CameraOrder, PlayerOrder, SceneClip, Shot, Track, Voices};
@@ -158,6 +159,9 @@ pub const UNIT_ENTERED: i16 = -5;
 pub const STRUCK: u16 = 0x3C;
 /// The same of his force bolt.
 pub const FORCED: u16 = 0x6A;
+/// What scripts can ask and say of an object that is not there: that it is gone,
+/// and that it is to be made.
+const OF_RECORDS: [u16; 9] = [0x04, 0x09, 0x3E, 0x3F, 0x8A, 0x92, 0x97, 0xA0, 0xA6];
 
 /// What a script reads of a door or switch: on and off once its clip is over,
 /// disabled, enabled, turning on and turning off.
@@ -172,6 +176,20 @@ fn switch_reads(state: u16, attr: u16) -> Option<i32> {
         _ => return None,
     };
     Some(i32::from(holds))
+}
+
+/// What a script reads of how an object is drawn: hidden or not, not in the way,
+/// its groups of the level's lights and whether the floor colours it.
+fn part_reads(part: &Part, attr: u16) -> Option<i32> {
+    Some(match attr {
+        0x0A | 0x34 => part.undrawn.into(),
+        0x0B => (!part.undrawn).into(),
+        0x35 => part.away.into(),
+        0x5B => part.shine.groups[0].into(),
+        0x5C => part.shine.groups[1].into(),
+        0x67 => part.shine.floor.into(),
+        _ => return None,
+    })
 }
 
 /// What a script reads of an object's path: whether it moves (`0x0D`, `0x29`) or
@@ -320,6 +338,17 @@ pub struct EventRuntime {
     ground: Option<i16>,
     /// The placed objects that were there, and whether they still are.
     met: HashMap<u32, bool>,
+    /// Those that are not there: gone for good, or not made yet by a script.
+    absent: HashSet<u32>,
+    /// Those of them no script can make again, unless it is let to.
+    gone: HashSet<u32>,
+    /// The number of the clip that each one plays, and its frame.
+    playing: HashMap<u32, [i32; 2]>,
+    /// How each of them is drawn and whether it is in the way.
+    looks: HashMap<u32, Part>,
+    /// The time of day, and what the next number by chance comes from.
+    hour: Phase,
+    chance: Cell<u32>,
     /// The monsters of other units that are in this one now. They are among
     /// `placed` too.
     guests: HashSet<u32>,
@@ -338,6 +367,8 @@ pub struct EventRuntime {
     /// What Raziel struck and no script has asked about since, by its kind of
     /// thing, its number and the attribute that asks. Asking forgets it.
     struck: RefCell<HashSet<(Kind, u32, u16)>>,
+    /// A clause has failed already: those after it do not count as asked.
+    peeks: Cell<bool>,
     hint: Option<Hint>,
     /// Where the action button would set a script off, this tick.
     to_use: Option<[i32; 3]>,
@@ -613,7 +644,7 @@ impl EventRuntime {
         let signal_table = if room == 0 { 0 } else { read_u32(&data, room + 0x50).unwrap_or(0) as usize };
         let trigger_faces = level::trigger_faces(&data).unwrap_or_default();
         let morphs = morphs::of(&data);
-        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, settled: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), visitors: BTreeMap::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
+        let mut runtime = Self { morphs, water: None, data, unit: world.level.unit_id, name: world.level.name.clone(), origin: [0; 3], abroad: Abroad::default(), faded: Vec::new(), script, states, positions, placed, here: HashMap::new(), to_use: None, turned: HashMap::new(), pending, spent: HashSet::new(), once: false, ticks: 0, game_values: HashMap::new(), instance_values: HashMap::new(), movers: HashMap::new(), path_orders: Vec::new(), signal_values: HashMap::new(), signal_blocks, fired: Vec::new(), terrain: world.room.groups.clone(), first_flags: world.room.groups.iter().map(|group| group.flags).collect(), lifts: BTreeMap::new(), switches: HashMap::new(), worked: HashMap::new(), orders: Vec::new(), actions: 0, plane: None, settled: None, trigger_faces, signal_table, previous_player: None, view: PlayerView::default(), ground: None, met: HashMap::new(), absent: HashSet::new(), gone: HashSet::new(), playing: HashMap::new(), looks: HashMap::new(), peeks: Cell::new(false), hour: Phase::Day, chance: Cell::new(1), fates: HashMap::new(), tells: HashMap::new(), weak: HashSet::new(), found: Vec::new(), around: HashMap::new(), struck: RefCell::default(), guests: HashSet::new(), visitors: BTreeMap::new(), hint: None, next_levels: NextLevels::around(world), bigfile: bigfile.to_path_buf(), voices: None, clips: HashMap::new(), cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(), music_orders: Vec::new(), player_orders: Vec::new() };
         runtime.signal(UNIT_LOADED);
         Some(runtime)
     }
@@ -662,7 +693,16 @@ impl EventRuntime {
         self.ground = frame.player_ground().or(self.ground.filter(|_| frame.player_position().is_some()));
         self.hint = frame.hint();
         self.welcome(frame);
+        self.absent = self.placed.iter().filter(|(_, placed)| frame.cast().absent(placed.slot)).map(|(id, _)| *id).collect();
+        self.gone = self.placed.iter().filter(|(_, placed)| frame.cast().lost().contains(&placed.slot)).map(|(id, _)| *id).collect();
+        self.playing = self.placed.iter().filter_map(|(id, placed)| Some((*id, frame.clip_played(frame.cast().who(placed.slot)?)?))).collect();
+        let parts = self.placed.iter().filter_map(|(id, placed)| Some((*id, frame.cast().part(frame.cast().who(placed.slot)?)?.clone())));
+        self.looks = parts.collect();
+        self.hour = frame.day().phase();
         for (id, placed) in &self.placed {
+            if self.absent.contains(id) && self.met.get(id).is_none() {
+                continue;
+            }
             if frame.cast().who(placed.slot).is_some() {
                 self.met.insert(*id, true);
             } else if let Some(here) = self.met.get_mut(id) {
@@ -1068,6 +1108,7 @@ impl EventRuntime {
         match (attr, &mut self.hint) {
             (0x8E, hint) => *hint = Some(Hint::new(value, self.view.unit)),
             (0x9C, Some(hint)) if hint.number == value => hint.leave(),
+            (0x93, Some(hint)) => hint.leave(),
             _ => {}
         }
     }
@@ -1084,6 +1125,13 @@ impl EventRuntime {
             (0x20, Val::Num(3)) => PlayerOrder::Stand,
             (0x53, Val::Vec3(place)) => PlayerOrder::Look(*place),
             (0x54, value) if !matches!(value, Val::Num(0)) => PlayerOrder::LookAway,
+            // The world changes for him, whatever keeps him from it.
+            (0x14, value) => PlayerOrder::Shift(if matches!(value, Val::Num(0)) { Plane::Material } else { Plane::Spectral }),
+            (0x15, value) => PlayerOrder::Shift(if matches!(value, Val::Num(0)) { Plane::Spectral } else { Plane::Material }),
+            (0xA5, value) => PlayerOrder::Still(!matches!(value, Val::Num(0))),
+            (0x20, Val::Num(1)) => PlayerOrder::Push,
+            (0x20, Val::Num(2)) => PlayerOrder::LetGo,
+            (0x20, Val::Num(4)) => PlayerOrder::Faint,
             (0x5B, &Val::Num(group)) if group >= 0 => PlayerOrder::Light(group as u8),
             (0x5C, &Val::Num(group)) if group >= 0 => PlayerOrder::SpectralLight(group as u8),
             (0x67, value) => PlayerOrder::Floor(!matches!(value, Val::Num(0))),
@@ -1105,7 +1153,7 @@ impl EventRuntime {
         match (attr, value) {
             (0x0A | 0x0B, _) => orders.extend([CastOrder::Draw(on == (attr == 0x0B)), CastOrder::Solid(on == (attr == 0x0B))]),
             // Make one that waited for a script.
-            (0x3E, _) if on => orders.extend([CastOrder::Appear, CastOrder::Draw(true), CastOrder::Solid(true)]),
+            (0x3E, _) => orders.push(CastOrder::Appear),
             (0x34, _) => orders.push(CastOrder::Draw(!on)),
             (0x35, _) => orders.push(CastOrder::Solid(!on)),
             (0x4C, Val::Vec3(place)) => {
@@ -1126,6 +1174,8 @@ impl EventRuntime {
                 self.turned.insert(id, *rotation);
                 orders.push(CastOrder::Turn(rotation[2]));
             }
+            (0x53, Val::Vec3(place)) => orders.push(CastOrder::Look(Some(*place))),
+            (0x54, _) if on => orders.push(CastOrder::Look(None)),
             (0x4E | 0x4F, _) => orders.push(CastOrder::Take(on == (attr == 0x4E))),
             (0x5B, &Val::Num(group)) if group >= 0 => orders.push(CastOrder::Light(group as u8)),
             (0x5C, &Val::Num(group)) if group >= 0 => orders.push(CastOrder::SpectralLight(group as u8)),
@@ -1399,10 +1449,17 @@ impl EventRuntime {
     }
 
     fn resolve(&self, val: &Val, signal_index: usize, word: i32, player_pos: [i32; 3]) -> Option<Val> {
+        if self.lacks(val, signal_index) {
+            return None;
+        }
         match val {
             Val::Num(_) | Val::Bits(_) | Val::Flags(_) | Val::Group(_) | Val::Name(_) | Val::Around(_) | Val::Vec3(_) | Val::Facing(..) | Val::Near(..) | Val::Obj(_, _) => Some(val.clone()),
             Val::Attr { target, attr, inline } => {
-                let base = self.resolve(target, signal_index, word, player_pos)?;
+                let base = match &**target {
+                    // Some things are known of an object that is not there.
+                    Val::Obj(kind, id) => Val::Obj(*kind, *id),
+                    target => self.resolve(target, signal_index, word, player_pos)?,
+                };
                 let (kind, id) = match base {
                     Val::Obj(kind, id) => (kind, id),
                     Val::Vec3(at) | Val::Near(at, _) if matches!(attr, 6..=8) => return Some(Val::Num(at[usize::from(attr - 6)])),
@@ -1429,6 +1486,21 @@ impl EventRuntime {
                     // What is near him to use is only known in part.
                     (Kind::Game, 0x9A, _) => Some(Val::Flags(self.view.near)),
                     (Kind::Game, 0x9B, _) => Some(Val::Flags(self.view.done)),
+                    (Kind::Game, 0x01, _) => Some(Val::Num((self.ticks / 2) as i32)),
+                    (Kind::Game, 0x02, _) => Some(Val::Num(match self.hour {
+                        Phase::Dawn => 1,
+                        Phase::Day => 2,
+                        Phase::Dusk => 3,
+                        Phase::Night => 4,
+                    })),
+                    // A number by chance, from the first to under the second.
+                    (Kind::Game, 0x5A, _) => {
+                        let [from, to] = inline[..] else { return None };
+                        let next = self.chance.get().wrapping_mul(0x41C6_4E6D).wrapping_add(0x3039 + self.ticks as u32);
+                        self.chance.set(next);
+                        Some(Val::Num(i32::from(from) + (next >> 16) as i32 % (i32::from(to) - i32::from(from)).max(1)))
+                    }
+                    (Kind::Game, 0x78, _) => Some(Val::Num(i32::from(self.abroad.stage.speaks_for().is_none()))),
                     (Kind::Game, 0x9D, _) => Some(Val::Num(self.hint.map_or(-1, |hint| hint.number))),
                     (Kind::Game, attr, _) if attr != 0x42 => {
                         let key = (attr, inline.clone());
@@ -1464,10 +1536,12 @@ impl EventRuntime {
                         let id = self.object_id(signal_index, id)?;
                         Some(Val::Around(self.around.get(&id).copied().unwrap_or(0)))
                     }
-                    (Kind::Instance, STRUCK | FORCED, Id::Desc(_) | Id::Object(_)) => {
-                        let id = self.object_id(signal_index, id)?;
-                        Some(Val::Num(i32::from(self.struck.borrow_mut().remove(&(Kind::Instance, id, *attr)))))
-                    }
+                    (Kind::Instance, STRUCK | FORCED, Id::Desc(_) | Id::Object(_)) => Some(self.mark(Kind::Instance, self.object_id(signal_index, id)?, *attr)),
+                    // The number of the clip it plays, its frame, and that it does.
+                    (Kind::Animate, 0x1E, Id::Desc(_) | Id::Object(_)) => self.playing.get(&self.object_id(signal_index, id)?).map(|[clip, _]| Val::Num(*clip)),
+                    (Kind::Animate, 0x0F | 0x28, Id::Desc(_) | Id::Object(_)) => self.playing.get(&self.object_id(signal_index, id)?).map(|[_, frame]| Val::Num(*frame)),
+                    (Kind::Animate, 0x0D | 0x29, _) => Some(Val::Num(0)),
+                    (Kind::Animate, 0x0E, _) => Some(Val::Num(1)),
                     // A creature without health that is still to be sucked in.
                     (Kind::Instance, 0xA0, Id::Desc(_) | Id::Object(_)) => {
                         Some(Val::Num(i32::from(self.weak.contains(&self.object_id(signal_index, id)?))))
@@ -1492,9 +1566,13 @@ impl EventRuntime {
                             return Some(Val::Num(*bits));
                         }
                         if let (0x79, Some((worked, noticed))) = (attr, self.worked.get(&key)) {
-                            return Some(Val::Num(i32::from(noticed.replace(*worked) != *worked)));
+                            let before = if self.peeks.get() { noticed.get() } else { noticed.replace(*worked) };
+                            return Some(Val::Num(i32::from(before != *worked)));
                         }
                         if let Some(value) = self.switches.get(&key).and_then(|state| switch_reads(*state, attr)) {
+                            return Some(Val::Num(value));
+                        }
+                        if let Some(value) = self.looks.get(&key).and_then(|part| part_reads(part, attr)) {
                             return Some(Val::Num(value));
                         }
                         if let Some(value) = self.instance_values.get(&(key, attr, inline.clone())) {
@@ -1502,7 +1580,7 @@ impl EventRuntime {
                         }
                         // He used it with what he held, in its first or second way.
                         let id = self.object_id(signal_index, id).filter(|_| crate::switch_data::MARKS.contains(&attr))?;
-                        Some(Val::Num(i32::from(self.struck.borrow_mut().remove(&(Kind::Instance, id, attr)))))
+                        Some(self.mark(Kind::Instance, id, attr))
                     }
                     (Kind::Event, 3, id) => {
                         let index = usize::try_from(*inline.first()?).ok()?;
@@ -1535,10 +1613,7 @@ impl EventRuntime {
                         let flag = self.signal_blocks.get(&number).copied()?;
                         Some(Val::Num(flag | i32::from(self.faded.contains(&number))))
                     }
-                    (Kind::TGroup, FORCED, id) => {
-                        let group = self.terrain_group(signal_index, id)? as u32;
-                        Some(Val::Num(i32::from(self.struck.borrow_mut().remove(&(Kind::TGroup, group, *attr)))))
-                    }
+                    (Kind::TGroup, STRUCK | FORCED, id) => Some(self.mark(Kind::TGroup, self.terrain_group(signal_index, id)? as u32, *attr)),
                     (Kind::TGroup, attr, id) => {
                         let (flags, of) = group_flags(attr)?;
                         let group = self.terrain[self.terrain_group(signal_index, id)?];
@@ -1551,6 +1626,30 @@ impl EventRuntime {
                     _ => None,
                 }
             }
+        }
+    }
+
+    /// Whether he left this mark on something. It is taken off as it is read,
+    /// unless an earlier clause has failed: the original does not get here then.
+    fn mark(&self, kind: Kind, number: u32, attr: u16) -> Val {
+        let (mark, mut struck) = ((kind, number, attr), self.struck.borrow_mut());
+        Val::Num(i32::from(if self.peeks.get() { struck.contains(&mark) } else { struck.remove(&mark) }))
+    }
+
+    /// Whether this is about an object that is not there. Of those only a few
+    /// things are known.
+    fn lacks(&self, val: &Val, signal_index: usize) -> bool {
+        match val {
+            Val::Attr { target, attr, .. } => match &**target {
+                // One that is gone for good is not made again.
+                Val::Obj(Kind::Instance, id) if *attr == 0x3E => self.object_id(signal_index, *id).is_some_and(|id| self.gone.contains(&id)),
+                Val::Obj(Kind::Instance, _) if OF_RECORDS.contains(attr) => false,
+                target => self.lacks(target, signal_index),
+            },
+            Val::Obj(Kind::Instance | Kind::Spline | Kind::Animate | Kind::Sound, id @ (Id::Desc(_) | Id::Object(_))) => {
+                self.object_id(signal_index, *id).is_some_and(|id| self.absent.contains(&id))
+            }
+            _ => false,
         }
     }
 
@@ -1605,6 +1704,12 @@ impl EventRuntime {
 
     /// Go through a condition record. `None` when it cannot be told.
     fn weigh(&self, steps: &[Step], signal_index: usize, word: i32, player_pos: [i32; 3]) -> Option<Weighed> {
+        let weighed = self.weigh_clauses(steps, signal_index, word, player_pos);
+        self.peeks.set(false);
+        weighed
+    }
+
+    fn weigh_clauses(&self, steps: &[Step], signal_index: usize, word: i32, player_pos: [i32; 3]) -> Option<Weighed> {
         let mut stack: Vec<Val> = Vec::new();
         let mut weighed = Weighed::default();
         for step in steps {
@@ -1670,7 +1775,10 @@ impl EventRuntime {
                     // A clause may be a bare attribute, such as "this signal fired".
                     if let Some(top) = stack.pop() {
                         match self.resolve(&top, signal_index, word, player_pos) {
-                            Some(Val::Num(0)) => weighed.misses += 1,
+                            Some(Val::Num(0)) => {
+                                weighed.misses += 1;
+                                self.peeks.set(true);
+                            }
                             Some(Val::Num(_)) => {}
                             _ => return None,
                         }
@@ -1721,6 +1829,7 @@ impl EventRuntime {
                             self.music_orders.push((modifier, *attr == MODIFIER_ON));
                         }
                         match *attr {
+                            0x02 => self.player_orders.extend(usize::try_from(value - 1).ok().and_then(|time| [6, 7, 18, 19].get(time)).map(|hour| PlayerOrder::Hour(*hour))),
                             END if value != 0 => self.player_orders.push(PlayerOrder::End),
                             SNOW => self.abroad.stage.air.snow = value,
                             RAIN => self.abroad.stage.air.rain = value,
@@ -1887,7 +1996,7 @@ impl EventRuntime {
                         // A line that starts holds the script for a tick.
                         return Some(self.speak(id).map_or((1, pc + 1), |wait| (wait, statement)));
                     }
-                    if self.waits_for(&target, signal_index) {
+                    if self.waits_for(&target, signal_index) || self.waits_for(&value, signal_index) {
                         return Some((2, statement));
                     }
                     self.assign_target(&target, value, signal_index, word, player_pos);
@@ -1941,6 +2050,7 @@ impl EventRuntime {
                             }
                         }
                         Val::Attr { target, attr, .. } if matches!(*target, Val::Obj(Kind::Game, _)) => match attr {
+                            0x93 => self.order_hint(attr, 1),
                             0x51 | 0x52 => self.player_orders.push(PlayerOrder::Freeze(attr == 0x52)),
                             0xA8 => if let Some(left) = self.abroad.stage.speaks_for() {
                                 return Some((left, statement));
@@ -1992,7 +2102,7 @@ impl EventRuntime {
                                     }
                                     (Id::Player, 0x4F) => self.player_orders.push(PlayerOrder::Release),
                                     (Id::Player, 0x54) => self.player_orders.push(PlayerOrder::LookAway),
-                                    (Id::Player, 0x6D | 0x6E) => self.order_player(attr, &Val::Num(1)),
+                                    (Id::Player, 0x6D | 0x6E | 0x14 | 0x15) => self.order_player(attr, &Val::Num(1)),
                                     _ => {}
                                 }
                             }
@@ -2177,6 +2287,8 @@ pub(crate) mod tests {
             bigfile: PathBuf::new(),
             voices: Some(Voices::default()),
             clips: HashMap::new(),
+            absent: HashSet::new(), gone: HashSet::new(), playing: HashMap::new(), looks: HashMap::new(),
+            peeks: Cell::new(false), hour: Phase::Day, chance: Cell::new(1),
             cast_orders: Vec::new(), sound: 0, sound_orders: Vec::new(),
             music_orders: Vec::new(), player_orders: Vec::new(),
         }
@@ -2198,7 +2310,7 @@ pub(crate) mod tests {
         for attr in [0x2A, 0x29, 0x0E] {
             events.order_clip(5, attr, None, 0);
         }
-        let clip = SceneClip { host: Some("kain".to_string()), clip: 3, blend: 30, start: 15_000, looping: true, still: false };
+        let clip = SceneClip { host: Some("kain".to_string()), clip: 3, blend: 30, start: 15_000, looping: true, still: false, head: None };
         let orders = [CastOrder::Clip(clip), CastOrder::Clip(SceneClip::default()), CastOrder::Stop];
         assert_eq!(events.take_cast_orders(), orders.map(|order| (9, order)));
 
@@ -2231,6 +2343,100 @@ pub(crate) mod tests {
         }
         let asked = [(1, Change::On), (0, Change::Off), (2, Change::Volume(-40, 30))];
         assert_eq!(rt.take_sound_orders(), asked.map(|(number, change)| (Maker::Player, number, change)));
+    }
+
+    /// `thing.attr == number`, for each clause, about object 2.
+    fn clauses(asked: &[(u16, i16)]) -> Vec<Step> {
+        let ops = asked.iter().flat_map(|&(attr, number)| {
+            let what = StepOp::Attr { target: Kind::Instance, attr, inline: Vec::new() };
+            [StepOp::PushObj { index: 2, kind: Kind::Instance }, what, StepOp::PushConst(number), StepOp::Compare("=="), StepOp::Apply]
+        });
+        ops.chain([StepOp::End]).enumerate().map(|(word, op)| Step { word, op }).collect()
+    }
+
+    #[test]
+    fn a_clause_after_a_false_one_does_not_use_a_blow_up() {
+        let mut events = runtime();
+        named(&mut events, 1, 0, 5);
+        events.unit = None;
+        events.struck.borrow_mut().insert((Kind::Instance, 5, STRUCK));
+        let ask = |events: &EventRuntime, asked: &[(u16, i16)]| events.eval_condition(&clauses(asked), 0, 0, [0; 3]);
+        assert!(!ask(&events, &[(0x92, 1), (STRUCK, 1)]), "it is there");
+        assert!(ask(&events, &[(0x92, 0), (STRUCK, 1)]), "the blow still counts");
+        assert!(!ask(&events, &[(0x92, 0), (STRUCK, 1)]), "once");
+        events.struck.borrow_mut().insert((Kind::Instance, 5, STRUCK));
+        assert!(!ask(&events, &[(STRUCK, 1), (0x92, 1)]));
+        assert!(!ask(&events, &[(STRUCK, 1)]), "asked before the one that failed");
+    }
+
+    #[test]
+    fn a_script_waits_for_an_object_that_is_not_there() {
+        let mut events = runtime();
+        named(&mut events, 1, 0, 5);
+        events.unit = None;
+        events.positions.push((5, [7, 8, 9]));
+        events.placed.insert(5, Placed { slot: 9, rotation: [0; 3], name: "ronin".into(), campath: None });
+        let of = |attr| Val::Attr { target: Box::new(Val::Obj(Kind::Instance, Id::Desc(2))), attr, inline: Vec::new() };
+        assert_eq!(events.resolve(&of(5), 0, 0, [0; 3]), Some(Val::Vec3([7, 8, 9])));
+        events.absent.insert(5);
+        events.met.insert(5, false);
+        assert_eq!(events.resolve(&of(5), 0, 0, [0; 3]), None, "it has no place");
+        assert_eq!(events.resolve(&of(0x92), 0, 0, [0; 3]), Some(Val::Num(1)), "that it is gone is known");
+        let step = |attr| {
+            let what = StepOp::Attr { target: Kind::Instance, attr, inline: Vec::new() };
+            let ops = [StepOp::PushObj { index: 2, kind: Kind::Instance }, what, StepOp::PushConst(1), StepOp::Assign, StepOp::End];
+            ops.into_iter().enumerate().map(|(word, op)| Step { word, op }).collect::<Vec<_>>()
+        };
+        let run = |events: &mut EventRuntime, attr| events.exec_action(&step(attr), 0, 0, 0, [0; 3], &mut Vec::new());
+        assert_eq!(run(&mut events, 0x0A), Some((2, 0)), "the same again in the next frame");
+        assert!(events.take_cast_orders().is_empty());
+        assert_eq!(run(&mut events, 0x3E), None, "but it can be made");
+        assert_eq!(events.take_cast_orders(), [(9, CastOrder::Appear)]);
+        events.gone.insert(5);
+        assert_eq!(run(&mut events, 0x3E), Some((2, 0)), "not when it is gone for good");
+        assert!(events.take_cast_orders().is_empty());
+        (events.absent, events.gone) = Default::default();
+        assert_eq!(run(&mut events, 0x0A), None);
+    }
+
+    #[test]
+    fn scripts_read_how_an_object_is_shown_and_what_it_plays() {
+        let mut events = runtime();
+        named(&mut events, 1, 0, 5);
+        events.unit = None;
+        let mut part = Part { undrawn: true, ..Part::default() };
+        part.shine.groups = [3, 4];
+        events.looks.insert(5, part);
+        events.playing.insert(5, [31, 6]);
+        let read = |events: &EventRuntime, kind, attr| events.resolve(&Val::Attr { target: Box::new(Val::Obj(kind, Id::Desc(2))), attr, inline: Vec::new() }, 0, 0, [0; 3]);
+        for (attr, value) in [(0x0A, 1), (0x0B, 0), (0x34, 1), (0x35, 0), (0x5B, 3), (0x5C, 4)] {
+            assert_eq!(read(&events, Kind::Instance, attr), Some(Val::Num(value)), "{attr:x}");
+        }
+        for (attr, value) in [(0x1E, 31), (0x28, 6), (0x0E, 1), (0x29, 0)] {
+            assert_eq!(read(&events, Kind::Animate, attr), Some(Val::Num(value)), "{attr:x}");
+        }
+    }
+
+    #[test]
+    fn scripts_know_the_hour_and_take_numbers_by_chance() {
+        let mut events = runtime();
+        let game = |attr, inline| Val::Attr { target: Box::new(Val::Obj(Kind::Game, Id::Game)), attr, inline };
+        events.hour = Phase::Night;
+        assert_eq!(events.resolve(&game(0x02, vec![]), 0, 0, [0; 3]), Some(Val::Num(4)));
+        events.assign_target(&game(0x02, vec![]), Val::Num(3), 0, 0, [0; 3]);
+        assert_eq!(events.take_player_orders(), [PlayerOrder::Hour(18)]);
+        let rolls: HashSet<_> = (0..200).map(|_| events.resolve(&game(0x5A, vec![5, 8]), 0, 0, [0; 3])).map(|val| if let Some(Val::Num(n)) = val { n } else { -1 }).collect();
+        assert_eq!(rolls, HashSet::from([5, 6, 7]));
+    }
+
+    #[test]
+    fn scripts_move_his_hands_take_his_buttons_and_change_his_realm() {
+        let mut events = runtime();
+        for (attr, value) in [(0x20, 1), (0xA5, 1), (0xA5, 0), (0x14, 1), (0x15, 1)] {
+            events.order_player(attr, &Val::Num(value));
+        }
+        let orders = [PlayerOrder::Push, PlayerOrder::Still(true), PlayerOrder::Still(false), PlayerOrder::Shift(Plane::Spectral), PlayerOrder::Shift(Plane::Material)];
+        assert_eq!(events.take_player_orders(), orders);
     }
 
     #[test]

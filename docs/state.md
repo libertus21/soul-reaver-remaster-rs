@@ -136,7 +136,7 @@ python -B tools/py/progress.py --write
 - [x] Doors, gates, hatches, levers, cranks and valves ([notes](notes/physical-objects.md))
 - [x] Lifts, bridges and pistons that carry him ([notes](notes/object-paths.md))
 - [x] Bells, windows and doors that break ([notes](notes/struck-things.md))
-- [~] The scripts of the levels: most orders and questions ([notes](notes/event-runtime.md))
+- [x] The scripts of the levels: all they order and ask, but for the films, which have their own line ([notes](notes/event-runtime.md))
 - [x] The tutorial, `under1` to `train9`, can be passed ([notes](notes/new-game-path.md))
 - [x] Looking through a warp gate and walking to another ([notes](notes/warp-level-selection.md))
 - [~] The puzzles of the glyphs: fire and sound in one go, the others in parts

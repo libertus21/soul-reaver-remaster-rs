@@ -4273,7 +4273,7 @@ impl PlayApp {
                 let mode = if clip.looping { PlaybackLoop::Loop } else { PlaybackLoop::Once };
                 actor.force_cutscene_clip(
                     tick,
-                    StateClip { clip: clip.clip, interp_frames: clip.blend, first: clip.start, mode, leave_frames: 0, serial, torso: false, sections: None, kept: false, clock: None, chest: None },
+                    StateClip { clip: clip.clip, interp_frames: clip.blend, first: clip.start, mode, leave_frames: 0, serial, torso: false, sections: clip.head.map(|head| [clip.clip, clip.clip, head]), kept: false, clock: None, chest: None },
                 );
             }
         }

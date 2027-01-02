@@ -22,6 +22,7 @@ pub const AIM: u32 = 1 << 9;
 pub const FORCE: u32 = 1 << 10;
 pub const GATE: u32 = 1 << 11;
 pub const PORTAL: u32 = 1 << 13;
+pub const SLOW: u32 = 1 << 14;
 pub const BARS: u32 = 1 << 16;
 /// He has heard that a warp gate is closed.
 pub const REFUSED: u32 = 1 << 17;
@@ -146,6 +147,7 @@ impl FrameState {
         mark(AIM, self.player_toss.is_some() && self.player_force.is_none());
         mark(FORCE, self.has_force() || self.has_shot());
         mark(GATE, self.warp_mark(at).is_some());
+        mark(SLOW, matches!(self.player_jump, Some(super::PlayerJump::Glide { .. })));
         mark(BARS, stands && self.at_bars());
         mark(PORTAL, !material && self.player_at_planar_portal(player));
         near
@@ -186,6 +188,7 @@ impl FrameState {
             note(if switch.is_door() { DOOR } else { SWITCH }, true);
         }
         note(GATE, warps);
+        note(SLOW, matches!(self.player_jump, Some(super::PlayerJump::Glide { slow: true, .. })));
         note(WEAPON, self.player_lift.as_ref().is_some_and(|lift| lift.hands == crate::engine::weapons::Hands::Take));
         note(MONSTER, self.player_swing.is_some());
         note(STUNNED, self.player_grip.is_some());

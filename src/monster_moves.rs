@@ -303,6 +303,8 @@ pub struct Strike {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MonsterMoves {
     pub attacks: Vec<MonsterAttack>,
+    /// The clip of each of its animation records.
+    pub numbers: Vec<Option<usize>>,
     /// Of each attack, for the clips of its chain; empty without the model's clips.
     pub strikes: Vec<Vec<Strike>>,
     pub variants: Vec<VariantMoves>,
@@ -648,7 +650,7 @@ impl MonsterMoves {
         let aura = crate::engine::monster_ghost::aura(data, record);
         let manners = crate::engine::monster_manners::Manners::read(data, record);
         let den = usize::try_from(*data.get(record + 0x17)? as i8).ok();
-        Some(Self { manners, den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, glides, swoop, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
+        Some(Self { numbers, manners, den, postures, spines, hips, stands, ranged, hands, grips, thrower, aura, melchiah, kain, zephon, swims, rahab, dumah, splinters, attacks, strikes, variants, clips, glides, swoop, body: object::body_spheres(bytes), pelvis, impaled_at, hung, bleeds, feet, pierced, burns: BurningBones::read(data, record)? })
     }
 
     pub fn clip(&self, anim: usize) -> Option<&MonsterClip> {

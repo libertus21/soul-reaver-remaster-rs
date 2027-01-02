@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::campath::Campath;
 use crate::engine::cutscene;
 use crate::engine::player_physics::{approach, step_along};
+use crate::engine::realm::Plane;
 use crate::engine::script_voice;
 use crate::pose;
 use crate::voice_table::VoiceTable;
@@ -27,6 +28,16 @@ pub enum PlayerOrder {
     Walk([i32; 3]),
     Go([i32; 3]),
     Stand,
+    /// Push with both hands at what is before him.
+    Push,
+    /// Let go of what he has in his hands.
+    LetGo,
+    /// His health is over.
+    Faint,
+    /// Take him to this realm, whatever keeps him from it.
+    Shift(Plane),
+    /// The buttons do nothing for him, without a scene that holds him.
+    Still(bool),
     /// Light him with another group of the level's lights, or let the floor
     /// under him colour him or not.
     Light(u8),
@@ -36,6 +47,8 @@ pub enum PlayerOrder {
     Look([i32; 3]),
     LookAway,
     Clip(SceneClip),
+    /// It is this hour of the day now.
+    Hour(u32),
     /// Stop every monster, or let them go on.
     Freeze(bool),
     /// Give him an ability: its bit (`docs/notes/abilities.md`).
@@ -96,6 +109,8 @@ pub struct SceneClip {
     pub looping: bool,
     /// It stays at the start.
     pub still: bool,
+    /// His head and the bones of his cape have a clip of their own.
+    pub head: Option<usize>,
 }
 
 /// What the window shows and plays for a scene.
@@ -110,8 +125,9 @@ pub enum SceneCue {
 /// How far he goes in a frame with each of his own clips.
 const PACES: [(usize, i64); 3] = [(2, 60), (124, 35), (WALK, 16)];
 const WALK: usize = 123;
-const WALK_CLIP: SceneClip = SceneClip { host: None, clip: WALK, blend: 4, start: 0, looping: true, still: false };
-const STAND_CLIP: SceneClip = SceneClip { host: None, clip: 0, blend: 3, start: 0, looping: true, still: false };
+const WALK_CLIP: SceneClip = SceneClip { host: None, clip: WALK, blend: 4, start: 0, looping: true, still: false, head: None };
+const STAND_CLIP: SceneClip = SceneClip { host: None, clip: 0, blend: 3, start: 0, looping: true, still: false, head: None };
+const PUSH_CLIP: SceneClip = SceneClip { host: None, clip: 23, blend: 3, start: 0, looping: false, still: false, head: Some(0) };
 /// How far over the feet a camera looks at the player and at other objects.
 const PLAYER_MIDDLE: i32 = 352;
 const OBJECT_MIDDLE: i32 = 512;
@@ -154,6 +170,7 @@ impl Puppet {
                 self.goal = None;
                 return Some(self.play(STAND_CLIP));
             }
+            PlayerOrder::Push => return Some(self.play(PUSH_CLIP)),
             PlayerOrder::Clip(clip) => return Some(self.play(clip.clone())),
             _ => {}
         }
