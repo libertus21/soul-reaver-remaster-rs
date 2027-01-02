@@ -20,12 +20,17 @@ Each unit has a single water surface, one height for the whole unit.
   - the first water face whose three corners are at one height gives it;
   - the game then adds the z of the first terrain group's global offset,
     which is `0` in every shipped unit;
-  - a unit flag (`unitFlags & 1`, not located in the file) makes the whole
-    unit water instead (`0x7FFF`).
+  - a unit flag (`unitFlags & 1`, file `+0xCC`) makes the whole unit water
+    instead (`0x7FFF`), before any face is looked at. 25 units have it, the
+    tunnels and shafts between drowned rooms: `aluka7` to `aluka12`, `aluka21`,
+    `aluka33`, `aluka40`, `aluka46`, `conectg1` to `conectg5`, `cathy71` to
+    `cathy73`, `cityout2`, `fire1`, `out8`, `out9`, `out16`, `tower4` and
+    `tower5`. None of them has a face of water.
 - With neither, the unit has no water (`-32767`).
-- Census (`tools/py/water_levels.py`): 51 of the 375 archive units have
+- Census (`tools/py/water_levels.py`): 76 of the 375 archive units have
   water. In 12 of them the height is stored; `aluka3` and `out11` store a
-  height and have no water faces. In 39 it comes from the faces.
+  height and have no water faces. In 39 it comes from the faces, and 25
+  are all water.
 - While the world morphs (`morph_time != 1000`) the water is not reported.
   One instance flag inverts that test; Raziel does not carry it.
 
@@ -144,7 +149,8 @@ those of `ripples`.
 - A monster's reach around the surface has two small additions in its record, not read here.
 - The swim ability comes from `aluka6`'s script, or with the Lost Levels
   and the demo (`abilities.md`).
-- The unit flag that makes a whole unit water is not read.
+- He changes units where his bone 1 does, so a surface that is also the way into
+  a dry unit holds him, and he goes through with the leap of a dart (`swimming.md`).
 - A saved game does not keep the height that a script set.
 - Scripts raise or lower the water with a part of the level
   ([terrain groups](terrain-groups.md)); how the original draws its surface

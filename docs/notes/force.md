@@ -46,6 +46,8 @@ Its sphere (radius 107) is what meets things, and the first thing ends it.
 - Scripts of ten levels ask: `aluka6`, `aluka12`, `aluka20`, `aluka25`, `aluka32`,
   `bonus1`, `cathy8`, `cathy52`, `soundg3` and `tower2`. They often ask for the
   window and for the invisible wall in front of it, whichever is hit.
+- `aluka20` and `tower2` are under water. He has to look level to hit their gates, and his
+  camera tilts with him: so he lies level in the water first. Both were tried in the game.
 
 The original moves the bolt a whole frame, 344, meets the objects there and only then
 the level (CONFIRMED). So a window just behind an invisible wall takes it, as those of
@@ -69,7 +71,4 @@ It ends in a ring that grows from 20 to 512 (effect 23 of the rings) and sound 1
 
 ## Limits
 
-- The door of `aluka20` wants a bolt that he throws from another unit. Bolts do go
-  through doorways, but the place to throw it from was not found: from `aluka33` a
-  grate stops it, from `aluka21` a pillar.
 - The other kind of bolt, which no level gives, is not done. Nobody can see it in the game.

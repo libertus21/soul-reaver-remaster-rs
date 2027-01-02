@@ -912,13 +912,17 @@ pub fn marks(data: &[u8]) -> Vec<([i32; 3], u16)> {
 }
 
 /// The height of the unit's water surface, or `None` for a unit without
-/// water. A stored height wins; without one the first water face whose three
-/// corners are level gives it. (The game adds the first terrain group's
-/// global offset, which is `0` in every shipped unit.)
+/// water. A stored height wins. Without one a flag makes the whole unit water,
+/// or the first water face whose three corners are level gives it. (The game
+/// adds the first terrain group's global offset, which is `0` in every shipped
+/// unit.)
 pub fn water_level(data: &[u8]) -> Option<i32> {
     let stored = read_u32(data, WATER_LEVEL)? as i32;
     if stored != 0 {
         return Some(stored);
+    }
+    if read_u32(data, LEVEL_FLAGS).is_some_and(|flags| flags & LEVEL_ALL_WATER != 0) {
+        return Some(ALL_WATER);
     }
     let record = read_u32(data, 4 * SLOT_ROOM_RECORD).filter(|&room| room != 0)? as usize;
     let field = |at| read_u32(data, record + at);
@@ -965,6 +969,17 @@ mod water_tests {
         assert_eq!(super::water_level(&unit(0, [-1220; 3], 0x08)), Some(-1220));
         assert_eq!(super::water_level(&unit(0, [-1220, -1218, -1220], 0x08)), None, "not level");
         assert_eq!(super::water_level(&unit(0, [-1220; 3], 0x40)), None, "not water");
+    }
+
+    #[test]
+    fn a_flag_makes_the_whole_unit_water() {
+        let flooded = |stored, attributes| {
+            let mut data = unit(stored, [-1220; 3], attributes);
+            data[0xCC] = 5;
+            super::water_level(&data)
+        };
+        assert_eq!((flooded(0, 0), flooded(0, 0x08)), (Some(0x7FFF), Some(0x7FFF)));
+        assert_eq!(flooded(2304, 0), Some(2304), "a stored height wins");
     }
 }
 
@@ -1067,6 +1082,9 @@ const LEVEL_FLAGS: usize = 0xCC;
 /// How many marks the unit has, and where (4 bytes on).
 const LEVEL_MARKS: usize = 0xE0;
 const MARK_STRIDE: usize = 8;
+/// There is water everywhere in the unit, up to this height.
+const LEVEL_ALL_WATER: u32 = 1;
+const ALL_WATER: i32 = 0x7FFF;
 const LEVEL_HAS_HOURS: u32 = 2;
 /// The clock stands still while the player is in the unit.
 const LEVEL_HOLDS_TIME: u32 = 0x2000;

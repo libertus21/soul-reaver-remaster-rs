@@ -22,6 +22,8 @@ pub const WADE_DEPTH: i32 = 416;
 pub const TREAD_DEPTH: i32 = 112;
 /// At the surface the tread holds bone 1 this far under the water.
 pub const SURFACE_DEPTH: i32 = 96;
+/// The height of the water in a unit that has none.
+pub const NO_WATER: i32 = -0x7FFF;
 /// His tilt as he reaches the surface (`ExtraRot.x`).
 const SURFACE_TILT: i64 = 128;
 /// A 60 Hz tick is half a 1/30 s frame.
@@ -205,7 +207,11 @@ fn damp(velocity: i64, damping: i64) -> i64 {
     if temp < 0 {
         temp += 0xFFF;
     }
-    -(temp >> 12)
+    match -(temp >> 12) {
+        // A fall of half a frame is slower than any there, and would never end.
+        0 => -velocity.signum(),
+        accel => accel,
+    }
 }
 
 /// One `PhysicsMove` step of a velocity (kept in 1/4096 so the half
@@ -272,6 +278,11 @@ impl Swim {
 
     pub fn pelvis(&self) -> [i32; 3] {
         self.pelvis.map(|part| (part >> 12) as i32)
+    }
+
+    /// He goes into a unit that lies `shift` away.
+    pub fn travels(&mut self, shift: [i32; 3]) {
+        self.pelvis = std::array::from_fn(|axis| self.pelvis[axis] + (i64::from(shift[axis]) << 12));
     }
 
     /// His root, for a body tilted about bone 1 `pelvis` high.
@@ -613,6 +624,8 @@ impl Swim {
         let pelvis = self.pelvis();
         let depth = pelvis[2] - water;
         match self.phase {
+            // At a surface he came to from the side of a dry unit.
+            Phase::Sink | Phase::Dive | Phase::Surface if water == NO_WATER => Out::Falls(0),
             Phase::Sink => Out::Swims,
             Phase::Under => {
                 let rising = self.speed * sin_cos(self.pitch).1 > 0;
@@ -758,6 +771,31 @@ pub(crate) mod tests {
         let right = Buttons { stick: [1, 0], ..Buttons::default() };
         swim.tick(&swims, right, 0, &[&open_water()]);
         assert_eq!(swim.facing, 1024 - 16);
+    }
+
+    #[test]
+    fn in_a_unit_without_water_he_falls_or_leaps() {
+        let swims = swims();
+        for phase in [Phase::Sink, Phase::Under, Phase::Surface, Phase::Dive, Phase::Coil] {
+            let mut swim = Swim::sink(&swims, [0, 0, -5000], 0, 0, -40);
+            swim.phase = phase;
+            let out = swim.tick(&swims, Buttons::default(), NO_WATER, &[&CollisionMesh::default()]);
+            assert_eq!(matches!(out, Out::Leaps), phase == Phase::Coil, "{phase:?}");
+            assert!(matches!(out, Out::Leaps | Out::Falls(_)), "{phase:?}");
+            assert_eq!(swim.pelvis()[0], 0);
+        }
+    }
+
+    #[test]
+    fn however_slowly_he_falls_in_he_comes_to_a_stop() {
+        let swims = swims();
+        for rise in [-200, -16, -8, -1, 0] {
+            let mut swim = Swim::sink(&swims, [0, 0, -500], 0, 0, rise);
+            assert!((0..60).any(|_| {
+                swim.tick(&swims, Buttons::default(), 0, &[]);
+                swim.phase == Phase::Under
+            }), "{rise}");
+        }
     }
 
     #[test]

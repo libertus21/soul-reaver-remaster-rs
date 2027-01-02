@@ -116,8 +116,8 @@ that hides in an egg of `aluka3` (`monster-lurk.md`) falls in, follows him and b
 five seconds after he is placed there, and strikes him. When he swims away it spits at him, leaps in after him and
 hunts him to 3000 deep.
 
-It swims through doorways too. From `aluka3` it follows him into `aluka7`, which has no water, and stands up there on
-the floor: that is looked for from its middle, since its feet were under it. In the water it does not ask whether it
+It swims through doorways too. From `aluka3` it follows him into `aluka7`, which is all water ([water](water.md)). In a unit
+without water it stands up on the floor: that is looked for from its middle, since its feet were under it. In the water it does not ask whether it
 may be in a unit (command 14). On land it does, and those of `aluka3` may only be there. Their way back to
 where they were placed, 24000 away, is too long for the planner, so they wait at the doorway.
 

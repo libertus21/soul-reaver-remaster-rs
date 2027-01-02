@@ -116,7 +116,7 @@ Header fields are dwords, often called "slots" (slot `k` is byte `4k`).
 | `0x180` / `0x184` | `0x60` / `0x61` | pointers to Raziel's own light group in the material / spectral realm (367 / 366 units) | CONFIRMED |
 | `0xF8` | `0x3E` | the unit's own **id**, different in all 375 units (compared as `i16`). Monsters' allowed-zone lists name it (`notes/monster-perception.md` §5) | CONFIRMED |
 | `0xC4` / `0xC8` | | pointers to the commands that run as somebody goes into / comes out of the water, `0` = none. Only 11 units have them, and only those of `fill1` do something (`notes/water.md` §2) | CONFIRMED |
-| `0xCC` | | the unit's flags: `2` it has light for each hour and its sun burns vampires, `0x2000` the clock stands still in it (`notes/daytime.md`) | CONFIRMED |
+| `0xCC` | | the unit's flags: `1` all of it is water, if `0x38` is 0 (`notes/water.md`), `2` it has light for each hour and its sun burns vampires, `0x2000` the clock stands still in it (`notes/daytime.md`) | CONFIRMED |
 | `0x13C` | | with the flag `2`: light of night, dawn, day, dusk, 4 × 3 `u16` `r, g, b`, 4096 for all | CONFIRMED |
 | `0x154` | | the same: back colours, 4 × 3 bytes | CONFIRMED |
 | `0x160` | | the same: fogs, 4 × (`u16 near, u16 far`) | CONFIRMED |
