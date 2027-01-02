@@ -58,6 +58,9 @@ distance. What he does at its end depends on the button and the block:
 | The button is held, and the block is less than 640 away and at most 15 above or below | he leans on it: clip 20 once (blend 3, 78 ticks), then holds with clip 22 (blend 2) |
 | Otherwise | he shoves it: clip 23 (blend 3), and when the clip is at 400 the block goes a square with path 6, over an edge too. If it cannot go he stops at once |
 
+All of this is for the material realm: a spectral Raziel cannot take hold of a block or
+roll it ([object-paths](object-paths.md#the-other-realm-stands-still)).
+
 So a tap of the button moves a block one square, and one that is 15 to 255
 above or below him can only be shoved. He moves a block only from clip 22.
 Letting go of the button in clip 20 or 22 lets go of the block, and so does a

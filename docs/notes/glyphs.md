@@ -138,7 +138,7 @@ glyphs. It is the grey `(24 - size / d) / 4` of 255, twice, as a strong flash (`
 ring has grown of 4096, before the square, and `d` the second `i16` of the block, 170. The first size that is drawn is
 512, so it goes from 5 to 0 as the ring opens, and back to 5 as it closes. In code: `GlyphDisplay::sheet`.
 
-## 6. Where three of them are won
+## 6. Where they are won
 
 The scripts read from the levels (`tools/py/event_attributes.py`):
 
@@ -149,6 +149,7 @@ The scripts read from the levels (`tools/py/event_attributes.py`):
 | water | `tower8` | A block from `tower10` on its mark in `tower11` raises the water there, and the far side of the door `sudoor` is reached ([below](#tower8-step-by-step)) |
 | force | `out15` | He pushes three obelisks ([puzzles](puzzles.md)) |
 | stone | `stone11` | Six blocks `stnblk` stand on six places, each also turned the right way. Five start there; the sixth (id 2054) starts in `stone10` and comes through the doorway |
+| sunlight | `sunrm1` | He comes back to the material realm while the beam is on the mirror. It goes around once the gas of `gasrm1` and the steam of `htorm1` run ([step by step](gas-and-steam-rooms.md#played-in-one-go)) |
 
 Then a scene leaves the glyph where he can reach it. Taking it gives the power, and a
 second scene plays.

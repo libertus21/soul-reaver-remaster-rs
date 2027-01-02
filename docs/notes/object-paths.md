@@ -58,6 +58,9 @@ marks every object of the other one, unless its header has `0x80000`. A marked o
 not go along its path. Without `0x8` an object belongs to the material realm, so a
 spectral Raziel stops the doors, lifts and bridges where they are.
 
+- He cannot do anything with a marked object either: the pass that tells him what is in his
+  reach leaves it out. A spectral Raziel takes no block, door, switch, crank, valve, weapon or
+  brazier. Portals and warp gates are in both realms.
 - During the 50 frames of the change they still move; back in their realm they go on when
   the change is over.
 - Orders of scripts still arrive, and scripts go on counting their waits. A door that was

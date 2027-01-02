@@ -4194,7 +4194,7 @@ impl FrameState {
         self
             .weapons
             .iter()
-            .filter(|(id, weapon)| weapon.liftable() && self.missiles.get(id).is_none_or(Missile::is_down) && !self.egg_is_shut_off(**id))
+            .filter(|(id, weapon)| self.reaches_things() && weapon.liftable() && self.missiles.get(id).is_none_or(Missile::is_down) && !self.egg_is_shut_off(**id))
             .filter_map(|(&id, weapon)| {
                 let at = self.live.get(id).ok()?.position;
                 if self.skewers.get(&id).is_some_and(|body| !self.lies_dead(*body)) {
@@ -4235,7 +4235,7 @@ impl FrameState {
             let object = self.live.get(id).ok()?;
             Some((switch.within_reach(object.position, at, facing)?, id))
         };
-        self.switches.iter().filter_map(near).min()
+        self.switches.iter().filter(|_| self.reaches_things()).filter_map(near).min()
     }
 
     /// His weapon (`docs/notes/weapons.md`): the action button picks up a
@@ -5945,7 +5945,7 @@ impl FrameState {
             let off = off.min(4096 - off);
             (distance < reach && (place[2] - at[2]).abs() <= height && off < blocks::GRAB_ANGLE).then_some((distance, id, place))
         };
-        self.blocks.iter().filter(|(id, _)| !self.cast.away(**id)).filter_map(near).min().map(|(_, id, place)| (id, place))
+        self.blocks.iter().filter(|(id, _)| self.reaches_things() && !self.cast.away(**id)).filter_map(near).min().map(|(_, id, place)| (id, place))
     }
 
     /// Put Raziel at his distance from the side of a block he is at, facing
@@ -11227,6 +11227,32 @@ pub(crate) mod tests {
         frame.queue_input(InputEvent::release(InputButton::Action));
         run(&mut frame, 1, 150);
         assert_eq!(frame.script_place(id), Some(([0, 600, 0], Some([0; 3]))), "no floor ahead");
+    }
+
+    #[test]
+    fn in_the_spectral_realm_he_does_nothing_with_things() {
+        let (mut frame, _) = with_block(500, 5000);
+        let feet = frame.player_position().expect("the player is bound");
+        let reach = |frame: &FrameState| {
+            frame.block_in_front(feet, super::blocks::PUSHED, super::blocks::GRAB_REACH, super::blocks::GRAB_HEIGHT).is_some()
+                || frame.block_in_front(feet, super::blocks::FLIPPED, super::blocks::FLIP_REACH, super::blocks::FLIP_HEIGHT).is_some()
+        };
+        assert!(reach(&frame));
+        frame.realm.request_shift();
+        assert!(reach(&frame), "the world has not changed yet");
+        frame.realm = super::Realm::settled_spectral();
+        assert!(!reach(&frame));
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        (1..20).for_each(|index| tick(&mut frame, index));
+        assert!(frame.player_hold.is_none());
+
+        frame.queue_spawn("sudoor", [feet[0], feet[1] + 200, feet[2]]);
+        frame.furnish_spawn([0; 3], Some(super::Switch::new(std::sync::Arc::new(crate::switch_data::tests::door()))), None);
+        frame.queue_input(InputEvent::release(InputButton::Action));
+        (20..22).for_each(|index| tick(&mut frame, index));
+        assert!(frame.switch_to_use(feet).is_none());
+        frame.realm = super::Realm::default();
+        assert!(frame.switch_to_use(feet).is_some_and(|(_, door)| door));
     }
 
     #[test]
