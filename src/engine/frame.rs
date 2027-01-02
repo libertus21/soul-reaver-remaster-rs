@@ -1113,6 +1113,8 @@ pub struct FrameState {
     stage_trace: Vec<Stage>,
     /// Where the player stood before this tick's movement.
     player_before: Option<[i32; 3]>,
+    /// Where his bone 1 was before he swam this tick.
+    player_swam: Option<[i32; 3]>,
     /// The same before a block or something that moves took him along.
     player_carried: Option<[i32; 3]>,
     /// The doorway the player walked through, until the unit changes.
@@ -1380,6 +1382,7 @@ impl FrameState {
             tick_index: 0,
             stage_trace: Vec::with_capacity(STAGE_ORDER.len()),
             player_before: None,
+            player_swam: None,
             player_carried: None,
             crossing: None,
             realm: Realm::default(),
@@ -1717,6 +1720,7 @@ impl FrameState {
         (self.ring, self.player_rite) = (None, None);
         self.wave.iter_mut().for_each(|wave| wave.travels(shift));
         self.circling.travels(shift);
+        self.player_swim.iter_mut().for_each(|swim| swim.travels(shift));
         self.lap_light = self.lap_light.map(|closed| closed.map(|place| std::array::from_fn(|axis| place[axis] + shift[axis])));
         std::mem::swap(&mut self.world, &mut next.world);
         self.through_gate(next);
@@ -1923,7 +1927,9 @@ impl FrameState {
         if let (Some(player), Some(before)) = (self.player, self.player_before)
             && let Ok(object) = self.live.get_mut(player)
         {
+            let back = std::array::from_fn(|axis| before[axis] - object.position[axis]);
             object.position = before;
+            self.player_swim.iter_mut().for_each(|swim| swim.travels(back));
         }
     }
 
@@ -6411,7 +6417,9 @@ impl FrameState {
     fn tick_swim(&mut self, player: LiveId, plane: crate::engine::realm::Plane) -> bool {
         use crate::engine::swim::{Buttons, Out, Swim};
         let moves = Arc::clone(&self.player_moves);
-        let (Some(swims), Some(water)) = (moves.swims.as_ref(), self.world.level.water) else {
+        // Swimming on into a unit without water he comes out of it.
+        let water = self.world.level.water.or(self.player_swim.as_ref().map(|_| crate::engine::swim::NO_WATER));
+        let (Some(swims), Some(water)) = (moves.swims.as_ref(), water) else {
             self.player_swim = None;
             return false;
         };
@@ -6453,6 +6461,7 @@ impl FrameState {
         };
         let solids = self.solids.iter().filter(|(id, _)| !self.cast.away(**id)).map(|(_, solid)| solid.as_ref());
         let walls: Vec<_> = [&self.world.collision, &self.walls_beyond].into_iter().chain(solids).collect();
+        self.player_swam = Some(swim.pelvis());
         let out = swim.tick(swims, buttons, water, &walls);
         self.set_player_at(player, swim.root(moves.pelvis));
         self.player_facing = Some(swim.facing);
@@ -7677,8 +7686,10 @@ impl FrameState {
     }
 
     /// Test the player's step against the doorways. The original follows bone 1
-    /// of the posed model; its rest height above the feet stands for it here.
+    /// of the posed model; its rest height above the feet stands for it here,
+    /// but for one who swims, whose body turns about it.
     fn find_crossing(&mut self) {
+        let swam = self.player_swam.take();
         let (Some(from), Some(to)) = (self.player_before, self.player_position()) else {
             return;
         };
@@ -7686,7 +7697,8 @@ impl FrameState {
             point[UP] += self.player_sight_point[UP];
             point
         };
-        let (from, to) = (raise(from), raise(to));
+        let from = swam.unwrap_or(raise(from));
+        let to = self.player_swim.as_ref().map_or(raise(to), |swim| swim.pelvis());
         self.crossing = self.world.doorways.iter().position(|door| door.crossed(from, to));
     }
 
@@ -10720,6 +10732,36 @@ pub(crate) mod tests {
         });
         assert!(surfaced.is_some(), "a held kick takes him up");
         assert_eq!(frame.player_swim.as_ref().map(|swim| swim.pelvis()[2]), Some(-SURFACE_DEPTH));
+        // Through a doorway under water he goes on from the same place.
+        let (was, shift) = (frame.player_position().expect("he is there"), [5000, -3000, 0]);
+        let mut next = wading(0);
+        frame.walk_into_unit(&mut next, shift);
+        tick(&mut frame, 200);
+        let now = frame.player_position().expect("he is there");
+        assert!((0..2).all(|axis| (now[axis] - was[axis] - shift[axis]).abs() < 100), "{was:?} {now:?}");
+    }
+
+    /// The surface is also the way into the unit above, which is dry.
+    #[test]
+    fn at_a_surface_between_two_units_he_stays_till_he_leaps() {
+        use crate::engine::swim::{tests::swims, Phase};
+        let mut frame = wading(0);
+        frame.world.doorways = vec![Doorway { faces: vec![[[-90000, -90000, 0], [0, 90000, 0], [90000, -90000, 0]]], ..Default::default() }];
+        frame.set_player_moves(super::PlayerMoves { pelvis: 317, swims: Some(swims()), ..Default::default() });
+        frame.obey_scene(crate::engine::scenes::PlayerOrder::Ability(4));
+        run(&mut frame, 0, 2);
+        frame.queue_input(InputEvent::press(InputButton::Jump));
+        for index in 2..300 {
+            tick(&mut frame, index);
+            assert!(frame.crossing.is_none(), "lying at the surface he is under it");
+        }
+        assert!(frame.player_swim.as_ref().is_some_and(|swim| swim.phase == Phase::Surface));
+        // Into the dry unit he goes with the leap of who comes out of the water.
+        frame.queue_input(InputEvent::press(InputButton::Crouch));
+        frame.world.level.water = None;
+        frame.player_swim.as_mut().expect("he swims").phase = Phase::Coil;
+        tick(&mut frame, 300);
+        assert!(frame.player_swim.is_none() && frame.player_vertical_velocity > 100);
     }
 
     /// Afloat in deep water, with what he needs to throw a bolt and to suck souls.

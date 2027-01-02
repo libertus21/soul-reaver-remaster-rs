@@ -139,7 +139,7 @@ python -B tools/py/progress.py --write
 - [x] The scripts of the levels: all they order and ask, but for the films, which have their own line ([notes](notes/event-runtime.md))
 - [x] The tutorial, `under1` to `train9`, can be passed ([notes](notes/new-game-path.md))
 - [x] Looking through a warp gate and walking to another ([notes](notes/warp-level-selection.md))
-- [~] The puzzles of the glyphs: fire and sound in one go, the others in parts
+- [~] The puzzles of the glyphs: fire, sound, force and water in one go; stone and sunlight in parts ([notes](notes/glyphs.md))
 - [~] The puzzles of the machine rooms ([notes](notes/gas-and-steam-rooms.md))
 - [x] The other puzzles, checked one by one, room by room ([notes](notes/puzzles.md))
 - [ ] The whole game, played from the start to the end

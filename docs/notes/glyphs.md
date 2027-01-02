@@ -146,6 +146,8 @@ The scripts read from the levels (`tools/py/event_attributes.py`):
 |---|---|---|
 | fire | `fire4` | He uses the brazier `babar` with a torch that burns, or with the Soul Reaver on fire ([below](#fire4-step-by-step)) |
 | sound | `soundg5` | He strikes `msounda` with the mallet `gong` of `soundg3` ([below](#soundg5-step-by-step)) |
+| water | `tower8` | A block from `tower10` on its mark in `tower11` raises the water there, and the far side of the door `sudoor` is reached ([below](#tower8-step-by-step)) |
+| force | `out15` | He pushes three obelisks ([puzzles](puzzles.md)) |
 | stone | `stone11` | Six blocks `stnblk` stand on six places, each also turned the right way. Five start there; the sixth (id 2054) starts in `stone10` and comes through the doorway |
 
 Then a scene leaves the glyph where he can reach it. Taking it gives the power, and a
@@ -206,6 +208,33 @@ takes the glyph, and has the ability bit 20 (`0x100000`).
    the window into `soundg4`.
 5. At the portal there he comes back, and the mallet lies beside it. With it he strikes the bell of
    `soundg5` and takes the glyph.
+
+### `tower8`, step by step
+
+The way in, with the swim ability and the force bolt:
+
+1. In `tower2`, under water, he lies level before the gate in the north and throws the bolt at it. The
+   gate opens for good.
+2. He swims through to `tower4` and up its shaft, through `tower3` and its opening in the west, under
+   the surface, and down `tower5`. `tower4` and `tower5` are all water ([water](water.md)).
+3. Along the tunnel of `tower6` he comes up in a pool. Near its west side he coils under water and
+   darts up: he leaps over the edge into `tower7`, and walks up to `tower8`.
+
+The puzzle:
+
+1. In `tower10` he pulls the block out of its niche, two squares to the east, goes round it and pushes
+   it over the edge.
+2. He pushes it seven squares to the south, through the doorway: it falls into `tower11`. He drops
+   after it.
+3. There he pulls it one square and pushes it two, onto the mark at (-932, -4142). The water rises by
+   1,830.
+4. He swims up and leaves over the edge with a dart. With a high jump he gets to the door of `tower9`,
+   goes down the ramps and opens `sudoor` of `tower8` from behind.
+5. A scene runs and the glyph comes down into the fountain. He walks in, takes it and has the ability
+   bit 21 (`0x200000`).
+
+**In one go**, headless: the puzzle from the door of `tower10` to the glyph, 10,929 ticks without a
+saved game. The way in was swum from the gate to `tower5`, and from there to `tower8` in three parts.
 
 ### `stone11`, step by step
 

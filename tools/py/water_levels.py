@@ -4,7 +4,8 @@ Usage:
     python -I water_levels.py <BIGFILE.DAT> [--all]
 
 The unit header word at +0x38 is the water height (docs/notes/water.md).
-When it is 0 the game works it out on load: the first face of the room
+When it is 0 and the unit's flags (+0xCC) have bit 1, all of it is water
+(32767). Else the game works it out on load: the first face of the room
 record whose attribute byte (+6) has bit 0x08 and whose three corners are
 at one height gives it, plus the z of the first terrain group's global
 offset (group +0x0C, three i16). A unit with neither has no water.
@@ -16,6 +17,7 @@ import sys
 from level_params import units
 
 WATER_LEVEL = 0x38
+FLAGS, ALL_WATER = 0xCC, 1
 ROOM_VERTEX_COUNT, ROOM_FACE_COUNT = 0x10, 0x14
 ROOM_VERTEX_OFFSET, ROOM_FACE_OFFSET = 0x1C, 0x20
 ROOM_GROUPS = 0x44
@@ -52,6 +54,8 @@ def water(region):
         heights = {struct.unpack_from('<h', region, vertex_at + VERTEX_STRIDE * c + 4)[0] for c in corners}
         if computed is None and len(heights) == 1:
             computed = heights.pop() + group_z
+    if struct.unpack_from('<I', region, FLAGS)[0] & ALL_WATER:
+        computed = 0x7FFF
     return stored, computed, count, group_z
 
 

@@ -52,6 +52,9 @@ Word 8 (2560) is how fast he goes with the sneak button, of 4096.
 - every axis's acceleration becomes `-(velocity * 320) >> 12`;
 - each velocity stops when it reaches zero.
 
+A fall slower than 13 a frame would give no acceleration and never stop. There he always falls by 16
+at least. Here half a frame gives 8, so the least acceleration is 1.
+
 When he no longer falls, the swim state starts. His tilt starts at `0`.
 
 **Under water.**
@@ -140,6 +143,11 @@ When he no longer falls, the swim state starts. His tilt starts at `0`.
 - Out of the water while coiled or darting, he leaps:
   - gravity, with 21 forward and 195 up;
   - clip 35, and the jump state.
+
+**Into another unit.** Where bone 1 crosses the doorway he goes on from the same place, as
+everywhere ([level format](../level-format.md)). In a unit without water he is over it, whatever his
+height: he leaps or falls. So he comes out of the pool of `tower6` into `tower7`, whose doorway is
+the surface.
 
 ## 3b. What he does with his hands (CONFIRMED unless marked)
 
@@ -232,7 +240,10 @@ is a camera flag (`0x10000`).
   - `with_the_sneak_button_he_swims_slower`;
   - `under_water_he_aims_as_his_camera_looks_and_throws_from_where_he_hangs`;
   - `his_legs_swim_on_while_he_sucks_souls`;
-  - `he_looks_around_as_he_swims`.
+  - `he_looks_around_as_he_swims`;
+  - `however_slowly_he_falls_in_he_comes_to_a_stop`;
+  - `in_a_unit_without_water_he_falls_or_leaps`;
+  - `at_a_surface_between_two_units_he_stays_till_he_leaps`.
 - Headless:
   - `lost:aluka13`: walking into the pool, he sinks, kicks up, treads and
     swims along the surface.

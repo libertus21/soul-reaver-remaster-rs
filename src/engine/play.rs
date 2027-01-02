@@ -2110,7 +2110,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
 
     let player_bound = frame.player().is_some();
     let player = frame.player();
-    let mut player_profile: Option<ActorProfile> = None;
+    let mut player_profile = None;
     let mut player_sight_point = None;
     let mut player_body = None;
     let mut player_moves = None;
@@ -2125,6 +2125,20 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
     let mut resolved: BTreeMap<String, Resolved> = BTreeMap::new();
     let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>, Option<Switch>, (Option<Mover>, Option<Block>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Option<Updraft>)), (usize, u32, Manner), Touch)> =
         Vec::new();
+
+    if player_bound {
+        // `FrameState::new` already bound the player live object; only its
+        // data-keyed actor carrier is still missing. A player model without
+        // a container stays a non-actor, exactly like an unresolved spawn.
+        // Some units have no start of his: he is the same there.
+        let completion = assets.load(AssetRequest::for_name(PLAYER_NAME)).map_err(|error| RunError::Asset(error.to_string()))?;
+        if let Some(asset) = completion.asset() {
+            player_profile = asset.actor.clone();
+            player_body = asset.body;
+            player_sight_point = crate::object::bone_rest_position(&asset.model, PLAYER_SIGHT_BONE);
+            player_moves = asset.moves.clone();
+        }
+    }
 
     let records = frame.world().placed.records_for_boot();
     counts.placed = records.len();
@@ -2150,20 +2164,6 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
             if !player_bound {
                 continue;
             }
-            // `FrameState::new` already bound the player live object; only its
-            // data-keyed actor carrier is still missing. A player model without
-            // a container stays a non-actor, exactly like an unresolved spawn.
-            let completion = assets
-                .load(AssetRequest::for_name(name))
-                .map_err(|error| RunError::Asset(error.to_string()))?;
-            if let Some(profile) = completion.asset().and_then(|asset| asset.actor.clone()) {
-                player_profile = Some(profile);
-            }
-            player_body = completion.asset().and_then(|asset| asset.body);
-            player_sight_point = completion
-                .asset()
-                .and_then(|asset| crate::object::bone_rest_position(&asset.model, PLAYER_SIGHT_BONE));
-            player_moves = completion.asset().and_then(|asset| asset.moves.clone());
             player_facing.get_or_insert(record.rotation[2]);
             continue;
         }

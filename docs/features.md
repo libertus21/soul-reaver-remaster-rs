@@ -115,8 +115,9 @@ waits for it ([notes](notes/force.md)).
 
 With the Soul Reaver he opens the doors that ask for it, and it takes fire in the forge of
 `aluka47`; with it burning he lights the brazier of `fire4` and wins the fire glyph, and with
-the mallet of `soundg3` he strikes the bell that gives the glyph of sound
-([notes](notes/glyphs.md)).
+the mallet of `soundg3` he strikes the bell that gives the glyph of sound. He swims up into the
+drowned tower, lets the water of `tower11` rise with a block, and takes the glyph of water from
+`tower8` ([notes](notes/glyphs.md)).
 
 In `sunrm1` he comes back to the material realm while the turning beam is on the mirror, and
 wins the glyph of sunlight ([notes](notes/vmo-table.md)). Scripts also flood and drain rooms.
@@ -150,7 +151,7 @@ way back. The walls and doors of the next unit stop him too, and he opens a door
 ([notes](notes/unit-doorways.md)). He can also push one through a doorway into the next unit. A
 blow rolls a block a square over, and the scripts see how it is turned.
 
-Each unit's water is read; deep water in the material realm forces the shift to spectral, as it
+Each unit's water is read, and 25 tunnels and shafts are all water; deep water in the material realm forces the shift to spectral, as it
 does before Raziel can swim ([notes](notes/water.md)).
 
 With the ability (given by the script of `cathy55`, or by the Lost Levels and the demo;
