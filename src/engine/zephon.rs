@@ -517,7 +517,7 @@ impl MonsterBrain {
     /// what hangs from another comes after it.
     pub fn bends(&self) -> Vec<(usize, usize, i64)> {
         let zephon = self.zephon.as_ref().map(|part| part.bend()).filter(|(.., angle)| *angle != 0);
-        zephon.into_iter().chain(self.rahab_bends()).chain(self.cling_bend()).collect()
+        zephon.into_iter().chain(self.rahab_bends()).chain(self.cling_bend()).chain(self.head_bends()).collect()
     }
 
     /// Where its spheres, or its bones, that `which` picks are now.

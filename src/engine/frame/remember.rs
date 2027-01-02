@@ -77,7 +77,8 @@ impl FrameState {
         for spawn in &mut self.spawn_queue {
             let Some((slot, flags, manner)) = &mut spawn.role else { continue };
             let Some(thing) = memory.things.get(slot) else { continue };
-            *flags = if thing.away { *flags | cast::HIDDEN } else { *flags & !cast::HIDDEN };
+            // One that a script made, or showed, stays so.
+            *flags = if !thing.away { *flags & !(cast::HIDDEN | cast::WAITS) } else if *flags & cast::WAITS != 0 { *flags } else { *flags | cast::HIDDEN };
             manner.undrawn = thing.undrawn;
             // The realm goes on moving only what has not moved by itself.
             spawn.anchor = spawn.anchor.take().filter(|anchor| anchor.puts_at(thing.at));

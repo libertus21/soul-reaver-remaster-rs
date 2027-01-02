@@ -17,7 +17,7 @@ the data of the *Soul Reaver 1&2 Remastered* (2024) that you own, and its aim is
 Soul Reaver 1:
 
 <!-- progress -->
-**Playable: 91%** `█████████░` · **1:1 with the original: 87%** `████████░░`
+**Playable: 92%** `█████████░` · **1:1 with the original: 88%** `████████░░`
 
 | Part | Playable | | 1:1 | Done · with differences · missing |
 |---|---|---:|---:|---|
@@ -29,12 +29,12 @@ Soul Reaver 1:
 | [Monsters](docs/state.md#monsters) | `██████████` | 100% | 100% | 26 · 0 · 0 |
 | [Bosses](docs/state.md#bosses) | `██████████` | 100% | 100% | 7 · 0 · 0 |
 | [Souls, glyphs and abilities](docs/state.md#souls-glyphs-and-abilities) | `██████████` | 100% | 100% | 7 · 0 · 0 |
-| [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `███████░░░` | 75% | 60% | 6 · 3 · 1 |
+| [Doors, machines and puzzles](docs/state.md#doors-machines-and-puzzles) | `████████░░` | 80% | 70% | 7 · 2 · 1 |
 | [Scenes and voices](docs/state.md#scenes-and-voices) | `███████░░░` | 70% | 60% | 3 · 1 · 1 |
 | [Effects and light](docs/state.md#effects-and-light) | `█████████░` | 97% | 94% | 17 · 1 · 0 |
 | [Sound and music](docs/state.md#sound-and-music) | `██████░░░░` | 60% | 40% | 2 · 2 · 1 |
 | [Screen, menus and saving](docs/state.md#screen-menus-and-saving) | `██████░░░░` | 68% | 62% | 5 · 1 · 2 |
-| **All 130 lines** | | **91%** | **87%** | 114 · 11 · 5 |
+| **All 130 lines** | | **92%** | **88%** | 115 · 10 · 5 |
 <!-- /progress -->
 
 - **Playable**: how much of what the original does is there, even with differences.

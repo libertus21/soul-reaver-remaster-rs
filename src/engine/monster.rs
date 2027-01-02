@@ -94,6 +94,8 @@ pub struct MonsterSetup {
     /// The look-from bone's rest position in the model.
     pub eye: [i32; 3],
     pub eye_bone: usize,
+    /// The bones of its neck and of its head, `0` for none.
+    pub neck: [usize; 2],
     /// The authored facing (the placed record's rotation about z).
     pub facing: i64,
     /// The model's attacks and clips.
@@ -182,6 +184,7 @@ impl MonsterSetup {
             model_flags: attributes.flags,
             eye: attributes.eye.get(variant_index).copied().unwrap_or_default(),
             eye_bone: attributes.eye_bone.into(),
+            neck: attributes.neck.map(usize::from),
             facing: 0,
             moves: attributes.moves.get(variant_index).cloned().flatten(),
         };
@@ -368,6 +371,7 @@ pub struct MonsterBrain {
     pub(super) zephon: Option<Box<Zephon>>,
     pub(super) rahab: Option<Box<Rahab>>,
     pub(super) dumah: Option<Box<Dumah>>,
+    pub(super) head: crate::engine::monster_head::Head,
 }
 
 /// What a scene makes a monster do with its own legs.
@@ -434,6 +438,7 @@ impl MonsterBrain {
             zephon: None,
             rahab: None,
             dumah: None,
+            head: Default::default(),
         }
     }
 

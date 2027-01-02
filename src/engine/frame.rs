@@ -141,10 +141,6 @@ struct Slide {
     step: [i32; 2],
 }
 
-/// A placed record's flag: the object is not made with the unit, a script makes
-/// it (only used for souls).
-const WAITS: u32 = 8;
-
 pub mod gate;
 pub mod bars;
 mod carries;
@@ -209,7 +205,10 @@ impl PlayerView {
     pub const RUNNING_JUMP: u32 = 1 << 5;
     pub const TAKES_HOLD: u32 = 1 << 9;
     pub const HOLDS: u32 = 1 << 10;
+    pub const AIMS: u32 = 1 << 17;
     pub const SWIMS: u32 = 1 << 18;
+    /// He faces the enemy he has chosen.
+    pub const FACES: u32 = 1 << 25;
     pub const STRIKES: u32 = 1 << 29;
     pub const WARPS: u32 = 1 << 31;
     pub const FED: u32 = 1 << 12;
@@ -643,8 +642,8 @@ pub struct DeferredSpawn {
 
 /// Keep what makes the object of a record, for a script that makes it again.
 fn keep_record(records: &mut BTreeMap<usize, DeferredSpawn>, spawn: &DeferredSpawn) {
-    if let (Some((slot, ..)), None) = (spawn.role, &spawn.monster) {
-        records.entry(slot).or_insert_with(|| spawn.clone());
+    if let Some((slot, flags, manner)) = spawn.role {
+        records.entry(slot).or_insert_with(|| DeferredSpawn { role: Some((slot, flags & !crate::engine::cast::WAITS, manner)), ..spawn.clone() });
     }
 }
 
@@ -834,6 +833,8 @@ pub struct FrameState {
     happenings: Vec<(LiveId, Happening)>,
     /// A script stopped the monsters.
     frozen: bool,
+    /// A script took the buttons from him, without a scene that holds him.
+    stilled: bool,
     player: Option<LiveId>,
     /// Signed vertical velocity in world units per 1/30 s frame (the original's
     /// unit). Positive is rising (a jump); negative is falling; zero is
@@ -1222,6 +1223,7 @@ impl FrameState {
             happenings: Vec::new(),
             wrecks: Vec::new(),
             frozen: false,
+            stilled: false,
             player: None,
             player_vertical_velocity: 0,
             player_jump: None,
@@ -2246,10 +2248,15 @@ impl FrameState {
             if plane == crate::engine::realm::Plane::Spectral {
                 self.player_deeds |= near::PORTAL;
             }
-            self.realm.request_shift();
-            self.player_health.shifted_from(plane);
-            self.cue(self.player_position().map(Cue::shift));
+            self.goes_over();
         }
+    }
+
+    fn goes_over(&mut self) {
+        let plane = self.realm.player_plane();
+        self.realm.request_shift();
+        self.player_health.shifted_from(plane);
+        self.cue(self.player_position().map(Cue::shift));
     }
 
     /// What the health display shows, unless a script hides it.
@@ -2601,7 +2608,7 @@ impl FrameState {
 
     /// Take the player out of a script's hands.
     fn let_go(&mut self) {
-        self.frozen = false;
+        (self.frozen, self.stilled) = (false, false);
         self.gaze = Gaze::Free;
         if self.puppet.take().is_some() {
             self.scene_cues.push(SceneCue::Release);
@@ -2622,6 +2629,7 @@ impl FrameState {
                 self.shake_pad(Shock::light(light, light_frames * rumble::FRAME));
                 return self.shake_pad(Shock::heavy(heavy, heavy_frames * rumble::FRAME));
             }
+            PlayerOrder::Hour(hour) => return self.day = crate::engine::daytime::Daytime::at(hour, 0),
             PlayerOrder::Camera(order, at_once) => {
                 self.meet_camera();
                 if let Some(camera) = &mut self.camera {
@@ -2640,7 +2648,7 @@ impl FrameState {
                 self.puppet = Some(Puppet::default());
             }
             PlayerOrder::Release => {
-                (self.puppet, self.gaze) = (None, Gaze::Free);
+                (self.puppet, self.gaze, self.stilled) = (None, Gaze::Free, false);
                 self.scene_cues.push(SceneCue::Release);
             }
             PlayerOrder::Place(place) => _ = self.place_player(place),
@@ -2658,6 +2666,16 @@ impl FrameState {
                 self.footing = degrees.map_or(USUAL_FOOTING, |degrees| least(degrees) as i16);
             }
             PlayerOrder::Perish => self.perish(),
+            PlayerOrder::Faint => self.player_health.drown(),
+            PlayerOrder::LetGo => self.drop_weapon(None),
+            PlayerOrder::Still(on) => self.stilled = on,
+            PlayerOrder::Shift(to) => {
+                use crate::engine::realm::Plane;
+                let from = self.realm.player_plane();
+                if from != to && (to == Plane::Spectral || self.player_health.is_full(from)) {
+                    self.goes_over();
+                }
+            }
             PlayerOrder::Look(place) => self.gaze = Gaze::At(place),
             PlayerOrder::Light(group) => self.player_shine.groups[0] = group,
             PlayerOrder::SpectralLight(group) => self.player_shine.groups[1] = group,
@@ -2964,6 +2982,18 @@ impl FrameState {
         self.monsters.get(&id)?.tells(self.live.get(id).ok()?.position)
     }
 
+    /// The number of the clip that an object plays, and the frame it is at.
+    pub fn clip_played(&self, id: LiveId) -> Option<[i32; 2]> {
+        let brain = self.monsters.get(&id);
+        let given = self.cast.part(id).and_then(|part| part.playing.as_ref());
+        let Some(given) = given else { return brain?.clip_played() };
+        let number = match brain {
+            Some(brain) if given.clip.host.is_none() => brain.clip_of(given.clip.clip)?,
+            _ => given.clip.clip,
+        };
+        Some([number as i32, i32::from(given.clip.start / 100) + (given.ticks / 2) as i32])
+    }
+
     /// Whether that monster is dead, and whether it is dying.
     pub fn monster_fate(&self, id: LiveId) -> Option<(bool, bool)> {
         self.monsters.get(&id).map(MonsterBrain::fate)
@@ -3164,6 +3194,11 @@ impl FrameState {
         }
         if self.player_swing.is_some() {
             doing |= PlayerView::STRIKES;
+        } else if self.player_stance.is_some() {
+            doing |= PlayerView::FACES;
+        }
+        if self.player_toss.is_some() {
+            doing |= PlayerView::AIMS;
         }
         if self.gate().is_some() {
             doing |= PlayerView::WARPS;
@@ -3194,12 +3229,10 @@ impl FrameState {
     pub fn cast_spawn(&mut self, slot: usize, flags: u32, manner: Manner) {
         if let Some(spawn) = self.spawn_queue.last_mut() {
             if spawn.name == "soul" {
-                // One without a body: it floats where it is, and with this flag
-                // it is not there until a script calls it.
+                // One without a body: it floats where it is.
                 spawn.soul = Some(Soul::placed(spawn.position));
                 (spawn.monster, spawn.anchor) = (None, None);
             }
-            let flags = if spawn.soul.is_some() && flags & WAITS != 0 { flags | crate::engine::cast::HIDDEN } else { flags };
             spawn.role = Some((slot, flags, manner));
         }
     }
@@ -3235,6 +3268,9 @@ impl FrameState {
             self.direct_absent(slot, order);
             return;
         };
+        if self.cast.absent(slot) && order != CastOrder::Appear {
+            return;
+        }
         match order {
             CastOrder::Place(place) => {
                 if let Ok(object) = self.live.get_mut(id) {
@@ -3265,6 +3301,7 @@ impl FrameState {
                     }
                 }
             }
+            CastOrder::Look(place) => self.monsters.get_mut(&id).into_iter().for_each(|brain| brain.told_to_look(place)),
             CastOrder::Effect(number) if self.touches.get(&id).is_some_and(|touch| touch.breaks.contains(&number)) => {
                 // Its pieces fly, but only the script takes it away.
                 let splinters = self.touches.get(&id).and_then(|touch| touch.splinters).unwrap_or(Splinters::PLAIN);
@@ -3500,6 +3537,14 @@ impl FrameState {
         let (mut calls, mut dens, mut hits, mut heard) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let stood: Vec<_> = awake.iter().filter_map(|id| Some((*id, self.live.get(*id).ok()?.position))).collect();
         let shoal: Vec<_> = stood.iter().filter(|(id, _)| self.monsters.get(id).is_some_and(|brain| brain.setup.model_flags == SWIMMER)).copied().collect();
+        for (id, brain) in &mut self.monsters {
+            let Ok(object) = self.live.get(*id) else { continue };
+            let foe = brain.rival().and_then(|who| others.iter().find(|other| other.who == who));
+            let free = self.cast.free(*id);
+            if !(free && self.frozen) {
+                brain.turns_head(object.position, foe.map_or(prey.position, |foe| foe.prey.position), free, self.tick_index);
+            }
+        }
         for id in &awake {
             let (Some(brain), Ok(object)) = (self.monsters.get_mut(id), self.live.get_mut(*id)) else {
                 continue;
@@ -5158,7 +5203,12 @@ impl FrameState {
         }
         let there = self.touches.iter().filter(|(id, _)| !self.monsters.contains_key(id) && !self.cast.away(**id) && self.player_held != Some(**id));
         let touched = there.filter(|(id, touch)| self.live.get(**id).is_ok_and(|object| touch.meets(object.position, object.rotation, hands)));
-        let touched: Vec<_> = touched.map(|(id, _)| (Struck::Object(*id), crate::engine::event_runtime::STRUCK)).collect();
+        let touched = touched.map(|(id, _)| Struck::Object(*id));
+        // A part of the level that his hand goes into.
+        let at = self.player_position().filter(|_| !self.world.room.groups.is_empty());
+        let part = |(hand, at): (&([i32; 3], i32), [i32; 3])| self.group_met(*hand, [hand.0[0] - at[0], hand.0[1] - at[1], 0]);
+        let parts = hands.iter().zip(std::iter::repeat(at)).filter_map(|(hand, at)| part((hand, at?)).map(Struck::Group));
+        let touched: Vec<_> = touched.chain(parts).map(|what| (what, crate::engine::event_runtime::STRUCK)).collect();
         for struck in touched {
             if !self.struck.contains(&struck) {
                 self.struck.push(struck);
@@ -5579,7 +5629,7 @@ impl FrameState {
                 .apply_schedule(&self.live, player, tick.index);
         }
         self.pad = self.input_queue.sample();
-        let held = self.puppet.is_some() || self.player_held_for > 0;
+        let held = self.puppet.is_some() || self.stilled || self.player_held_for > 0;
         self.player_held_for = self.player_held_for.saturating_sub(1);
         self.player_burned = self.player_burned.filter(|_| self.player_held_for > 0).map(|(serial, ticks)| (serial, ticks + 1));
         self.player_stunned = self.player_stunned.filter(|_| self.player_held_for > 0 && self.puppet.is_none()).map(|(serial, ticks)| (serial, ticks + 1));
@@ -5637,7 +5687,7 @@ impl FrameState {
             if !self.world.morph.holds_time {
                 self.day.tick();
             }
-            self.hint = self.hint.and_then(|hint| hint.tick(self.world.level.unit_id, self.puppet.is_some()));
+            self.hint = self.hint.and_then(|hint| hint.tick(self.world.level.unit_id, self.puppet.is_some() || self.stilled));
             self.note_deeds();
             let view = self.player_view();
             self.advise(&view);
@@ -10359,11 +10409,77 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_script_takes_his_buttons_without_a_scene_and_gives_them_back() {
+        use crate::engine::scenes::PlayerOrder;
+        let mut frame = FrameState::new(world_with_raziel());
+        tick(&mut frame, 0);
+        frame.hint = Some(crate::engine::hint::Hint::new(4, None));
+        frame.queue_input(InputEvent::press(InputButton::Action));
+        frame.obey_scene(PlayerOrder::Still(true));
+        tick(&mut frame, 1);
+        assert!(frame.pad().is_held(InputButton::Action) && !frame.current_input().is_held(InputButton::Action));
+        (2..80).for_each(|index| tick(&mut frame, index));
+        assert_eq!(frame.hint, None, "the advice goes too");
+        frame.obey_scene(PlayerOrder::Still(false));
+        tick(&mut frame, 80);
+        assert!(frame.current_input().is_held(InputButton::Action));
+    }
+
+    #[test]
+    fn scripts_know_that_he_aims_and_glides() {
+        let mut frame = FrameState::new(world_with_raziel());
+        tick(&mut frame, 0);
+        let slows = |frame: &FrameState| (frame.near() & super::near::SLOW != 0, frame.player_deeds & super::near::SLOW != 0);
+        assert_eq!((frame.player_view().doing & super::PlayerView::AIMS, slows(&frame)), (0, (false, false)));
+        frame.player_jump = Some(super::PlayerJump::Glide { target: 0, ticks: 30, lean: 0, slow: false });
+        frame.note_deeds();
+        assert_eq!(slows(&frame), (true, false), "he could");
+        frame.player_jump = Some(super::PlayerJump::Glide { target: 0, ticks: 30, lean: 0, slow: true });
+        frame.note_deeds();
+        assert_eq!(slows(&frame), (true, true));
+        frame.player_toss = Some(crate::engine::weapons::Toss::start(toss_moves(), 1));
+        assert_ne!(frame.player_view().doing & super::PlayerView::AIMS, 0);
+    }
+
+    #[test]
+    fn a_script_takes_him_to_the_other_realm_from_anywhere() {
+        use crate::engine::{realm::Plane, scenes::PlayerOrder};
+        let mut frame = FrameState::new(world_with_raziel());
+        tick(&mut frame, 0);
+        let plane = |frame: &FrameState| frame.realm().player_plane();
+        frame.obey_scene(PlayerOrder::Shift(Plane::Material));
+        assert_eq!(plane(&frame), Plane::Material, "he is there");
+        frame.obey_scene(PlayerOrder::Shift(Plane::Spectral));
+        assert_eq!(plane(&frame), Plane::Spectral);
+        let full = frame.player_health.is_full(Plane::Spectral);
+        frame.obey_scene(PlayerOrder::Shift(Plane::Material));
+        assert_eq!(plane(&frame) == Plane::Material, full, "back only with all his health, but away from any portal");
+    }
+
+    #[test]
+    fn his_hands_mark_the_part_of_the_level_that_they_go_into() {
+        let mut world = world_with_raziel();
+        world.room.vertices = vec![[500, -500, 0], [500, 500, 0], [500, 0, 900]];
+        world.room.faces = vec![[0, 1, 2], [0, 2, 1]];
+        world.room.groups = vec![TerrainGroup::new(3, 0), TerrainGroup::new(9, 0)];
+        world.room.face_groups = vec![1; 2];
+        let mut frame = FrameState::new(world);
+        tick(&mut frame, 0);
+        frame.place_player([0, 0, 0]);
+        frame.strike_things(&[([400, 0, 300], 40)]);
+        assert!(frame.marks().is_empty());
+        for _ in 0..2 {
+            frame.strike_things(&[([470, 0, 300], 40)]);
+        }
+        assert_eq!(frame.marks(), [(super::Struck::Group(1), crate::engine::event_runtime::STRUCK)]);
+    }
+
+    #[test]
     fn a_soul_of_the_level_waits_for_the_script_that_makes_it() {
         let manner = crate::engine::cast::Manner::default;
         let mut frame = FrameState::new(world_with_raziel());
         frame.queue_spawn_placed("soul", None, [500, 0, 0], [0; 3], None);
-        frame.cast_spawn(3, super::WAITS, manner());
+        frame.cast_spawn(3, crate::engine::cast::WAITS, manner());
         frame.queue_spawn_placed("soul", None, [900, 0, 0], [0; 3], None);
         frame.cast_spawn(4, 0, manner());
         tick(&mut frame, 0);
@@ -10371,8 +10487,7 @@ pub(crate) mod tests {
         let [waits, there] = [3, 4].map(|slot| frame.cast().who(slot).unwrap());
         assert!(frame.cast().away(waits) && !frame.cast().away(there));
         assert!(frame.souls.values().all(|soul| soul.spectral), "they belong to the spectral realm");
-        frame.direct(3, super::CastOrder::Draw(true));
-        frame.direct(3, super::CastOrder::Solid(true));
+        frame.direct(3, super::CastOrder::Appear);
         assert!(!frame.cast().away(waits), "a script made it");
     }
 

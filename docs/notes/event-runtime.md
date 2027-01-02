@@ -9,12 +9,10 @@ the units around him, once per tick, inside the simulation: with a window and
   each slot in order: a null condition passes; otherwise the condition record
   is decoded and evaluated as ANDed comparisons (`apply` of a false compare
   fails the slot). When the condition passes, the slot's action record runs.
-- Supported condition/action values: numeric literals, `Event.attr 3 idx`
-  (target signal's saved `i16` variable, written on assignment), `Game.attr
-  0x1B` (P1 controller command word derived from the held buttons: 1 forward, 2 back, 4 left, 8 right, `0x20` action; the
-  original `0x90` mask is applied), `Instance.attr 5` position for the player
-  and placed type-1 descriptors (`==`/`!=` on vectors and numbers, `<`, `&`).
-  Unsupported attributes or comparisons fail closed (condition false).
+- `Event.attr 3 idx` is the target signal's saved `i16` variable, written on assignment.
+  `Game.attr 0x1B` is the word of the held buttons: 1 forward, 2 back, 4 left, 8 right, `0x20`
+  action, `0x10` shift, `0x80` jump, `0x40` crouch; the last two of `0x90` together count as none.
+  What no script of a level reads, and this engine does not know, makes a condition false.
 - Action `Event.attr 0x1A` on a type-3 Event descriptor arms the target signal
   (`current_stream 0 -> 1`). Targets resolve by the descriptor's control word
   against the unit's signals; held probe vars are read/written at signal
@@ -22,6 +20,37 @@ the units around him, once per tick, inside the simulation: with a window and
   pauses that slot for `2 * n` polls and then resumes the remaining bytecode
   (a second timer pauses again).
 - A started signal (`control < 0`) is a scene: `live-scenes.md`.
+
+## How a condition is gone through (CONFIRMED)
+
+Clause by clause, and it stops at the first one that is not true. This matters for what is told
+only once: a blow, the force bolt, a use of a thing (`3C`, `6A`, `79`, `7A`). Reading it takes it
+off, so a clause after a false one does not, and what he did still counts when the earlier clauses
+become true. Until then the mark stays, however long it takes.
+
+For the mark over what he could use, the original goes through all the clauses in a second pass
+that takes nothing off. Here one pass does both: after the first false clause it only looks.
+
+## An object that is not there (CONFIRMED)
+
+It is dead, broken, or not made yet. Only its record is left, and little can be asked or said of it:
+
+| Attribute | |
+|---|---|
+| `04` | with 0, forget that it is gone |
+| `3E` | make it |
+| `09` | how it was placed |
+| `3F`, `8A`, `92`, `A0`, `A6` | 0; its flag; it was there and is gone; 0; it is dead |
+
+Anything else, its place too, makes a condition false, and an action **waits**: it begins that
+statement again each frame until the object is there.
+
+20 objects have the flag `8` in their record: they are not made with the unit, a script makes them
+with `3E`. They are the `soul` of `train2`, `skinner` ×2 in `out1` and in `huba17`, `vwraith` in
+`cathy55` (2), `skinnr7`, `aluka6` and `pillars1`, `ronin` in `conecta1`, `train9` (2), `huba11` and
+`huba14`, `wallcr` ×2 in `cathy40`, `vlgra` in `huba17`, `Kain` in `chrono1` and `skinbos` in
+`skinnr9`. In this engine such a one is loaded with its unit, and `Part::waits` keeps it out of
+everything. In the original it is made only then, which nobody can tell apart.
 
 ## The engine's own signals
 
@@ -168,7 +197,7 @@ another unit than his own ([dumah.md](dumah.md) §2).
 |---|---|---|
 | `player.2B == group` | he stands on that terrain group. Every warp gate starts so: its platform is a group | CONFIRMED |
 | `player.97 == unit` | he is in that unit, asked by the units around too | CONFIRMED |
-| `player.13 == n` | bit `n` of what he does now: 5 the start of a running jump, 9 takes hold of a block, 10 holds or moves it, 18 swims, 25 faces an enemy (not answered yet), 29 strikes, 31 looks through a warp gate | CONFIRMED |
+| `player.13 == n` | bit `n` of what he does now: 5 the start of a running jump, 9 takes hold of a block, 10 holds or moves it, 17 aims what he holds, 18 swims, 25 faces an enemy, 29 strikes, 31 looks through a warp gate | CONFIRMED |
 | `player.9F` | his health is full | CONFIRMED |
 | `player.89 == n` | he has ability `n` ([abilities](abilities.md)). The six levels of the glyphs ask it, and `nightb5` for the running in circles | CONFIRMED |
 | `player.12 == n` | how deep he is: `64` at the surface, `16` deep under it, `32` over it ([swimming](swimming.md) §1). `aluka6` and `aluka27` ask it to teach him to dive | CONFIRMED |
@@ -191,7 +220,9 @@ another unit than his own ([dumah.md](dumah.md) §2).
   that it is gone for good (CONFIRMED).
 - `object.3E = 1` makes an object that is not there: one whose record has the flag `8`,
   which waits for it, or one that is gone and has lost that mark (CONFIRMED). `aluka6` makes
-  its broken windows whole with both. It does nothing if the object is there.
+  its broken windows whole with both. It does nothing if the object is there. With one that
+  still has the mark nothing is made, and the line waits there as it does for any object that
+  is not there. The value is not looked at (CONFIRMED).
 
 The two words `game.9A` and `game.9B` share their bits. The first is worked out
 again every frame. The second only grows (`engine::frame::near`):
@@ -210,15 +241,34 @@ again every frame. The second only grows (`engine::frame::near`):
 | 13 | shift at a portal, from the spectral realm |
 | 10 | throw his [force bolt](force.md); he has thrown it |
 | 16 | go [through bars](bars.md); he has gone through |
-| 14 | slow a glide: not answered yet |
+| 14 | slow a glide: he glides; he has slowed one |
 
-All CONFIRMED. The last one waits for that move. Bits 0 to 4 and 16 are for the ways he
+All CONFIRMED. Bits 0 to 4 and 16 are for the ways he
 stands or walks, so they are off while a scene has him (CONFIRMED).
 
 Two levels at the start depend on this. In `under3` Raziel steps on the platform of
 the warp gate; its scene opens the invisible wall in front of the way out. In
 `train2` a scene makes a soul; once he has eaten it and his health is full, the
 invisible wall goes.
+
+## What scripts ask about any object
+
+All CONFIRMED. Those that no level reads are marked with *; they work, for levels to come.
+
+| Question | Answer |
+|---|---|
+| `object.0A`*, `34`*, `0B`* | it is hidden, hidden, or not |
+| `object.35`* | it is in nobody's way |
+| `object.5B`*, `5C`* | its group of the level's lights, in each realm |
+| `object.67`* | the floor colours it |
+| `object.1D.1E` | the number of the clip it plays, among all of its file. `boss2` waits for 31 of the `morlock`, `pillars6` for 28 of its two ronin |
+| `object.1D.0F`*, `28`* | the frame of that clip |
+| `object.1D.0D`*, `29`*, `0E`* | always 0, 0 and 1 |
+| `group.3C`* | he struck that part of the level |
+| `game.01`* | the time, in 1/30 s |
+| `game.02`* | the hour: 1 dawn, 2 day, 3 dusk, 4 night. To set it puts the clock at 6, 7, 18 or 19 |
+| `game.5A(a, b)`* | a number by chance, from `a` to under `b` |
+| `game.78`* | no voice speaks |
 
 ## What scripts order, beyond scenes
 
@@ -227,6 +277,13 @@ invisible wall goes.
 | `player.6C = degrees` | he stands on floors up to that steep, and slides on others. It lasts until another order, in other units too. 22 levels, from 15 (`out4`) to 90 (`oracle12`) | CONFIRMED |
 | `player.6D` | back to the usual 45 degrees | CONFIRMED |
 | `player.6E` | he dies at once: `cliff1`, when he is below its last marker ([health](player-health.md)) | CONFIRMED |
+| `player.20 = 1` | his hands work at what is before him: clip 23 once, and his head goes on with clip 0. `cathy33`, `cathy46`, `out15`, `tomb1` | CONFIRMED |
+| `player.20 = 3` | he stands | CONFIRMED |
+| `player.20 = 2`, `4` | he lets go of what he holds; his health is over. No level does | CONFIRMED |
+| `player.14`, `player.15` | he goes to the spectral realm (`pillars1`), or to the material one if all his health is there, away from any portal | CONFIRMED |
+| `player.A5 = 1`, `0` | his buttons do nothing, and advice goes away, without a scene that holds him. `tower11`, as its water rises | CONFIRMED |
+| `monster.53 = place`, `monster.54` | it looks there, whatever it does, and no more ([heads](monster-perception.md)). `chrono1`, `nighta4`, `nightb3` | CONFIRMED |
+| `game.93` | any advice goes away. No level does | CONFIRMED |
 | `block.36 = n` | the block goes a square by path 6, over an edge too: 0 to +y, 1 to +x, 2 to -y, 3 to -x. `tomb1` | CONFIRMED |
 | `monster.33 = n` | tells `skinbos` what a gate or the masher does ([Melchiah](melchiah.md)), and `kain` to draw his sword (2), to go (0) and how his last fight goes on (1, 5, 6, 7) ([Kain](kain.md)). 0 kills `walboss` and his legs ([Zephon](zephon.md)). To `roninbss`: 0 burns him, 4 frees him, 5 lets his ghost hunt ([Dumah](dumah.md)) | CONFIRMED |
 | `monster.A3 = object`, `monster.A4` | `kain` fires at Raziel or at an object without harm, and stops ([Kain](kain.md)) | CONFIRMED |
@@ -243,9 +300,8 @@ Read and with nothing to do here:
   still then.
 - `game.86` tells a bit that nothing sets in the code that was read; it is 0.
 
-Not done yet:
-
-- `player.20` with 1, 2 and 4, `player.A5` (`tower11`), `game.96` (a film by its number).
+- `game.96 = n` plays a film by its number and holds the script until it is over: the six films of
+  `chrono3` to `chrono13`. Not done here yet.
 
 ## Census
 
@@ -260,7 +316,6 @@ In 326 levels walked at random for 20 seconds (`roam_levels.py`), the scripts of
 - `nighta4` names objects of `nightb3`, and `skinnr5` some of `skinnr1`, which are not
   loaded from there: those actions wait. Whether the original has them loaded then is
   not known.
-- This is the monitor/arm subset, not the full event VM: `block` lets an action run only once and `dupeq` (`0x11`/`0x12`) increments/decrements the top attribute target, but branch steps,
-  numeric stack math, attribute kind transforms (`Game 0x42` ? Camera, `Instance 0x0C/0x1D/0x7E` ? Spline/Animate/Sound), a camera state record (`mode/smooth/tilt/roll/distance`, saved-mode stack on mode assign and `0x48` restore) and per-unit numeric Game/Instance/Spline/Signal attribute maps; no-value Instance `apply` actions (`0x4E` enter, `0x4F` leave, other flags) write instance state (Signal attrs such as 0x32 round-trip once written; `Signal 0x32` falls back to the room signal-block flag parsed from `room+0x50` trigger-face offsets (`block[+6]&1`) when not written by script; crossing a trigger face with the player step sets its block flag to 1) (`Spline` keys/flags round-trip through `0x0F/0x28/0x0D/0x0E/0x10/0x2A`, fail closed until written; a spline marked playing advances its key by one per poll; the runtime camera mode drives the window player camera and the effective Player control mode/input for follow modes 2/4/12/13/16, and its tilt feeds the player view) (`assign`/read, e.g. flags `0x4A`/`0xA8` and instance attrs `0x24`/`0x25`/`0x39`/`0x3B` once written by script; never-written instance attrs fail closed) are supported, but player/scene actions and monitor
-  conditions on unsupported instance/group attributes are not executed yet.
-  Those monitors fail closed and do not arm.
+- `object.5E` is for the light of a physical object. `alukabss` is told it, and monsters do not know it.
+- Not done, as no level has them: `game.74`, `77`, `7C`, `85`, `8A`, `8C`, `8D`, the clock `game.3D`,
+  `object.84`, and the textures of an object (`21`), to start, stop or put at a frame.

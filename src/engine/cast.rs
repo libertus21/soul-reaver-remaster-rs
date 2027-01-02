@@ -10,6 +10,8 @@ use crate::object;
 
 /// The flag of a placed record that hides it until a script shows it.
 pub const HIDDEN: u32 = 0x80;
+/// The flag of one that is not there until a script makes it.
+pub const WAITS: u32 = 8;
 
 /// What a script asks of an object.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +27,8 @@ pub enum CastOrder {
     /// Make a monster walk somewhere, or turn to an angle.
     Walk([i32; 3]),
     Turn(i16),
+    /// A monster looks at a place, or wherever it likes.
+    Look(Option<[i32; 3]>),
     /// Keep a monster from acting by itself, or let it.
     Take(bool),
     Clip(SceneClip),
@@ -72,6 +76,8 @@ pub struct Part {
     /// Not drawn, and in nobody's way.
     pub undrawn: bool,
     pub away: bool,
+    /// It is not there yet: a script makes it.
+    pub waits: bool,
     pub circled: bool,
     /// The realm it is of, `true` for the spectral one. Others are in both.
     pub realm: Option<bool>,
@@ -137,6 +143,9 @@ impl Cast {
         let hidden = flags & HIDDEN != 0;
         self.roles.insert(slot, id);
         self.takes_part(id, hidden, manner);
+        if let Some(part) = self.parts.get_mut(&id).filter(|_| flags & WAITS != 0) {
+            (part.waits, part.undrawn, part.away) = (true, true, true);
+        }
     }
 
     /// One that no record places.
@@ -209,6 +218,11 @@ impl Cast {
         self.parts.get(&id).is_some_and(|part| part.undrawn)
     }
 
+    /// The record's object is gone for good, or no script has made it yet.
+    pub fn absent(&self, slot: usize) -> bool {
+        self.who(slot).map_or_else(|| self.lost.contains(&slot), |id| self.parts.get(&id).is_some_and(|part| part.waits))
+    }
+
     pub fn away(&self, id: LiveId) -> bool {
         self.parts.get(&id).is_some_and(|part| part.away)
     }
@@ -242,6 +256,13 @@ impl Cast {
             return self.play(id, clip);
         }
         let Some(part) = self.parts.get_mut(&id) else { return };
+        if part.waits {
+            // Nothing reaches what is not there but the order to be.
+            if order == CastOrder::Appear {
+                (part.waits, part.undrawn, part.away) = (false, false, false);
+            }
+            return;
+        }
         match order {
             CastOrder::Draw(on) => part.undrawn = !on,
             CastOrder::Solid(on) => part.away = !on,
@@ -313,6 +334,23 @@ mod tests {
         lit.obey(ACTOR, CastOrder::SpectralLight(0));
         lit.obey(ACTOR, CastOrder::Floor(false));
         assert_eq!(lit.part(ACTOR).map(|part| part.shine), Some(Shine { groups: [4, 0], floor: false, ..Default::default() }));
+    }
+
+    #[test]
+    fn one_that_waits_is_not_there_until_a_script_makes_it() {
+        let mut waits = cast(WAITS, Manner::default());
+        assert!(waits.absent(7) && waits.undrawn(ACTOR) && waits.away(ACTOR) && !waits.free(ACTOR));
+        waits.obey(ACTOR, CastOrder::Draw(true));
+        assert!(waits.undrawn(ACTOR), "nobody shows what is not there");
+        waits.obey(ACTOR, CastOrder::Appear);
+        assert!(!waits.absent(7) && !waits.undrawn(ACTOR) && !waits.away(ACTOR) && waits.free(ACTOR));
+        waits.obey(ACTOR, CastOrder::Draw(false));
+        waits.obey(ACTOR, CastOrder::Appear);
+        assert!(waits.undrawn(ACTOR), "it is there already");
+        waits.lose_one(ACTOR);
+        assert!(waits.absent(7));
+        waits.forgive(7);
+        assert!(!waits.absent(7));
     }
 
     #[test]

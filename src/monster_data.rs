@@ -22,6 +22,8 @@ pub struct MonsterAttributes {
     pub default_variant: u8,
     /// `+0x19`: the bone the monster looks from.
     pub eye_bone: u8,
+    /// `+0x22` and `+0x1A`: the bones of its neck and of its head, which turn to look.
+    pub neck: [u8; 2],
     /// That bone's rest position in each variant; zero until [`Self::with_eye`].
     pub eye: Vec<[i32; 3]>,
     /// The variant sub-records (count at `+0x28`, pointer array at `+0x30`).
@@ -159,7 +161,7 @@ impl MonsterAttributes {
                 MonsterVariant::parse(data, variant)
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Self { flags: read_u32(data, at + 0x10)?, default_variant: *data.get(at + 0x16)?, eye_bone: *data.get(at + 0x19)?, eye: Vec::new(), variants, moves: Vec::new() })
+        Some(Self { flags: read_u32(data, at + 0x10)?, default_variant: *data.get(at + 0x16)?, eye_bone: *data.get(at + 0x19)?, neck: [*data.get(at + 0x22)?, *data.get(at + 0x1A)?], eye: Vec::new(), variants, moves: Vec::new() })
     }
 
     /// What `read` makes of each variant: of the bytes with its model in the first

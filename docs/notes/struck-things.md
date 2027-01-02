@@ -13,8 +13,7 @@ material realm (`player.15 == 1`).
 - What marks it: the spheres that hit (id `9`) of his hands, or of the weapon in
   his hand. A thrown weapon does not. The Soul Reaver and its bolts do.
 - The mark stays until a script asks. Asking clears it, so one blow counts once.
-- The original keeps a second mark for parts of the level. No script of any level
-  asks for it, so the engine does not keep it.
+- A part of the level has such a mark too (`group.3C`). No script of any level asks for it.
 
 `bellsc` has two spheres of radius 281, 448 and 255 over its place. The engine
 tests every sphere of an object that does not itself strike, in the resting model

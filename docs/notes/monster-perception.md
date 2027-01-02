@@ -204,10 +204,32 @@ as a `Prey`, so chase, fight and flight are the same for Raziel and for a monste
 - One forgets at once a monster that is unloaded or removed.
 - Bosses never go for another monster.
 
-**Measured**: in `huba17`, and in `out1` beside it, two `skinner` run after a villager, who flees through
+**Measured**: in `huba17`, once the scene of `huba13` has made them, and in `out1` beside it, two `skinner` run after a villager, who flees through
 the doorways. Both burn in the camp fire on their way. With that fire out and a villager
 who does not flee, one kills it with two blows and goes on to Raziel. In the other units with
 humans no pair of enemies shares a plane and senses each other in the first 12 s.
+
+## 10. Where its head looks (CONFIRMED)
+
+The head of a monster follows what it looks at, to the sides only:
+
+- The place that a script gives it (`monster.53`), in any state and in a scene too.
+- Else its enemy, in states 1, 2, 5, 13, 24 and 25. In state 1, in a unit where it may not be, the
+  place it goes back to.
+
+It turns as far as `0x31C` (70 degrees) from where its body faces, `0x111` a frame, and with nothing
+to look at it goes back 100 a frame. The head bone (attribute record `+0x1A`) does 70 % of it and the neck
+(`+0x22`) the rest; when both are one bone, that one does it all. The soul has none. While Raziel sucks
+one in, it does not.
+
+| | head, neck | | head, neck |
+|---|---|---|---|
+| `skinner`, `morlock` | 31, 13 | `hunter` and villagers | 17, 15 |
+| `sluagh` | 23, 9 | `vwraith` | 21, 10 |
+| `ronin` | 18, 10 | `aluka` | 20, 18 |
+| `wallcr` | 41, 19 | `kain` | 36, 12 |
+
+In the engine: `monster_head.rs`.
 
 ## 8. UNKNOWN
 
