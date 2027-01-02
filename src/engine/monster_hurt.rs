@@ -863,6 +863,20 @@ impl MonsterBrain {
         true
     }
 
+    /// Raziel has run once around it: it is stunned, as healthy as it is. Returns whether that is
+    /// all; to a human it is a whole blow.
+    pub fn constrict(&mut self, blow: Blow) -> bool {
+        if self.mortal() {
+            return false;
+        }
+        if !self.setup.boss && !self.is_untouchable() && !self.defeated() && !self.petrified() && self.hurt.cause.is_none() && !self.held() {
+            self.hurt.dazed = None;
+            self.hurt.blow = Some(Blow { damage: 0, ..blow });
+            self.switch(STUNNED);
+        }
+        true
+    }
+
     /// Reel from a blow that does not hurt.
     pub(super) fn flinch(&mut self, position: [i32; 3], blow: Blow) {
         self.hurt.blow = Some(blow);

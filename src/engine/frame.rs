@@ -1077,6 +1077,8 @@ pub struct FrameState {
     /// The light behind him after a lap, and the middle once there are two.
     lap_light: Option<Option<[i32; 3]>>,
     circled: Vec<(LiveId, i32)>,
+    /// How long that light still winds into the middle.
+    lap_winds: u32,
     /// The unit's event scripts.
     event_runtime: Option<EventRuntime>,
     /// The scripts of the units around the player's.
@@ -1343,6 +1345,7 @@ impl FrameState {
             circling: Default::default(),
             lap_light: None,
             circled: Vec::new(),
+            lap_winds: 0,
             player_use: None,
             beyond: Vec::new(),
             worked_beyond: None,
@@ -1693,6 +1696,8 @@ impl FrameState {
         self.player_force = None;
         (self.ring, self.player_rite) = (None, None);
         self.wave.iter_mut().for_each(|wave| wave.travels(shift));
+        self.circling.travels(shift);
+        self.lap_light = self.lap_light.map(|closed| closed.map(|place| std::array::from_fn(|axis| place[axis] + shift[axis])));
         std::mem::swap(&mut self.world, &mut next.world);
         self.through_gate(next);
         std::mem::swap(&mut self.gate_awake, &mut next.gate_awake);
@@ -1880,6 +1885,7 @@ impl FrameState {
         main.push_him(std::mem::take(&mut self.guest_push));
         main.strike_beside(self, shift);
         main.wave_beside(self, shift);
+        main.circle_beside(self, shift);
         Ok(())
     }
 
@@ -2949,6 +2955,8 @@ impl FrameState {
     fn tick_circling(&mut self) {
         use crate::engine::constrict::{self, Circling};
         self.circled.clear();
+        self.lap_winds = self.lap_winds.saturating_sub(1);
+        self.circling.forget_lap();
         let runs = self.player_abilities & constrict::CONSTRICT != 0
             && self.player_moving
             && matches!(self.stride, Stride::Walk | Stride::Pace(_))
@@ -2962,21 +2970,62 @@ impl FrameState {
         if !self.ticks.is_multiple_of(2) {
             return;
         }
-        let things: Vec<_> = self.cast.circled().filter_map(|id| Some((id, self.live.get(id).ok()?.position))).collect();
-        self.circled = self.circling.step(at, things.iter().copied());
+        self.circling.step(at);
+        let mut circling = std::mem::take(&mut self.circling);
+        let round = self.is_gone_around(&mut circling, at);
+        self.circling = circling;
         if self.circling.once() {
             self.lap_light = Some(None);
         } else if self.lap_light == Some(None) {
             self.lap_light = None;
         }
-        for (id, _) in self.circled.clone() {
-            if let Some((_, place)) = things.iter().find(|(thing, _)| *thing == id) {
-                self.lap_light = Some(Some(*place));
-                let blow = Blow { from: at, damage: constrict::BLOW, push_distance: 0, push_frames: 0, fire: false };
-                self.struck(id, *place, blow);
+        self.ends_lap(at, round);
+    }
+
+    /// The lap he has just run may also be around something in a unit beside his, which is
+    /// `shift` away.
+    fn circle_beside(&mut self, unit: &mut Self, shift: [i32; 3]) {
+        let Some(at) = self.player_position() else { return };
+        let back = shift.map(|axis| -axis);
+        self.circling.travels(shift);
+        let round = unit.is_gone_around(&mut self.circling, std::array::from_fn(|axis| at[axis] + shift[axis]));
+        self.circling.travels(back);
+        self.ends_lap(at, round.map(|(place, twice)| (std::array::from_fn(|axis| place[axis] + back[axis]), twice)));
+    }
+
+    /// What his lap does in this unit; he is `from` there. The place of what he has gone
+    /// around, and whether it was the second time.
+    fn is_gone_around(&mut self, circling: &mut crate::engine::constrict::Circling, from: [i32; 3]) -> Option<([i32; 3], bool)> {
+        let things: Vec<_> = self.cast.circled().filter_map(|id| Some((self.who(id), self.live.get(id).ok()?.position))).collect();
+        let lap = circling.rounds(things.into_iter())?;
+        let id = lap.thing.id;
+        let blow = Blow { from, damage: crate::engine::constrict::BLOW, push_distance: 0, push_frames: 0, fire: false };
+        // The first time a vampire is only stunned.
+        if lap.twice || self.monsters.get_mut(&id).is_some_and(|brain| !brain.constrict(blow)) {
+            self.struck(id, lap.place, blow);
+        }
+        if lap.twice {
+            self.circled.push((id, lap.way));
+        }
+        Some((lap.place, lap.twice))
+    }
+
+    /// The light and the sound of a lap around something.
+    fn ends_lap(&mut self, at: [i32; 3], round: Option<([i32; 3], bool)>) {
+        match round {
+            Some((place, true)) => {
+                (self.lap_light, self.lap_winds) = (Some(Some(place)), crate::engine::whirl::WINDS_IN);
                 self.cue([Cue::rounds(at)]);
             }
+            Some(_) => self.lap_light = Some(None),
+            None => {}
         }
+    }
+
+    /// Whether the player may save now: not in a scene, nor while the world changes realm or
+    /// the light of his laps winds in.
+    pub fn can_save(&self) -> bool {
+        !self.in_scene() && self.realm.settled().is_some() && self.lap_winds == 0
     }
 
     /// What his voices should begin since the last call.

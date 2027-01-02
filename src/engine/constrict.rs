@@ -1,9 +1,9 @@
 //! Running in circles around something (`docs/notes/constrict.md`). With the
-//! ability, two laps around a dial turn it, and two around a monster stun it.
+//! ability, two laps around a dial turn it. One around a vampire already stuns it.
 
 use std::collections::BTreeMap;
 
-use crate::engine::live::LiveId;
+use crate::engine::frame::afar::Who;
 
 /// The ability bit: `player.6F = 5`.
 pub const CONSTRICT: u32 = 0x20;
@@ -20,6 +20,10 @@ const AROUND: i64 = 0x6_4000;
 
 type Place = [i64; 2];
 
+fn flat(place: [i32; 3]) -> Place {
+    [i64::from(place[0]), i64::from(place[1])]
+}
+
 fn square(a: Place, b: Place) -> i64 {
     (a[0] - b[0]).pow(2) + (a[1] - b[1]).pow(2)
 }
@@ -30,6 +34,7 @@ fn side(from: Place, a: Place, b: Place) -> i64 {
 }
 
 /// The places of a whole window, oldest first, and whether they close.
+#[derive(Debug, Clone)]
 struct Lap {
     places: Vec<Place>,
     middle: Place,
@@ -63,26 +68,52 @@ pub struct Circling {
     places: Vec<Place>,
     /// Places since the last lap, or since he began.
     since: usize,
-    laps: BTreeMap<LiveId, i32>,
+    laps: BTreeMap<Who, i32>,
+    /// The window that is full now, until it has gone around something.
+    lap: Option<Lap>,
+    /// His last places do not close any more.
+    broken: bool,
+}
+
+/// What a lap has gone around, its place, and its way as [`Lap::way_around`] has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rounded<T> {
+    pub thing: T,
+    pub place: [i32; 3],
+    pub way: i32,
+    /// It is the second lap that way.
+    pub twice: bool,
 }
 
 impl Circling {
     /// Whether he has gone once around something.
     pub fn once(&self) -> bool {
-        self.laps.values().any(|laps| *laps != 0)
+        !self.broken && self.laps.values().any(|laps| *laps != 0)
     }
 
-    /// One more place. What he has gone around twice, and the way of the second
-    /// lap as [`Lap::way_around`] has it; then all begins again.
-    pub fn step(&mut self, at: [i32; 3], things: impl Iterator<Item = (LiveId, [i32; 3])>) -> Vec<(LiveId, i32)> {
-        let flat = |place: [i32; 3]| [i64::from(place[0]), i64::from(place[1])];
+    /// He goes into a unit that lies `shift` away.
+    pub fn travels(&mut self, shift: [i32; 3]) {
+        let lap = self.lap.iter_mut().flat_map(|lap| lap.places.iter_mut().chain([&mut lap.middle]));
+        for place in self.places.iter_mut().chain(lap) {
+            *place = [0, 1].map(|axis| place[axis] + i64::from(shift[axis]));
+        }
+    }
+
+    /// The window of the tick before is looked at no more.
+    pub fn forget_lap(&mut self) {
+        self.lap = None;
+    }
+
+    /// One more place.
+    pub fn step(&mut self, at: [i32; 3]) {
+        (self.lap, self.broken) = (None, false);
         if self.places.len() == PLACES {
             self.places.remove(0);
         }
         self.places.push(flat(at));
         self.since += 1;
         if self.since < PLACES {
-            return Vec::new();
+            return;
         }
         let lap = Lap::new(self.places.clone());
         // The laps are looked at once every window.
@@ -90,43 +121,52 @@ impl Circling {
         if lap.closed {
             self.since = 0;
         }
-        if !whole {
-            return Vec::new();
-        }
-        let mut done = Vec::new();
-        for (id, place) in things.filter(|(_, place)| square(flat(*place), lap.middle) < AROUND) {
+        self.broken = !lap.closed;
+        self.lap = Some(lap).filter(|_| whole);
+    }
+
+    /// The first of these things that the lap has gone around. After two around the same
+    /// one all begins again.
+    pub fn rounds(&mut self, things: impl Iterator<Item = (Who, [i32; 3])>) -> Option<Rounded<Who>> {
+        let lap = self.lap.take()?;
+        for (thing, place) in things.filter(|(_, place)| square(flat(*place), lap.middle) < AROUND) {
             let way = lap.way_around(flat(place));
-            let laps = self.laps.entry(id).or_default();
+            let laps = self.laps.entry(thing).or_default();
             *laps = match way {
                 0 => 0,
                 way if laps.signum() == -way => way,
                 way => *laps + way,
             };
-            if laps.abs() > 1 {
-                done.push((id, way));
+            if way != 0 {
+                let twice = laps.abs() > 1;
+                if twice {
+                    *self = Self::default();
+                }
+                return Some(Rounded { thing, place, way, twice });
             }
         }
-        if !done.is_empty() {
-            *self = Self::default();
-        }
-        done
+        self.lap = Some(lap);
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::live::LiveId;
+
+    const ONE: Who = Who { unit: 1, id: LiveId { index: 1, generation: 0 } };
 
     /// Things gone around twice while running `steps` places of a circle.
     fn run(radius: f64, steps: usize, against: bool, thing: [i32; 3]) -> Vec<(usize, i32)> {
-        let id = LiveId { index: 1, generation: 0 };
         let mut circling = Circling::default();
         let turn = std::f64::consts::TAU / 30.0 * if against { 1.0 } else { -1.0 };
         (0..steps)
             .flat_map(|index| {
                 let angle = index as f64 * turn;
                 let at = [(radius * angle.cos()) as i32, (radius * angle.sin()) as i32, 0];
-                circling.step(at, std::iter::once((id, thing))).into_iter().map(move |(_, way)| (index + 1, way)).collect::<Vec<_>>()
+                circling.step(at);
+                circling.rounds(std::iter::once((ONE, thing))).filter(|lap| lap.twice).map(|lap| (index + 1, lap.way))
             })
             .collect()
     }
@@ -135,6 +175,27 @@ mod tests {
     fn two_laps_around_something_turn_it() {
         assert_eq!(run(300.0, 70, true, [20, 10, 0]), [(64, 1)]);
         assert_eq!(run(300.0, 130, false, [20, 10, 0]), [(64, -1), (128, -1)], "and again");
+    }
+
+    #[test]
+    fn a_lap_counts_for_one_thing_and_goes_on_through_a_doorway() {
+        let other = Who { unit: 2, ..ONE };
+        let mut circling = Circling::default();
+        let mut laps = Vec::new();
+        for index in 0..64 {
+            let angle = index as f64 * std::f64::consts::TAU / 30.0;
+            // After 40 places he is in a unit that lies 5000 on.
+            let off = if index < 40 { 0 } else { 5000 };
+            if index == 40 {
+                circling.travels([5000, 0, 0]);
+            }
+            circling.step([(300.0 * angle.cos()) as i32 + off, (300.0 * angle.sin()) as i32, 0]);
+            assert!(circling.rounds(std::iter::empty()).is_none());
+            laps.extend(circling.rounds([(ONE, [off, 0, 0]), (other, [off + 10, 0, 0])].into_iter()));
+            assert!(circling.rounds(std::iter::once((other, [off, 0, 0]))).is_none(), "the lap is spent");
+        }
+        let lap = |place, twice| Rounded { thing: ONE, place, way: 1, twice };
+        assert_eq!(laps, [lap([0; 3], false), lap([5000, 0, 0], true)]);
     }
 
     #[test]
