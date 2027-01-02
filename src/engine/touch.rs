@@ -15,8 +15,12 @@ use crate::sra::{PlaybackLoop, SraAnimation};
 pub struct Touch {
     /// Its spheres that do not strike, in the resting model: middle and radius.
     pub spheres: Vec<([i32; 3], i32)>,
+    /// Those that Raziel cannot go through.
+    pub rounds: Vec<([i32; 3], i32)>,
     /// What it is solid with.
     pub shape: Shape,
+    /// It is solid with a box.
+    pub boxed: bool,
     /// The same along each of its clips, when it has clips.
     pub moves: Arc<[MovingShape]>,
     /// It stands there for Raziel, as it was last put: place, turn and clip time.
@@ -117,13 +121,15 @@ const LONGEST: u64 = 600;
 impl Touch {
     /// Of the container `bytes` of an object.
     pub fn of(bytes: &[u8], model: &object::ObjectModel) -> Self {
-        let spheres = object::spheres(bytes);
-        let spheres = spheres.iter().filter(|sphere| sphere.id != object::STRIKES).filter_map(|sphere| {
+        let all = object::spheres(bytes);
+        let place = |sphere: &object::Sphere| {
             let bone = object::bone_rest_position(model, sphere.bone)?;
             Some(([0, 1, 2].map(|axis| bone[axis] + sphere.centre[axis]), sphere.radius))
-        });
+        };
+        let spheres = all.iter().filter(|sphere| sphere.id != object::STRIKES).filter_map(place);
+        let rounds = all.iter().filter(|sphere| sphere.stops && !matches!(sphere.id, object::STRIKES | object::BODY_SPHERE)).filter_map(place).collect();
         let splinters = object::object_view(bytes).and_then(|(data, _)| splinters(data));
-        Self { moves: Arc::new([]), stands: None, takes_along: object::header_flags(bytes) & TAKES_ALONG != 0, spheres: spheres.collect(), shape: object::solid_triangles(bytes).into(), splinters, breaks: object::object_view(bytes).map(|(data, _)| crate::engine::flames::breaking(data)).unwrap_or_default(), fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
+        Self { moves: Arc::new([]), stands: None, takes_along: object::header_flags(bytes) & TAKES_ALONG != 0, spheres: spheres.collect(), rounds, boxed: object::has_solid_box(bytes), shape: object::solid_triangles(bytes).into(), splinters, breaks: object::object_view(bytes).map(|(data, _)| crate::engine::flames::breaking(data)).unwrap_or_default(), fragile: object::header_flags(bytes) & FRAGILE != 0, burns: object::object_view(bytes).is_some_and(|(data, _)| burns(data) == Some(true)) }
     }
 
     /// Whether one of `hands` touches it where it is.

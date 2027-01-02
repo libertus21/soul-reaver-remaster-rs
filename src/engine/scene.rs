@@ -83,9 +83,9 @@ pub struct SourceMesh {
 
 impl SourceMesh {
     /// The same, `size` times as big.
-    fn sized(mut self, size: f32) -> Self {
-        if size != 1.0 {
-            self.positions.iter_mut().for_each(|at| *at = at.map(|side| side * size));
+    fn sized(mut self, size: [f32; 3]) -> Self {
+        if size != [1.0; 3] {
+            self.positions.iter_mut().for_each(|at| *at = [0, 1, 2].map(|axis| at[axis] * size[axis]));
         }
         self
     }
@@ -933,7 +933,7 @@ impl SceneAssets {
             items.push(DrawItem { mesh, world: unit.shift, visible: true, class, part: unit.part });
         }
 
-        let mut handles: BTreeMap<(String, [i16; 3], [u8; 2], u16, Option<&str>), MeshHandle> = BTreeMap::new();
+        let mut handles: BTreeMap<(String, [[i16; 3]; 2], [u8; 2], u16, Option<&str>), MeshHandle> = BTreeMap::new();
         let here = (live, poses, [0; 3], None);
         let around = beside.iter().map(|unit| (unit.live, unit.poses, unit.shift, Some(unit)));
         for (live, poses, shift, from) in std::iter::once(here).chain(around) {
@@ -966,7 +966,7 @@ impl SceneAssets {
                 let skin = from.map_or(&self.skins, |unit| &unit.skins).get(&id).filter(|_| posed.is_some()).cloned();
                 // Its marks are as black as the fire made them.
                 shine.charred &= skin.is_none();
-                let key = (object.look(), rotation, shine.groups, shine.faint, unit);
+                let key = (object.look(), [rotation, object.form.stretch], shine.groups, shine.faint, unit);
                 let known = if posed.is_none() { handles.get(&key).copied() } else { None };
                 let handle = known.unwrap_or_else(|| {
                     let handle = MeshHandle(meshes.len() as u32);
@@ -1080,7 +1080,7 @@ impl SceneAssets {
         let mesh = self.resolver.as_mut().and_then(|resolver| {
             resolver.posed_textured_with_poses(&object.look(), yaw_binary, animation)
         })?;
-        Some(SourceMesh::from_textured(mesh).moved(self.count).sized(object.form.size()))
+        Some(SourceMesh::from_textured(mesh).moved(self.count).sized(object.form.sides()))
     }
 
     /// [`ModelResolver::bones_of`] of a body as big as it is.
@@ -1164,7 +1164,7 @@ impl SceneAssets {
 
     /// The mesh of an object at rest, as big as it is.
     fn body_mesh(&mut self, object: &LiveObject) -> Option<SourceMesh> {
-        Some(self.object_mesh(&object.look())?.sized(object.form.size()))
+        Some(self.object_mesh(&object.look())?.sized(object.form.sides()))
     }
 
     fn object_mesh(&mut self, name: &str) -> Option<SourceMesh> {

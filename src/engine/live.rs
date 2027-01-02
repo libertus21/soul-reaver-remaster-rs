@@ -59,11 +59,13 @@ pub struct LiveObject {
 pub struct Form {
     pub model: u8,
     pub scale: i16,
+    /// How its path stretches it along each of its own axes, 4096 for not at all.
+    pub stretch: [i16; 3],
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { model: 0, scale: 0x1000 }
+        Self { model: 0, scale: 0x1000, stretch: [0x1000; 3] }
     }
 }
 
@@ -71,6 +73,11 @@ impl Form {
     /// How many times the size of the model it is.
     pub fn size(self) -> f32 {
         f32::from(self.scale) / 4096.0
+    }
+
+    /// The same along each of its own axes, as its path stretches it.
+    pub fn sides(self) -> [f32; 3] {
+        self.stretch.map(|side| f32::from(side) / 4096.0 * self.size())
     }
 }
 
@@ -400,7 +407,7 @@ mod tests {
     fn a_grown_vampire_is_drawn_with_a_model_of_its_own() {
         let young = object("skinner");
         assert_eq!((young.look().as_str(), young.form.size()), ("skinner", 1.0));
-        let grown = LiveObject { form: super::Form { model: 1, scale: 0x1800 }, ..young };
+        let grown = LiveObject { form: super::Form { model: 1, scale: 0x1800, ..super::Form::default() }, ..young };
         assert_eq!((grown.look().as_str(), grown.form.size()), ("skinner#1", 1.5));
     }
 }

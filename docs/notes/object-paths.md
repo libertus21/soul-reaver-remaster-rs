@@ -26,16 +26,30 @@ Placed record flags: `0x10000` is a camera path, `0x100` never moves.
 Repeat bits: 1 goes back and forth, 2 and 4 start again. Without 4 it also turns
 round at the end, so the next order to play brings it back.
 
-Object header flags, at `+0x00`:
+Object header flags, at `+0x00` (CONFIRMED in the binary):
 
 | Flag | Meaning |
 |---|---|
 | `0x01000800` | stands still until a script starts it |
 | `0x01001000` | stops at the end |
-| `0x10002000` | stops at the end for good |
+| `0x10000000` | stops at the end for good |
+| `0x2000` | at the end it is gone |
+| `0x800000` | does not turn round at the end; with `0x1000` it goes back to where it starts |
+| `0x200000` | a script of its own runs at the end |
+| `0x400` | takes along who stands on it |
 | `0x50` | its own shapes stop Raziel |
 | `0x8` | it belongs to the spectral realm |
 | `0x80000` | it is in both realms |
+
+No object that a level places on a path has `0x2000`, `0x800000` or `0x200000`. The first two
+are done for levels to come; the last one is not.
+
+## Size
+
+The third channel has the same keys as the position: how big the object is along each of its
+own axes, 4096 for one. It stretches the picture, and the boxes and faces that are solid. Of
+the 11 objects that have one, only a `masher` of `skinnr9` changes: 5 % wider for two frames,
+each time it strikes.
 
 ## The other realm stands still
 
@@ -48,6 +62,9 @@ spectral Raziel stops the doors, lifts and bridges where they are.
   the change is over.
 - Orders of scripts still arrive, and scripts go on counting their waits. A door that was
   told to close closes when he is back.
+- An object whose second flag word (`+0x2C`) has `0x2000000` has a clock of its own: it slows down
+  to nothing in the first quarter of the change away from its realm, and is back to its pace
+  in the last quarter of the change back. On a path only the crow of `huba6` has it.
 - `spldum` moves in the material realm only; `spldus`, which does the same work, in both.
 
 A few puzzles are made of this: he works a door that shuts too soon, shifts, goes
@@ -77,7 +94,29 @@ faces (`+0x00`, 12 bytes: three vertex numbers first), spheres (`+0x08`) and box
 objects have faces or boxes. Bridges have none: the script closes a terrain group
 under them (`terrain-groups.md`).
 
-Raziel is carried by what he stands on, and turns with it.
+## What moves pushes and carries
+
+CONFIRMED in the binary, except where it says ours.
+
+- **Who it carries.** With header flag `0x400` who stands on it is tied to it: each frame he gets
+  the place that he had in its own axes, and turns about z as far as it does. Without the flag
+  only the floor moves under him: he goes up and down with it, and it slides and turns under
+  his feet. Raziel is tied to what he hangs from in any case. `lift`, `orplat`, the gears and
+  the dials have the flag; `swing` and `skplank` do not.
+- **Who it pushes.** His spheres meet its boxes and faces as they went past him: where he was in
+  the axes of the object before, and where he is now. So a wall that comes at him puts him its
+  radius away, however fast it is.
+- **Nothing crushes Raziel.** The original adds up how far things and walls pushed him in a
+  frame, and never reads it. Between a wall and a thing that closes he goes through one.
+- **Monsters are crushed.** A box that presses one down by more than 50 in a frame kills it, by
+  cause 6 of the list of the scripts. Not those of the spectral realm, nor those with `4` or
+  `0x10000` in their model flags. Faces do not crush.
+- **Monsters stand on things and walk into them** like Raziel: the same search for the ground,
+  the same boxes and faces. Blocks push and crush them too.
+- **Spheres with flag `0x2000`** of an object with `0x50` stop Raziel, and push him across only:
+  the bells of `aluka44`, `cathy40`, `cathy49` and `cathy68`, the `dial` of `oracle5`, the shafts of `litein1`.
+- Ours: a monster that a scene leads, or a ghost, goes through things. What is under a monster
+  counts when its top is within 16 of its feet.
 
 An object without a path is solid too when its header has `0x50` and a bone has faces or
 boxes. `tools/py/solid_objects.py` lists the 97 kinds that levels place. Some 50 placed ones are
@@ -92,15 +131,13 @@ cathedral, anvils, the `bellow` of `htorm1`. They stop him where they stand.
   about z as far as it does. Without the flag the floor only moves under him. Here the triangle
   under his feet stands for the bone.
 
-Code: `src/object_path.rs` reads the path, `src/engine/movers.rs` moves along it.
+Code: `src/object_path.rs` reads the path, `src/engine/movers.rs` moves along it,
+`src/engine/frame/carries.rs` pushes and carries.
 `tools/py/object_paths.py` lists them all.
 
 ## Limits
 
-- Scale keys (11 objects) are not applied.
-- What is solid along a clip of another object's file stays at rest.
-- A moving object does not push Raziel or crush him. It only stops him.
-- Monsters are not stopped or carried.
-- What an object does after its end for other header flags is not read.
-- An object of the material realm whose second flag word has `0x2000000` starts again when
-  the way back begins, not when it ends. Ours waits for the end.
+- What is solid along a clip of another object's file stays at rest. No placed one has a path.
+- What is solid along a clip (`bellow`) carries Raziel, but does not push him or the monsters.
+- The script that an object runs at its end (header `0x200000`) is not run.
+- The ways that the monsters plan go by the walls and the doors, not over the tops of things.

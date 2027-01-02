@@ -2121,7 +2121,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
     use crate::engine::touch::Touch;
     use crate::switch_data::{Fixture, Hazard};
     use crate::engine::updraft::Updraft;
-    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<(u32, Shape, Manner, Option<(u16, Arc<Paths>)>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Vec<Updraft>), Touch)>);
+    type Resolved = (bool, Option<ActorProfile>, RenderClass, Option<MonsterAttributes>, Option<Arc<SwitchModel>>, Option<((u32, u32), Shape, Manner, Option<(u16, Arc<Paths>)>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Vec<Updraft>), Touch)>);
     let mut resolved: BTreeMap<String, Resolved> = BTreeMap::new();
     let mut spawns: Vec<(String, RenderClass, [i16; 3], [i16; 3], [i16; 3], Option<ActorProfile>, Option<MonsterSetup>, Option<Switch>, (Option<Mover>, Option<Block>, Option<Weapon>, (Option<Arc<Fixture>>, Option<Hazard>, Option<Pickup>, Option<Updraft>)), (usize, u32, Manner), Touch)> =
         Vec::new();
@@ -2186,7 +2186,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
                     counts.unresolved += 1;
                 }
                 let switch = asset.and_then(|asset| asset.switch.clone());
-                let moves = asset.map(|asset| (asset.header, asset.shape.clone(), asset.manner, asset.block.clone(), asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup, asset.updrafts.clone()), asset.touch.clone()));
+                let moves = asset.map(|asset| ((asset.header, asset.model.class_flags), asset.shape.clone(), asset.manner, asset.block.clone(), asset.weapon.clone(), (asset.fixture.clone(), asset.hazard, asset.pickup, asset.updrafts.clone()), asset.touch.clone()));
                 let known = (loaded, actor, class, monster, switch, moves);
                 resolved.insert(name.clone(), known.clone());
                 known
@@ -2210,7 +2210,7 @@ pub(super) fn boot_world(frame: &mut FrameState, bigfile: &Path) -> Result<SeedC
             let mover = paths
                 .get(&slot)
                 .zip(moves)
-                .map(|(path, (header, shape, ..))| Mover::new(path.clone(), header, shape, home, record.rotation));
+                .map(|(path, ((header, model), shape, ..))| Mover::new(path.clone(), header, shape, home, record.rotation).with_model(model));
             spawns.push((
                 name.clone(),
                 class,

@@ -134,7 +134,7 @@ python -B tools/py/progress.py --write
 ## Doors, machines and puzzles
 
 - [x] Doors, gates, hatches, levers, cranks and valves ([notes](notes/physical-objects.md))
-- [~] Lifts, bridges and pistons that carry him ([notes](notes/object-paths.md))
+- [x] Lifts, bridges and pistons that carry him ([notes](notes/object-paths.md))
 - [x] Bells, windows and doors that break ([notes](notes/struck-things.md))
 - [~] The scripts of the levels: most orders and questions ([notes](notes/event-runtime.md))
 - [x] The tutorial, `under1` to `train9`, can be passed ([notes](notes/new-game-path.md))

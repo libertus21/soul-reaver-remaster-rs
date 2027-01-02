@@ -3,15 +3,23 @@
 use std::sync::Arc;
 
 use crate::engine::collision::CollisionMesh;
-use crate::engine::realm::Plane;
+use crate::engine::realm::{Plane, Realm};
 use crate::object_path::{FRAME, ObjectPath};
 use crate::pose;
 
 /// What the object's header says about moving: stand still until told to, stop
-/// for good at the end, stop at the end.
+/// for good at the end, be gone at the end, stop at the end, and then be where
+/// it starts. The last one counts with [`RESTS`] only.
 const WAITS: u32 = 0x0100_0800;
-const ENDS: u32 = 0x1000_2000;
+const ENDS: u32 = 0x1000_0000;
+const LEAVES: u32 = 0x2000;
 const STOPS: u32 = 0x0100_1000;
+const RESTS: u32 = 0x1000;
+const RETURNS: u32 = 0x80_0000;
+/// Who stands on it goes with it.
+const TAKES_ALONG: u32 = 0x400;
+/// The flag of its model that has it slow down with its realm.
+const FADES: u32 = 0x0200_0000;
 /// It belongs to the spectral realm; it is in both.
 const SPECTRAL: u32 = 8;
 const IN_BOTH: u32 = 0x8_0000;
@@ -50,6 +58,7 @@ pub struct Mover {
     home: [i32; 3],
     rotation: [i16; 3],
     header: u32,
+    fades: bool,
     pub shape: Shape,
     time: i64,
     playing: bool,
@@ -58,6 +67,38 @@ pub struct Mover {
     repeats: u8,
     target: Option<i64>,
     between: Option<[i64; 2]>,
+}
+
+/// How a thing went from one place and turn to another, and what goes with it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ride {
+    from: [i32; 3],
+    to: [i32; 3],
+    turn: pose::Mat3,
+}
+
+impl Ride {
+    pub fn new(from: ([i32; 3], [i16; 3]), to: ([i32; 3], [i16; 3])) -> Self {
+        let (was, now) = (pose::placed_turn(from.1), pose::placed_turn(to.1));
+        let back = [0, 1, 2].map(|row| [0, 1, 2].map(|column| was[column][row]));
+        Self { from: from.0, to: to.0, turn: if from.1 == to.1 { pose::placed_turn([0; 3]) } else { pose::mat3_mul(now, back) } }
+    }
+
+    /// Where a point goes that goes with it.
+    pub fn point(&self, point: [f32; 3]) -> [f32; 3] {
+        let away = [0, 1, 2].map(|axis| point[axis] - self.from[axis] as f32);
+        [0, 1, 2].map(|row| self.to[row] as f32 + (0..3).map(|axis| self.turn[row][axis] * away[axis]).sum::<f32>())
+    }
+
+    /// The same for a whole one.
+    pub fn place(&self, point: [i32; 3]) -> [i32; 3] {
+        self.point(point.map(|axis| axis as f32)).map(|axis| axis.round() as i32)
+    }
+
+    /// How far it turned about z.
+    pub fn yaw(&self) -> i64 {
+        (self.turn[1][0].atan2(self.turn[0][0]) * 4096.0 / std::f32::consts::TAU).round() as i64
+    }
 }
 
 /// The corners of `shape` at a place, turned: three for each triangle.
@@ -115,7 +156,13 @@ pub fn solid(shape: &Shape, at: [i32; 3], rotation: [i16; 3]) -> CollisionMesh {
 impl Mover {
     pub fn new(path: Arc<ObjectPath>, header: u32, shape: Shape, home: [i32; 3], rotation: [i16; 3]) -> Self {
         let (playing, repeats) = (header & WAITS == 0, path.repeats);
-        Self { path, home, rotation, header, shape, time: 0, playing, backwards: false, over: false, repeats, target: None, between: None }
+        Self { path, home, rotation, header, fades: false, shape, time: 0, playing, backwards: false, over: false, repeats, target: None, between: None }
+    }
+
+    /// With the flags of its model.
+    pub fn with_model(mut self, flags: u32) -> Self {
+        self.fades = flags & FADES != 0;
+        self
     }
 
     /// Where on its path it is and what it does there, as numbers.
@@ -140,8 +187,31 @@ impl Mover {
 
     /// While the world is in the other realm it stands still where it is.
     pub fn moves_in(&self, plane: Plane) -> bool {
-        let own = if self.header & SPECTRAL != 0 { Plane::Spectral } else { Plane::Material };
-        self.header & IN_BOTH != 0 || plane == own
+        self.header & IN_BOTH != 0 || plane == self.own()
+    }
+
+    fn own(&self) -> Plane {
+        if self.header & SPECTRAL != 0 { Plane::Spectral } else { Plane::Material }
+    }
+
+    /// How fast time goes for it, 4096 for the whole of it.
+    pub fn pace(&self, realm: &Realm) -> i64 {
+        if self.fades { realm.pace(self.own()) } else { i64::from(self.moves_in(realm.world_plane())) * 4096 }
+    }
+
+    /// Who stands on it goes where it goes. Others slide under his feet.
+    pub fn takes_along(&self) -> bool {
+        self.header & TAKES_ALONG != 0
+    }
+
+    /// It came to the end of its path and is no more.
+    pub fn is_gone(&self) -> bool {
+        self.over && self.header & LEAVES != 0
+    }
+
+    /// How big it is along each of its own axes, 4096 for one.
+    pub fn stretch(&self) -> [i16; 3] {
+        self.path.size(self.time).map_or([0x1000; 3], |size| size.map(|axis| axis.clamp(0, i16::MAX.into()) as i16))
     }
 
     pub fn backwards(&self) -> bool {
@@ -171,7 +241,12 @@ impl Mover {
 
     /// Its triangles where it is.
     pub fn solid(&self, at: [i32; 3], rotation: [i16; 3]) -> CollisionMesh {
-        solid(&self.shape, at, rotation)
+        let size = self.stretch();
+        if size == [0x1000; 3] {
+            return solid(&self.shape, at, rotation);
+        }
+        let big = |point: [i32; 3]| [0, 1, 2].map(|axis| (i64::from(point[axis]) * i64::from(size[axis]) >> 12) as i32);
+        solid(&self.shape.iter().map(|face| face.map(big)).collect(), at, rotation)
     }
 
     /// Do what a script asks. True when that moves the object at once.
@@ -264,11 +339,15 @@ impl Mover {
     }
 
     fn end(&mut self) {
-        self.over = self.header & ENDS != 0;
+        self.over = self.header & (ENDS | LEAVES) != 0;
         if self.over || self.header & STOPS != 0 {
             self.playing = false;
         }
-        if self.repeats & 4 == 0 {
+        if self.header & RETURNS != 0 {
+            if self.header & RESTS != 0 && !self.over {
+                self.time = 0;
+            }
+        } else if self.repeats & 4 == 0 {
             self.backwards ^= true;
         }
     }
@@ -310,6 +389,39 @@ pub(crate) mod tests {
         assert_eq!(moves(0), [true, false]);
         assert_eq!(moves(SPECTRAL), [false, true]);
         assert_eq!(moves(IN_BOTH), [true, true]);
+    }
+
+    #[test]
+    fn what_it_does_at_its_end() {
+        let at_end = |header| {
+            let mut mover = mover(header, 1, &[]);
+            mover.obey(PathOrder::Play(true));
+            run(&mut mover, 30);
+            (mover.frame(), mover.playing(), mover.is_gone(), mover.backwards())
+        };
+        assert_eq!(at_end(0x1000), (10, false, false, true));
+        assert_eq!(at_end(0x1000 | RETURNS), (0, false, false, false), "back where it starts");
+        assert_eq!(at_end(LEAVES).2, true);
+        assert_eq!(at_end(ENDS), (10, false, false, true));
+    }
+
+    #[test]
+    fn one_that_fades_slows_down_with_its_realm() {
+        let mut realm = Realm::default();
+        let (plain, fades) = (mover(0, 1, &[]), mover(0, 1, &[]).with_model(FADES));
+        assert_eq!([&plain, &fades].map(|mover| mover.pace(&realm)), [4096; 2]);
+        realm.request_shift();
+        let paces: Vec<_> = (0..200).map(|_| { realm.step(crate::engine::realm::TICK_TIME_MULT); [&plain, &fades].map(|mover| mover.pace(&realm)) }).collect();
+        assert!(paces.iter().any(|pace| pace[0] == 4096 && pace[1] < 4096 && pace[1] > 0), "{paces:?}");
+        assert!(paces.iter().any(|pace| *pace == [4096, 0]) && paces.last() == Some(&[0, 0]));
+    }
+
+    #[test]
+    fn a_ride_takes_points_along_and_back() {
+        let ride = Ride::new(([100, 0, 0], [0; 3]), ([100, 0, 50], [0, 0, 1024]));
+        assert_eq!((ride.place([200, 0, 10]), ride.yaw()), ([100, 100, 60], 1024));
+        let tips = Ride::new(([0; 3], [0; 3]), ([0; 3], [1024, 0, 0]));
+        assert_eq!((tips.place([5, 100, 0]), tips.yaw()), ([5, 0, 100], 0));
     }
 
     #[test]

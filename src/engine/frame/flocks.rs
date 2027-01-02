@@ -1,7 +1,7 @@
 //! Which monsters know of one another (`docs/notes/monster-combat.md` §8e).
 
 use super::afar::{Afar, Call, Who, hunted};
-use super::{FrameState, body_step, monster_step};
+use super::{Around, FrameState, body_step, monster_step};
 use crate::engine::collision::Body;
 use crate::engine::live::LiveId;
 use crate::engine::monster_allies::way_out;
@@ -50,18 +50,20 @@ impl FrameState {
     }
 
     /// One that a scene leads goes where it is sent.
-    fn shove_monster(&mut self, id: LiveId, at: [i32; 3], way: [i32; 2]) {
+    pub(super) fn shove_monster(&mut self, id: LiveId, at: [i32; 3], way: [i32; 2]) {
         let brain = &self.monsters[&id];
         if brain.duty() {
             return;
         }
-        let (beyond, walls) = (self.grounds.get(&id).map(|ground| &ground.mesh), self.world.monster_walls());
+        let things = super::carries::things_near(self.solids.iter(), |thing| self.cast.away(thing), at);
+        let around = Around { beyond: self.grounds.get(&id).map(|ground| &ground.mesh), things: &things };
+        let walls = self.world.monster_walls();
         let was = brain.body(at);
         let to = if was.is_empty() {
             let body = brain.setup.moves.as_ref().and_then(|moves| Body::of(&moves.body)).unwrap_or_default();
-            monster_step(walls, beyond, at, way, body)
+            monster_step(walls, around, at, way, body)
         } else {
-            body_step(walls, beyond, brain, &was, at, way)
+            body_step(walls, around, brain, &was, at, way)
         };
         // Only its own steps take it through a doorway.
         let pelvis = brain.setup.moves.as_ref().map_or(0, |moves| moves.pelvis);
