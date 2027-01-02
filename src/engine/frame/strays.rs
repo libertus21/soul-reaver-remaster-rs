@@ -13,7 +13,7 @@ use crate::engine::monster::MonsterBrain;
 use crate::engine::weapons::Weapon;
 use crate::level::Who;
 
-/// Among the records of a unit, the first number for monsters of other units.
+/// Among the records of a unit, the first number for blocks and monsters of other units.
 pub(super) const GUESTS: usize = 1 << 24;
 
 /// Where what is in another unit belongs.
@@ -28,6 +28,14 @@ pub struct Home {
     pub shift: [i32; 3],
     /// The record that a monster has in the unit where it is.
     pub seat: Option<usize>,
+}
+
+impl Home {
+    /// The record that the scripts of the unit where it is know it by. A block
+    /// has one too, but is kept with its own unit.
+    pub fn place(&self) -> Option<usize> {
+        self.seat.or_else(|| Some(GUESTS + usize::try_from(self.number?).ok()?))
+    }
 }
 
 #[derive(Clone)]
@@ -151,14 +159,15 @@ impl FrameState {
         let Moved { mut object, what, mut part, home, arms, flight } = moving;
         let back = home.as_ref().filter(|home| home.unit == self.unit_key()).map(|home| home.slot);
         object.slot = None;
-        let (id, seat) = match what {
+        let (id, (place, seat)) = match what {
             What::Block(mut block) => {
                 block.shift(shift);
                 (object.position, object.rotation) = block.drawn();
                 let id = self.live.spawn(object);
                 self.solids.insert(id, std::sync::Arc::new(block.solid()));
                 self.blocks.insert(id, block);
-                (id, None)
+                let place = home.as_ref().filter(|_| back.is_none()).and_then(Home::place);
+                (id, (place, None))
             }
             What::Monster(mut brain) => {
                 object.position = moved(object.position, shift);
@@ -167,12 +176,13 @@ impl FrameState {
                 let id = self.live.spawn(object);
                 self.monsters.insert(id, *brain);
                 let number = home.as_ref().and_then(|home| home.number).map_or(id.index as usize, |number| number as usize);
-                (id, back.is_none().then_some(GUESTS + number))
+                let seat = back.is_none().then_some(GUESTS + number);
+                (id, (seat, seat))
             }
         };
         self.rearm(id, arms);
         self.flights.extend(flight.map(|flight| (id, flight)));
-        self.cast.join(back.or(seat), id, part);
+        self.cast.join(back.or(place), id, part);
         if let Some(home) = home.filter(|_| back.is_none()) {
             self.strays.insert(id, Home { shift: moved(home.shift, shift), seat, ..home });
         }

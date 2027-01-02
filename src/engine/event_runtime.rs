@@ -349,10 +349,10 @@ pub struct EventRuntime {
     /// The time of day, and what the next number by chance comes from.
     hour: Phase,
     chance: Cell<u32>,
-    /// The monsters of other units that are in this one now. They are among
-    /// `placed` too.
+    /// The blocks and monsters of other units that are in this one now. They are
+    /// among `placed` too.
     guests: HashSet<u32>,
-    /// The blocks of other units that are in this one now, by number, and their names.
+    /// The blocks among them, by number, and their names.
     visitors: BTreeMap<u32, String>,
     /// The monsters that are here: whether each is dead, and whether it dies.
     fates: HashMap<u32, (bool, bool)>,
@@ -669,7 +669,7 @@ impl EventRuntime {
         self.visitors = blocks.filter_map(|(who, home)| Some((home.number?, name(who)?))).collect();
         let here: HashMap<u32, (usize, String)> = frame
             .strays()
-            .filter_map(|(who, home)| Some((home.number?, (home.seat?, name(who)?))))
+            .filter_map(|(who, home)| Some((home.number?, (home.place()?, name(who)?))))
             .collect();
         for id in self.guests.iter().filter(|id| !here.contains_key(id)) {
             self.placed.remove(id);
@@ -1422,7 +1422,7 @@ impl EventRuntime {
                 let name = self.data.get(read_u32(&self.data, entry.checked_add(8)?)? as usize..)?;
                 let name = name.split(|byte| matches!(byte, 0 | b'?')).next()?;
                 let named = self.placed.iter().filter(|(id, placed)| {
-                    placed.name.as_bytes().eq_ignore_ascii_case(name) && self.met.get(id) != Some(&false)
+                    placed.name.as_bytes().eq_ignore_ascii_case(name) && self.met.get(id) != Some(&false) && !self.visitors.contains_key(id)
                 });
                 let mut ids: Vec<_> = named.map(|(id, placed)| (placed.slot, *id)).collect();
                 ids.sort_unstable();
@@ -2841,6 +2841,7 @@ pub(crate) mod tests {
         events.here.insert(42, [1000, 100, 0]);
         assert_eq!(ask(&events, &[there, turned]), (1, vec![vec![42], vec![]]), "the other one, which is not turned");
         events.visitors.insert(99, "blk".into());
+        events.placed.insert(99, Placed { slot: 1 << 24, rotation: [0; 3], name: "blk".into(), campath: None });
         events.here.insert(99, [1000, 0, 100]);
         let there = [clause(blocks(), 5, "==")];
         assert_eq!(ask(&events, &there), (0, vec![vec![42, 99]]), "a descriptor without a unit means all");

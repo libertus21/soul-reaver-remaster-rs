@@ -238,14 +238,14 @@ saved game. The way in was swum from the gate to `tower5`, and from there to `to
 
 ### `stone11`, step by step
 
-`tools/py/solve_blocks.py` solved it in the game, in 91 moves from the places of the level,
-with this plan (records of the unit; the seventh block, 4, has no place of its own):
+`tools/py/solve_blocks.py` found the moves in the game with this plan (records of the unit; the
+seventh block, 4, has no place of its own). With two more that he needs to get round a block,
+it is 99 moves:
 
 ```
 start stone11
 side stone10 x less 4625
-buttons stone11 forward back left right
-buttons stone10 back forward right left
+out 6865 4299
 block stone11 7 to 8785 2699 -975 turn 1024
 block stone11 6 to 8145 -4020 -175 turn -1024
 block stone11 4 to 14545 -3380 -175 turn any
@@ -260,9 +260,18 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 ```
 
 - Block 5 starts on a pillar with no floor around it. Two others in a row beside the pillar
-  carry him: he pulls 5 onto the first, then pushes it on from the pillar and down.
+  carry him: he climbs on them and pulls 5 onto the first, jumps over it, and pushes it on from the
+  pillar and down.
+- Block 2 lies on a ledge. Behind it the ledge is 160 higher: from there he pushes it down.
+- The niches are low: a block goes in pushed, and already turned. A blow does not roll it in.
+  Nor can he stand in a niche behind a block that closes it.
+- A block in the narrow south passage closes it for him too. He goes round through the pit in the
+  middle and the north side.
 - With the last one in place the scene plays and the variable 0 of event 1 is 1. He climbs to
   the middle in a few jumps, touches the glyph and has the ability bit 19 (`0x80000`).
+
+**In one go**, headless, without a saved game: from the door of `stone10` to the glyph, walking to
+every block, 48,651 ticks.
 
 ## 7. In the engine
 
@@ -289,4 +298,5 @@ block stone10 0 to 7505 -2420 -975 turn -1024
 - Aimed up [by hand](look.md), the mallet flies from the floor of `soundg3` through the broken
   window and comes to lie in the next unit, `soundg4`
   ([unit-doorways](unit-doorways.md)).
-- In `stone11` he was put beside each block: that he can walk to every side was not checked.
+- From a ledge of `stone11` he can jump over the wall into `stone10` beside the doorway. He is then
+  still in `stone11`, and cannot take hold of the block there. What the original does was not seen.
